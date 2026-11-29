@@ -42,7 +42,7 @@ interface ConstructiveOverlayProps {
   studioTheme: StudioThemeId;
 }
 
-const NOOP_RAYCAST = () => {};
+export const NOOP_RAYCAST = () => {};
 
 const PRISM_TRI_INDICES: ReadonlyArray<number> = [
   1, 0, 4, 1, 4, 5, // front (+Z)

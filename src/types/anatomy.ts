@@ -3,7 +3,7 @@ export interface LayerVisibility {
   muscle: boolean;
 }
 
-export const ANATOMY_LAYERS_AVAILABLE = false;
+export const ANATOMY_LAYERS_AVAILABLE = true;
 
 export const MANNEQUIN_MESH_NAMES = [
   'Mannequin',
@@ -293,12 +293,39 @@ export const DEFAULT_KEY_LIGHT: KeyLightSettings = {
   presetId: 'rembrandt',
 };
 
+export interface BodyMassMorphs {
+  athletic: number;
+  soft: number;
+  slender: number;
+}
+
 export interface FigureProportions {
   headScale: number;
   shoulderWidth: number;
   torsoLength: number;
   hipWidth: number;
   limbLength: number;
+  bodyMass?: BodyMassMorphs;
+}
+
+export interface ProjectedSpatialEyeMetrics {
+  viewportWidth: number;
+  viewportHeight: number;
+  shoulderL: [number, number] | null;
+  shoulderR: [number, number] | null;
+  hipL: [number, number] | null;
+  hipR: [number, number] | null;
+  headTop: [number, number] | null;
+  neckBase: [number, number] | null;
+  chestCenter: [number, number] | null;
+  pelvisCenter: [number, number] | null;
+  footL: [number, number] | null;
+  footR: [number, number] | null;
+  shoulderTiltDeg: number | null;
+  pelvisTiltDeg: number | null;
+  torsoLeanDeg: number | null;
+  bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  aspectRatio: number | null;
 }
 
 export interface HeadRulerTick {

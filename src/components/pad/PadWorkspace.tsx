@@ -37,7 +37,11 @@ import {
 } from '@/components/StudioPrimitives';
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { ViewportProfile } from '@/hooks/useViewportProfile';
-import type { SnapshotBridge, StudioThemeId } from '@/types/anatomy';
+import type {
+  ProjectedSpatialEyeMetrics,
+  SnapshotBridge,
+  StudioThemeId,
+} from '@/types/anatomy';
 import {
   CHARCOAL_SWATCHES,
   createEmptyPadDocument,
@@ -59,12 +63,19 @@ import {
   type PadToolId,
   type PadXRayConfig,
   type PadXRaySource,
+  type SpatialEyeScoreResult,
+  type SpatialEyeStats,
   type WorkspaceTier,
 } from '@/types/pad';
 import type { PadBridge, PadPinPlacedCallback } from '@/types/padBridge';
 import { buildPadTimelapseBlob } from '@/utils/padExporter';
 import { computeStrokeTelemetry, renderLayerToCanvas } from '@/utils/padRenderer';
 import { loadPadAutosave, savePadAutosave } from '@/utils/padStorage';
+import {
+  evaluateSpatialEye,
+  loadSpatialEyeStats,
+  recordSpatialEyeBestScore,
+} from '@/utils/spatialEyeScorer';
 
 const MAX_PAD_HISTORY = 50;
 const PAD_AUTOSAVE_DEBOUNCE_MS = 800;
@@ -103,6 +114,9 @@ interface PadWorkspaceProps {
   canvasOverlayNode?: ReactNode;
   onExportCompleted?: (format: PadExportFormat) => void;
   onXRayTriggered?: (source: PadXRaySource) => void;
+  onGetSpatialEyeMetrics?: (
+    flipHorizontal?: boolean
+  ) => ProjectedSpatialEyeMetrics | null;
 }
 
 function cloneDoc(doc: PadDocumentV1): PadDocumentV1 {
@@ -156,6 +170,7 @@ export function PadWorkspace({
   canvasOverlayNode,
   onExportCompleted,
   onXRayTriggered,
+  onGetSpatialEyeMetrics,
 }: PadWorkspaceProps) {
   const [doc, setDoc] = useState<PadDocumentV1>(() =>
     createEmptyPadDocument('white')
@@ -202,6 +217,11 @@ export function PadWorkspace({
     enabled: boolean;
     onPinPlaced: PadPinPlacedCallback | null;
   }>({ enabled: false, onPinPlaced: null });
+  const [eyeScoreResult, setEyeScoreResult] =
+    useState<SpatialEyeScoreResult | null>(null);
+  const [eyeStats, setEyeStats] = useState<SpatialEyeStats | null>(null);
+  const [eyeScoringBusy, setEyeScoringBusy] = useState(false);
+  const [showEyeVectors, setShowEyeVectors] = useState(true);
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -221,17 +241,23 @@ export function PadWorkspace({
   layoutModeRef.current = layoutMode;
   const xRayConfigRef = useRef(xRayConfig);
   xRayConfigRef.current = xRayConfig;
+  const latestEyeScoreRef = useRef<number | null>(null);
   const onCaptureXRaySnapshotRef = useRef(onCaptureXRaySnapshot);
   onCaptureXRaySnapshotRef.current = onCaptureXRaySnapshot;
   const onToggleVellumXRayRef = useRef(onToggleVellumXRay);
   onToggleVellumXRayRef.current = onToggleVellumXRay;
   const onXRayTriggeredRef = useRef(onXRayTriggered);
   onXRayTriggeredRef.current = onXRayTriggered;
+  const onGetSpatialEyeMetricsRef = useRef(onGetSpatialEyeMetrics);
+  onGetSpatialEyeMetricsRef.current = onGetSpatialEyeMetrics;
+  const vellumXRayActiveRef = useRef(vellumXRayActive);
+  vellumXRayActiveRef.current = vellumXRayActive;
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isResizingSplitRef = useRef(false);
 
   // Hydrate persisted IndexedDB sketch cleanly on mount
   useEffect(() => {
+    setEyeStats(loadSpatialEyeStats());
     let alive = true;
     void loadPadAutosave().then((saved) => {
       if (!alive) return;
@@ -347,6 +373,8 @@ export function PadWorkspace({
 
   const handleClearPad = useCallback(
     (silent = false) => {
+      setEyeScoreResult(null);
+      latestEyeScoreRef.current = null;
       if (silent) {
         setPast([]);
         setFuture([]);
@@ -413,6 +441,57 @@ export function PadWorkspace({
     xRayConfig.source,
     handleTriggerXRaySource,
   ]);
+
+  const handleScoreMyEye = useCallback(async () => {
+    if (eyeScoringBusy) return;
+    setEyeScoringBusy(true);
+    try {
+      const isVellumMode = layoutModeRef.current === 'vellum';
+      const targetMetrics = onGetSpatialEyeMetricsRef.current?.(false) ?? null;
+      let ghostDataUrl = !isVellumMode ? xRayConfigRef.current.dataUrl : null;
+      if (!ghostDataUrl) {
+        const src: PadXRaySource = isVellumMode
+          ? vellumXRayActiveRef.current
+            ? 'skeleton'
+            : 'surface'
+          : xRayConfigRef.current.source;
+        ghostDataUrl = await onCaptureXRaySnapshotRef.current(src);
+      }
+      const boxRect = canvasBoxRef.current?.getBoundingClientRect();
+      const padRect = boxRect
+        ? {
+            left: boxRect.left,
+            top: boxRect.top,
+            width: boxRect.width,
+            height: boxRect.height,
+          }
+        : null;
+      const result = await evaluateSpatialEye({
+        strokes: docRef.current.strokes,
+        layerVisibility: docRef.current.layers,
+        ghostImageDataUrl: ghostDataUrl,
+        targetMetrics,
+        padWidth: canvasSizeRef.current.width,
+        padHeight: canvasSizeRef.current.height,
+        xRayConfig: xRayConfigRef.current,
+        isVellum: isVellumMode,
+        padRect,
+      });
+      const stats = recordSpatialEyeBestScore(result.overallScore);
+      setEyeStats(stats);
+      latestEyeScoreRef.current = result.overallScore;
+      setEyeScoreResult({ ...result, bestScore: stats.bestScore });
+      setShowEyeVectors(true);
+      onToast(
+        `Spatial Eye Score: ${result.overallScore}% (${result.grade})`,
+        'success'
+      );
+    } catch {
+      onToast('Could not evaluate Spatial Eye Score on this view', 'error');
+    } finally {
+      setEyeScoringBusy(false);
+    }
+  }, [eyeScoringBusy, onToast]);
 
   // Register Phase 19 PadBridge imperatively + expose cleanly on window for QA
   useEffect(() => {
@@ -557,6 +636,7 @@ export function PadWorkspace({
       },
       exportTimelapseBlob: (options) =>
         buildPadTimelapseBlob(docRef.current.strokes, docRef.current, options),
+      getLatestEyeScore: () => latestEyeScoreRef.current,
     };
 
     onPadBridgeReady(bridge);
@@ -1106,105 +1186,139 @@ export function PadWorkspace({
       >
         {/* Main Column inside Pad Pane (X-Ray bar + pure Canvas 2D rect) */}
         <div className="relative flex flex-1 min-w-0 min-h-0 flex-col">
-          {/* Split/Stacked X-Ray Slide Check Bar */}
-          {xRayConfig.active && !isPadVellum && (
+          {/* Split/Stacked/Vellum X-Ray Slide Check Bar */}
+          {((xRayConfig.active && !isPadVellum) || (isPadVellum && vellumXRayActive)) && (
             <div
               data-testid="pad-xray-bar"
               onPointerDown={(e) => e.stopPropagation()}
               className={`flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b px-2 py-1 backdrop-blur-md ${ui.header}`}
             >
-              <div className="flex flex-wrap items-center gap-1">
-                {(
-                  [
-                    { id: 'surface', label: 'Surface' },
-                    { id: 'skeleton', label: 'Skeleton' },
-                    { id: 'loomis', label: 'Loomis' },
-                    { id: 'notan', label: 'Notan' },
-                  ] as const
-                ).map((src) => (
-                  <button
-                    key={src.id}
-                    type="button"
-                    data-testid={`pad-xray-src-${src.id}`}
-                    aria-pressed={xRayConfig.source === src.id}
-                    onClick={() => void handleTriggerXRaySource(src.id)}
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                      xRayConfig.source === src.id
-                        ? ui.pillButtonActive
-                        : ui.pillButton
-                    }`}
-                  >
-                    {src.label}
-                  </button>
-                ))}
-              </div>
+              {isPadVellum ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-500">
+                    Vellum X-Ray Live
+                  </span>
+                  {eyeStats && (
+                    <span className={`font-mono text-[9.5px] ${ui.textMuted}`}>
+                      Best {eyeStats.bestScore}%
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: 'surface', label: 'Surface' },
+                      { id: 'skeleton', label: 'Skeleton' },
+                      { id: 'loomis', label: 'Loomis' },
+                      { id: 'notan', label: 'Notan' },
+                      { id: 'ecorche', label: 'Écorché' },
+                    ] as const
+                  ).map((src) => (
+                    <button
+                      key={src.id}
+                      type="button"
+                      data-testid={`pad-xray-src-${src.id}`}
+                      aria-pressed={xRayConfig.source === src.id}
+                      onClick={() => void handleTriggerXRaySource(src.id)}
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                        xRayConfig.source === src.id
+                          ? ui.pillButtonActive
+                          : ui.pillButton
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex w-[78px] items-center gap-1">
-                  <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
-                    {Math.round(xRayConfig.opacity * 100)}%
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="X-Ray ghost opacity"
-                    min={0.15}
-                    max={0.7}
-                    step={0.05}
-                    value={xRayConfig.opacity}
-                    onChange={(e) =>
-                      setXRayConfig((p) => ({ ...p, opacity: Number(e.target.value) }))
-                    }
-                    className="studio-range"
-                  />
-                </div>
+                {!isPadVellum && (
+                  <>
+                    <div className="flex w-[74px] items-center gap-1">
+                      <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
+                        {Math.round(xRayConfig.opacity * 100)}%
+                      </span>
+                      <input
+                        type="range"
+                        aria-label="X-Ray ghost opacity"
+                        min={0.15}
+                        max={0.7}
+                        step={0.05}
+                        value={xRayConfig.opacity}
+                        onChange={(e) =>
+                          setXRayConfig((p) => ({ ...p, opacity: Number(e.target.value) }))
+                        }
+                        className="studio-range"
+                      />
+                    </div>
 
-                <div className="flex w-[76px] items-center gap-1">
-                  <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
-                    {Math.round(xRayConfig.scale * 100)}%
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="X-Ray ghost scale"
-                    min={0.5}
-                    max={1.6}
-                    step={0.05}
-                    value={xRayConfig.scale}
-                    onChange={(e) =>
-                      setXRayConfig((p) => ({ ...p, scale: Number(e.target.value) }))
-                    }
-                    className="studio-range"
-                  />
-                </div>
+                    <div className="flex w-[72px] items-center gap-1">
+                      <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
+                        {Math.round(xRayConfig.scale * 100)}%
+                      </span>
+                      <input
+                        type="range"
+                        aria-label="X-Ray ghost scale"
+                        min={0.5}
+                        max={1.6}
+                        step={0.05}
+                        value={xRayConfig.scale}
+                        onChange={(e) =>
+                          setXRayConfig((p) => ({ ...p, scale: Number(e.target.value) }))
+                        }
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="pad-xray-align-btn"
+                      aria-pressed={xRayAlignMode}
+                      onClick={() => setXRayAlignMode((p) => !p)}
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                        xRayAlignMode ? ui.pillButtonActive : ui.pillButton
+                      }`}
+                    >
+                      Align Drag
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Reset X-Ray position and scale"
+                      onClick={() =>
+                        setXRayConfig((p) => ({ ...p, offsetX: 0, offsetY: 0, scale: 1 }))
+                      }
+                      className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
+                    >
+                      <RotateCcwIcon className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
 
                 <button
                   type="button"
-                  data-testid="pad-xray-align-btn"
-                  aria-pressed={xRayAlignMode}
-                  onClick={() => setXRayAlignMode((p) => !p)}
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                    xRayAlignMode ? ui.pillButtonActive : ui.pillButton
+                  data-testid="xray-score-eye-btn"
+                  disabled={eyeScoringBusy}
+                  onClick={() => void handleScoreMyEye()}
+                  className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                    eyeScoreResult ? ui.pillButtonActive : 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
                   }`}
                 >
-                  Align Drag
-                </button>
-
-                <button
-                  type="button"
-                  title="Reset X-Ray position and scale"
-                  onClick={() =>
-                    setXRayConfig((p) => ({ ...p, offsetX: 0, offsetY: 0, scale: 1 }))
-                  }
-                  className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
-                >
-                  <RotateCcwIcon className="h-3 w-3" />
+                  <span>{eyeScoringBusy ? 'Scoring…' : 'Score My Eye'}</span>
                 </button>
 
                 <button
                   type="button"
                   data-testid="pad-xray-done-btn"
                   onClick={() => {
-                    setXRayConfig((p) => ({ ...p, active: false }));
-                    setXRayAlignMode(false);
+                    if (isPadVellum) {
+                      onToggleVellumXRay(false);
+                    } else {
+                      setXRayConfig((p) => ({ ...p, active: false }));
+                      setXRayAlignMode(false);
+                    }
                   }}
                   className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${ui.pillButtonActive}`}
                 >
@@ -1238,8 +1352,122 @@ export function PadWorkspace({
               onUndo={handleUndo}
               onRedo={handleRedo}
               onCanvasSizeChange={setCanvasSize}
+              eyeVectors={eyeScoreResult?.vectors ?? null}
+              showEyeVectors={eyeScoreResult !== null && showEyeVectors}
             />
             {canvasOverlayNode}
+            {eyeScoreResult && (
+              <div
+                role="region"
+                aria-label="Spatial Eye Score Report"
+                data-testid="spatial-eye-score-card"
+                onPointerDown={(e) => e.stopPropagation()}
+                className={`pointer-events-auto absolute top-2 right-2 z-30 w-[min(308px,calc(100%-16px))] max-h-[calc(100%-16px)] overflow-y-auto studio-scroll rounded-2xl p-3 space-y-2.5 backdrop-blur-xl shadow-2xl select-none ${ui.panel}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-[10px] font-semibold uppercase tracking-[0.12em] ${ui.textMuted}`}>
+                        Spatial Eye Score
+                      </span>
+                      {typeof (eyeScoreResult.bestScore ?? eyeStats?.bestScore) === 'number' && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-400">
+                          Best {eyeScoreResult.bestScore ?? eyeStats?.bestScore}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-baseline gap-2">
+                      <span
+                        data-testid="spatial-eye-overall-score"
+                        className={`font-mono text-2xl font-bold tabular-nums ${ui.textPrimary}`}
+                      >
+                        {eyeScoreResult.overallScore}%
+                      </span>
+                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                        {eyeScoreResult.grade}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss Spatial Eye Score card"
+                    onClick={() => setEyeScoreResult(null)}
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${ui.iconButton}`}
+                  >
+                    <XIcon className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: 'Silhouette', value: eyeScoreResult.breakdown.silhouetteScore },
+                    { label: 'Proportion', value: eyeScoreResult.breakdown.proportionScore },
+                    { label: 'Axis Tilts', value: eyeScoreResult.breakdown.tiltScore },
+                  ].map((m) => (
+                    <div key={m.label} className={`rounded-lg px-2 py-1.5 ${ui.card}`}>
+                      <div className={`text-[9px] uppercase tracking-[0.08em] ${ui.textMuted}`}>
+                        {m.label}
+                      </div>
+                      <div className={`font-mono text-xs font-bold ${ui.textPrimary}`}>
+                        {m.value}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] ${ui.textSecondary}`}>
+                  {eyeScoreResult.shoulderTiltErrorDeg !== null && (
+                    <span>Shoulder Δ{eyeScoreResult.shoulderTiltErrorDeg.toFixed(1)}°</span>
+                  )}
+                  {eyeScoreResult.pelvisTiltErrorDeg !== null && (
+                    <span>Pelvis Δ{eyeScoreResult.pelvisTiltErrorDeg.toFixed(1)}°</span>
+                  )}
+                  {eyeScoreResult.torsoLeanErrorDeg !== null && (
+                    <span>Torso Δ{eyeScoreResult.torsoLeanErrorDeg.toFixed(1)}°</span>
+                  )}
+                  {eyeScoreResult.aspectErrorPct !== null && (
+                    <span>Aspect Δ{eyeScoreResult.aspectErrorPct}%</span>
+                  )}
+                </div>
+
+                {eyeScoreResult.tips.length > 0 && (
+                  <ul className={`space-y-1 text-[10.5px] leading-snug ${ui.textSecondary}`}>
+                    {eyeScoreResult.tips.map((tip, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-current/10 pt-2">
+                  <button
+                    type="button"
+                    data-testid="xray-toggle-vectors-btn"
+                    aria-pressed={showEyeVectors}
+                    onClick={() => setShowEyeVectors((p) => !p)}
+                    className={`rounded-md px-2 py-1 text-[10px] font-semibold ${
+                      showEyeVectors ? ui.pillButtonActive : ui.pillButton
+                    }`}
+                  >
+                    Axis Vectors
+                  </button>
+                  <span className={`font-mono text-[9px] ${ui.textMuted}`}>
+                    Green: 3D · Amber: Sketch
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="xray-rescore-eye-btn"
+                    disabled={eyeScoringBusy}
+                    onClick={() => void handleScoreMyEye()}
+                    className={`rounded-md px-2 py-1 text-[10px] font-semibold ${ui.pillButtonActive}`}
+                  >
+                    Re-Score
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

@@ -4,6 +4,7 @@ import type {
   HandSide,
   IKHandleId,
   JointAngles,
+  ProjectedSpatialEyeMetrics,
 } from '@/types/anatomy';
 
 export type QuaternionTuple = [number, number, number, number];
@@ -63,4 +64,7 @@ export interface PoseBridge {
   readCanonicalBoneAngles: (boneName: string) => JointAngles | null;
   getBoneWorldPosition: (boneName: string) => Vec3Tuple | null;
   getPlumbFootBalanceMeters: () => number | null;
+  getSpatialEyeMetrics: (
+    flipHorizontal?: boolean
+  ) => ProjectedSpatialEyeMetrics | null;
 }

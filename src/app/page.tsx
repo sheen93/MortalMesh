@@ -44,6 +44,8 @@ import { StudyGalleryModal } from '@/components/school/StudyGalleryModal';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { StudioCanvas } from '@/components/StudioCanvas';
 import { StudioDock } from '@/components/StudioDock';
+import type { MuscleLiveState } from '@/components/MuscleEnvelopesOverlay';
+import { MuscleInspectorCard } from '@/components/MuscleInspectorCard';
 import {
   StudioRightRail,
   type RightRailTab,
@@ -68,9 +70,12 @@ import {
 import { MODEL_CATALOG, type MannequinModelId } from '@/data/modelCatalog';
 import { getPosePreset } from '@/data/poses';
 import {
+  BODY_MASS_PRESETS,
+  clampBodyMass,
   clampFigureProportions,
   DEFAULT_FIGURE_PROPORTIONS,
   PROPORTION_PRESETS,
+  type BodyMassPresetId,
   type ProportionPresetId,
 } from '@/data/proportions';
 import {
@@ -85,6 +90,7 @@ import {
   isCoreBoneName,
   ZERO_JOINT_ANGLES,
   type AxisKey,
+  type BodyMassMorphs,
   type CameraPreset,
   type CompositionCropRatio,
   type CompositionGridType,
@@ -340,6 +346,9 @@ export default function HomePage() {
   >({});
   const [poseCommitVersion, setPoseCommitVersion] = useState(0);
   const [bridgeReadyVersion, setBridgeReadyVersion] = useState(0);
+  const [muscleInspectEnabled, setMuscleInspectEnabled] = useState(false);
+  const [selectedMuscle, setSelectedMuscle] =
+    useState<MuscleLiveState | null>(null);
   const [toast, setToast] = useState<StudioToastData | null>(null);
 
   const bridgesRef = useRef<Map<string, PoseBridge>>(new Map());
@@ -476,6 +485,10 @@ export default function HomePage() {
             pinnedBones: [...clonedPose.pinnedBones],
             activePosePresetId: m.activePosePresetId,
             proportions: restoredProps,
+            planarHeadEnabled: Boolean(m.planarHeadEnabled),
+            muscleLayerEnabled: Boolean(m.muscleLayerEnabled),
+            muscleOpacity:
+              typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
             initialSnapshot: clonedPose,
             preserveExactRootPosition: true,
           };
@@ -816,6 +829,11 @@ export default function HomePage() {
       } else {
         bridgesRef.current.delete(id);
       }
+      (
+        window as unknown as {
+          __poseBridges?: Map<string, PoseBridge>;
+        }
+      ).__poseBridges = bridgesRef.current;
     },
     [tryFocusPendingBone]
   );
@@ -823,6 +841,11 @@ export default function HomePage() {
   const handleSnapshotBridgeReady = useCallback(
     (bridge: SnapshotBridge | null) => {
       snapshotBridgeRef.current = bridge;
+      (
+        window as unknown as {
+          __snapshotBridge?: SnapshotBridge | null;
+        }
+      ).__snapshotBridge = bridge;
     },
     []
   );
@@ -1651,9 +1674,10 @@ export default function HomePage() {
         return;
       }
 
-      const nextProps = clampFigureProportions(
-        PROPORTION_PRESETS[presetId].proportions
-      );
+      const nextProps = clampFigureProportions({
+        ...PROPORTION_PRESETS[presetId].proportions,
+        bodyMass: target.proportions.bodyMass,
+      });
       const snapped = bridgesRef.current.get(id)?.syncProportions(nextProps, true);
       setMannequins((prev) =>
         prev.map((m) =>
@@ -1669,6 +1693,156 @@ export default function HomePage() {
     },
     [mannequins, showToast]
   );
+
+  const handleChangeBodyMass = useCallback(
+    (id: string, patch: Partial<BodyMassMorphs>) => {
+      const target = mannequins.find((m) => m.id === id);
+      if (!target || target.locked || target.modelId === 'skeleton') return;
+      const nextBodyMass = clampBodyMass({
+        ...target.proportions.bodyMass,
+        ...patch,
+      });
+      handleChangeMannequinProportions(id, { bodyMass: nextBodyMass });
+    },
+    [mannequins, handleChangeMannequinProportions]
+  );
+
+  const handleApplyBodyMassPreset = useCallback(
+    (id: string, presetId: BodyMassPresetId) => {
+      const target = mannequins.find((m) => m.id === id);
+      if (!target || target.locked) {
+        if (target?.locked) {
+          showToast(`Unlock ${target.name} before editing body mass`, 'error');
+        }
+        return;
+      }
+      if (target.modelId === 'skeleton') {
+        showToast('Body mass morphs require a surface mannequin', 'error');
+        return;
+      }
+      const nextProps = clampFigureProportions({
+        ...target.proportions,
+        bodyMass: { ...BODY_MASS_PRESETS[presetId].bodyMass },
+      });
+      const snapped = bridgesRef.current.get(id)?.syncProportions(nextProps, true);
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                proportions: nextProps,
+                elevationY: snapped ? snapped.elevationY : m.elevationY,
+              }
+            : m
+        )
+      );
+    },
+    [mannequins, showToast]
+  );
+
+  const handleTogglePlanarHead = useCallback(() => {
+    if (!activeMannequin || activeMannequin.locked) return;
+    const nextEnabled = !activeMannequin.planarHeadEnabled;
+    setMannequins((prev) =>
+      prev.map((m) =>
+        m.id === activeMannequin.id
+          ? { ...m, planarHeadEnabled: nextEnabled }
+          : m
+      )
+    );
+    showToast(
+      nextEnabled ? 'Planar Head & Neck Bust enabled' : 'Planar Head hidden',
+      'success'
+    );
+  }, [activeMannequin, showToast]);
+
+  const handleFrameBust = useCallback(() => {
+    if (!activeMannequin || !cameraBridgeRef.current) return;
+    const bridge = bridgesRef.current.get(activeMannequin.id);
+    const headPos = bridge?.getBoneWorldPosition('Head');
+    const neckPos = bridge?.getBoneWorldPosition('neck_01');
+    const tx = headPos ? headPos[0] : activeMannequin.spawnOffset[0];
+    const ty =
+      headPos && neckPos
+        ? (headPos[1] + neckPos[1]) * 0.5 + 0.03
+        : headPos
+          ? headPos[1]
+          : 1.56;
+    const tz = headPos ? headPos[2] : activeMannequin.spawnOffset[2];
+    cameraBridgeRef.current.setView(
+      {
+        position: [tx + 0.14, ty + 0.06, tz + 0.78],
+        target: [tx, ty - 0.02, tz],
+      },
+      true
+    );
+  }, [activeMannequin]);
+
+  const handleToggleMuscleLayer = useCallback(() => {
+    if (!activeMannequin || activeMannequin.locked) return;
+    const nextEnabled = !activeMannequin.muscleLayerEnabled;
+    if (!nextEnabled) {
+      setSelectedMuscle(null);
+    }
+    setMannequins((prev) =>
+      prev.map((m) =>
+        m.id === activeMannequin.id
+          ? {
+              ...m,
+              muscleLayerEnabled: nextEnabled,
+              muscleOpacity:
+                typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
+            }
+          : m
+      )
+    );
+    showToast(
+      nextEnabled ? 'Écorché muscle layer active' : 'Écorché muscle layer hidden',
+      'success'
+    );
+  }, [activeMannequin, showToast]);
+
+  const handleActivateSkeletonMuscles = useCallback(() => {
+    if (!activeMannequin || activeMannequin.locked) return;
+    if (activeMannequin.modelId !== 'skeleton') {
+      handleChangeMannequinModel(activeMannequin.id, 'skeleton');
+    }
+    setMannequins((prev) =>
+      prev.map((m) =>
+        m.id === activeMannequin.id
+          ? {
+              ...m,
+              muscleLayerEnabled: true,
+              muscleOpacity:
+                typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
+            }
+          : m
+      )
+    );
+    showToast('Skeleton + Écorché Muscles enabled', 'success');
+  }, [activeMannequin, handleChangeMannequinModel, showToast]);
+
+  const handleChangeMuscleOpacity = useCallback(
+    (opacity: number) => {
+      if (!activeMannequin || activeMannequin.locked) return;
+      const clamped = Math.min(1, Math.max(0.25, Math.round(opacity * 100) / 100));
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === activeMannequin.id ? { ...m, muscleOpacity: clamped } : m
+        )
+      );
+    },
+    [activeMannequin]
+  );
+
+  const handleToggleMuscleInspect = useCallback(() => {
+    setMuscleInspectEnabled((prev) => {
+      const next = !prev;
+      if (!next) setSelectedMuscle(null);
+      else showToast('Tap any 3D muscle to inspect Origin & Insertion', 'success');
+      return next;
+    });
+  }, [showToast]);
 
   const handleImportReferenceImage = useCallback(
     (file: File) => {
@@ -2786,6 +2960,14 @@ export default function HomePage() {
     });
   }, [showToast]);
 
+  const handleGetSpatialEyeMetrics = useCallback(
+    (flipHorizontal?: boolean) =>
+      bridgesRef.current
+        .get(activeMannequin.id)
+        ?.getSpatialEyeMetrics(flipHorizontal) ?? null,
+    [activeMannequin.id]
+  );
+
   const handleSaveCurrentStudy = useCallback(
     async (title: string, sourceKind: 'pad' | 'school' | 'gym', moduleId?: string | null) => {
       const padBridge = padBridgeRef.current;
@@ -2803,6 +2985,7 @@ export default function HomePage() {
         moduleId: moduleId ?? null,
         sourceKind,
         thumbnailDataUrl: thumb,
+        eyeScore: padBridge.getLatestEyeScore(),
         document: doc,
       });
       setStudyRefreshToken((p) => p + 1);
@@ -3340,6 +3523,32 @@ export default function HomePage() {
         const res = bridge.captureDataUrl({ transparent: true, scale: 1 });
         skipNextAutosaveRef.current = true;
         setDrawing(prevDrawing);
+        return res?.dataUrl ?? null;
+      }
+
+      if (source === 'ecorche') {
+        const prevMuscle = Boolean(targetFig.muscleLayerEnabled);
+        if (prevMuscle) {
+          return bridge.captureDataUrl({ transparent: true, scale: 1 })?.dataUrl ?? null;
+        }
+        skipNextAutosaveRef.current = true;
+        setMannequins((prev) =>
+          prev.map((m) =>
+            m.id === targetFig.id ? { ...m, muscleLayerEnabled: true } : m
+          )
+        );
+        await waitFrames();
+        await waitFrames();
+        const res = snapshotBridgeRef.current?.captureDataUrl({
+          transparent: true,
+          scale: 1,
+        });
+        skipNextAutosaveRef.current = true;
+        setMannequins((prev) =>
+          prev.map((m) =>
+            m.id === targetFig.id ? { ...m, muscleLayerEnabled: false } : m
+          )
+        );
         return res?.dataUrl ?? null;
       }
 
@@ -3882,6 +4091,18 @@ export default function HomePage() {
         onClose={handleCloseContextualPopover}
       />
 
+      {workspaceTier === 'studio' &&
+        muscleInspectEnabled &&
+        Boolean(activeMannequin.muscleLayerEnabled) && (
+          <MuscleInspectorCard
+            muscle={selectedMuscle}
+            studioTheme={studioTheme}
+            viewport={viewport}
+            isHudMinimized={effectiveHudMinimized}
+            onDismiss={() => setSelectedMuscle(null)}
+          />
+        )}
+
       {/* Permanent Live 3D Studio Pane (preserves figures/camera cleanly across Studio, Pad & School) */}
       <div
         data-testid="studio-3d-pane"
@@ -3939,6 +4160,10 @@ export default function HomePage() {
             drawing={drawing}
             showHeadRuler={showHeadRuler}
             showLandmarkPins={activeModule?.studioSetup.showLandmarkPins ?? false}
+            muscleInspectEnabled={muscleInspectEnabled && workspaceTier === 'studio'}
+            selectedMuscleId={selectedMuscle?.id ?? null}
+            onSelectMuscle={setSelectedMuscle}
+            onUpdateSelectedMuscleState={setSelectedMuscle}
             onSelectMannequin={handleSelectMannequin}
             onSelectBoneChange={handleSelectBoneChange}
             onSelectIKHandleChange={handleSelectIKHandleChange}
@@ -4006,8 +4231,17 @@ export default function HomePage() {
           onChangeMannequinModel={handleChangeMannequinModel}
           onChangeMannequinProportions={handleChangeMannequinProportions}
           onApplyProportionPreset={handleApplyProportionPreset}
+          onChangeBodyMass={handleChangeBodyMass}
+          onApplyBodyMassPreset={handleApplyBodyMassPreset}
           onCommitSliderHistory={handleCommitSliderHistory}
           onToggleSkeletonMode={handleToggleSkeletonMode}
+          onTogglePlanarHead={handleTogglePlanarHead}
+          onFrameBust={handleFrameBust}
+          onToggleMuscleLayer={handleToggleMuscleLayer}
+          onActivateSkeletonMuscles={handleActivateSkeletonMuscles}
+          onChangeMuscleOpacity={handleChangeMuscleOpacity}
+          muscleInspectEnabled={muscleInspectEnabled}
+          onToggleMuscleInspect={handleToggleMuscleInspect}
           onDeleteMannequin={handleDeleteMannequin}
           layers={layers}
           onToggleLayer={handleToggleLayer}
@@ -4157,6 +4391,7 @@ export default function HomePage() {
         onToggleSidebar={setIsSidebarOpen}
         snapshotBridge={snapshotBridgeRef.current}
         onCaptureXRaySnapshot={captureXRaySnapshot}
+        onGetSpatialEyeMetrics={handleGetSpatialEyeMetrics}
         onPadBridgeReady={handlePadBridgeReady}
         onToast={showToast}
         headerHeightPx={padHeaderHeightPx}

@@ -17,6 +17,7 @@ import {
   type PadStrokePoint,
   type PadToolId,
   type PadXRayConfig,
+  type SpatialEyeAxisVectors,
 } from '@/types/pad';
 import type { PadPinPlacedCallback } from '@/types/padBridge';
 import {
@@ -48,6 +49,8 @@ interface PadCanvasProps {
   onUndo: () => void;
   onRedo: () => void;
   onCanvasSizeChange?: (size: { width: number; height: number }) => void;
+  eyeVectors?: SpatialEyeAxisVectors | null;
+  showEyeVectors?: boolean;
 }
 
 interface LassoSelection {
@@ -89,6 +92,8 @@ export function PadCanvas({
   onUndo,
   onRedo,
   onCanvasSizeChange,
+  eyeVectors = null,
+  showEyeVectors = false,
 }: PadCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -117,6 +122,11 @@ export function PadCanvas({
   flipRef.current = flipHorizontal;
   const xRayRef = useRef(xRayConfig);
   xRayRef.current = xRayConfig;
+  const eyeVectorsRef = useRef<{
+    vectors: SpatialEyeAxisVectors | null;
+    visible: boolean;
+  }>({ vectors: eyeVectors, visible: showEyeVectors });
+  eyeVectorsRef.current = { vectors: eyeVectors, visible: showEyeVectors };
 
   const activeStrokeRef = useRef<PadStroke | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -348,6 +358,46 @@ export function PadCanvas({
       ctx.restore();
     }
 
+    // 6. Spatial Eye Comparison Axis Vectors (emerald dashed = 3D truth, amber solid = sketch read)
+    const eyeOverlay = eyeVectorsRef.current;
+    if (eyeOverlay.visible && eyeOverlay.vectors) {
+      const vecs = eyeOverlay.vectors;
+      const drawSegment = (
+        seg: { x1: number; y1: number; x2: number; y2: number } | null,
+        stroke: string,
+        dashed: boolean
+      ) => {
+        if (!seg) return;
+        const px1 = seg.x1 * cssW;
+        const py1 = seg.y1 * cssH;
+        const px2 = seg.x2 * cssW;
+        const py2 = seg.y2 * cssH;
+        ctx.save();
+        ctx.strokeStyle = stroke;
+        ctx.fillStyle = stroke;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.setLineDash(dashed ? [6, 4] : []);
+        ctx.beginPath();
+        ctx.moveTo(px1, py1);
+        ctx.lineTo(px2, py2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(px1, py1, 3, 0, Math.PI * 2);
+        ctx.arc(px2, py2, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawSegment(vecs.targetShoulderLine, '#10B981', true);
+      drawSegment(vecs.targetPelvisLine, '#10B981', true);
+      drawSegment(vecs.targetTorsoLine, '#10B981', true);
+      drawSegment(vecs.userShoulderLine, '#F59E0B', false);
+      drawSegment(vecs.userPelvisLine, '#F59E0B', false);
+      drawSegment(vecs.userTorsoLine, '#F59E0B', false);
+    }
+
     ctx.restore();
   }, [getContext2D]);
 
@@ -437,6 +487,10 @@ export function PadCanvas({
     xRayConfig.scale,
     scheduleComposite,
   ]);
+
+  useEffect(() => {
+    scheduleComposite();
+  }, [eyeVectors, showEyeVectors, scheduleComposite]);
 
   // Cancel any pending rAF/timers on unmount
   useEffect(() => {

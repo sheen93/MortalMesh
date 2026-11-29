@@ -50,4 +50,5 @@ export interface PadBridge {
     backdropDataUrl?: string | null
   ) => Promise<string | null>;
   exportTimelapseBlob: (options?: PadTimelapseOptions) => Promise<Blob | null>;
+  getLatestEyeScore: () => number | null;
 }

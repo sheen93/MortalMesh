@@ -15,7 +15,10 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraControls, Grid } from '@react-three/drei';
 import CameraControlsImpl from 'camera-controls';
 import * as THREE from 'three';
-import { AnatomyModel } from '@/components/AnatomyModel';
+import {
+  AnatomyModel,
+} from '@/components/AnatomyModel';
+import { type MuscleLiveState } from '@/components/MuscleEnvelopesOverlay';
 import {
   CurvilinearLens,
   type CurvilinearRenderHook,
@@ -139,6 +142,10 @@ interface StudioCanvasProps {
   drawing: StudioDrawingConfig;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
+  muscleInspectEnabled?: boolean;
+  selectedMuscleId?: string | null;
+  onSelectMuscle?: (state: MuscleLiveState) => void;
+  onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
   onMannequinBridgeChange: (id: string, bridge: PoseBridge | null) => void;
   onInitialPoseSnapshot: (id: string, snapshot: PoseSnapshot) => void;
   onCommitPoseSnapshot: (id: string, snapshot: PoseSnapshot) => void;
@@ -493,14 +500,26 @@ function SnapshotExporter({
   );
 
   useEffect(() => {
+    const win = window as unknown as {
+      __mortalMeshScene?: THREE.Scene | null;
+      __mortalMeshCamera?: THREE.Camera | null;
+    };
+    win.__mortalMeshScene = scene;
+    win.__mortalMeshCamera = camera;
     onSnapshotBridgeReady({
       captureSnapshot,
       captureDataUrl,
       exportBlueprintSvg,
       generateBlueprintSvgData,
     });
-    return () => onSnapshotBridgeReady(null);
+    return () => {
+      onSnapshotBridgeReady(null);
+      if (win.__mortalMeshScene === scene) win.__mortalMeshScene = null;
+      if (win.__mortalMeshCamera === camera) win.__mortalMeshCamera = null;
+    };
   }, [
+    scene,
+    camera,
     captureSnapshot,
     captureDataUrl,
     exportBlueprintSvg,
@@ -909,6 +928,10 @@ interface StageReferenceProps {
   onPropAnchorChange: (anchor: ContextualAnchor | null) => void;
   onHeadRulerMetricsChange: (metrics: HeadRulerMetrics | null) => void;
   onLandmarkPinsChange?: (pins: ProjectedLandmarkPin[]) => void;
+  muscleInspectEnabled?: boolean;
+  selectedMuscleId?: string | null;
+  onSelectMuscle?: (state: MuscleLiveState) => void;
+  onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
 }
 
 const StageReference = memo(function StageReference({
@@ -947,6 +970,10 @@ const StageReference = memo(function StageReference({
   drawing,
   showHeadRuler,
   showLandmarkPins,
+  muscleInspectEnabled,
+  selectedMuscleId,
+  onSelectMuscle,
+  onUpdateSelectedMuscleState,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -1005,6 +1032,10 @@ const StageReference = memo(function StageReference({
         drawing={drawing}
         showHeadRuler={showHeadRuler}
         showLandmarkPins={showLandmarkPins}
+        muscleInspectEnabled={muscleInspectEnabled}
+        selectedMuscleId={selectedMuscleId}
+        onSelectMuscle={onSelectMuscle}
+        onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
         onSelectMannequin={onSelectMannequin}
         onDraggingChange={onDraggingChange}
         onSelectBoneChange={onSelectBoneChange}
@@ -1106,6 +1137,10 @@ export function StudioCanvas({
   drawing,
   showHeadRuler,
   showLandmarkPins = false,
+  muscleInspectEnabled = false,
+  selectedMuscleId = null,
+  onSelectMuscle,
+  onUpdateSelectedMuscleState,
   onMannequinBridgeChange,
   onInitialPoseSnapshot,
   onCommitPoseSnapshot,
@@ -1316,6 +1351,10 @@ export function StudioCanvas({
             drawing={drawing}
             showHeadRuler={showHeadRuler}
             showLandmarkPins={showLandmarkPins}
+            muscleInspectEnabled={muscleInspectEnabled}
+            selectedMuscleId={selectedMuscleId}
+            onSelectMuscle={onSelectMuscle}
+            onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
             onSelectMannequin={onSelectMannequin}
             onDraggingChange={onDraggingChange}
             onSelectBoneChange={onSelectBoneChange}

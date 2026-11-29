@@ -1286,6 +1286,7 @@ export function BookOpenIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
 
 interface ToggleSwitchProps {
   id?: string;
+  testId?: string;
   label: string;
   description?: string;
   checked: boolean;
@@ -1296,6 +1297,7 @@ interface ToggleSwitchProps {
 
 export function ToggleSwitch({
   id,
+  testId,
   label,
   description,
   checked,
@@ -1307,6 +1309,7 @@ export function ToggleSwitch({
   return (
     <button
       id={id}
+      data-testid={testId}
       type="button"
       role="switch"
       aria-checked={checked}
@@ -1429,6 +1432,7 @@ const COMMIT_SLIDER_KEYS = new Set([
 
 interface PrecisionSliderProps {
   id: string;
+  testId?: string;
   label: string;
   value: number;
   min: number;
@@ -1443,6 +1447,7 @@ interface PrecisionSliderProps {
 
 export function PrecisionSlider({
   id,
+  testId,
   label,
   value,
   min,
@@ -1476,6 +1481,7 @@ export function PrecisionSlider({
       </div>
       <input
         id={id}
+        data-testid={testId}
         type="range"
         min={min}
         max={max}

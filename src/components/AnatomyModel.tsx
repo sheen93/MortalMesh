@@ -31,6 +31,20 @@ import {
 import { JointArcGizmo } from '@/components/JointArcGizmo';
 import { JointRingMarkers } from '@/components/JointRingMarkers';
 import {
+  PlanarHeadOverlay,
+  type PlanarHeadOverlayHandle,
+} from '@/components/PlanarHeadOverlay';
+import {
+  MuscleEnvelopesOverlay,
+  type MuscleEnvelopesOverlayHandle,
+  type MuscleLiveState,
+} from '@/components/MuscleEnvelopesOverlay';
+import {
+  applyBodyMassMorphInfluences,
+  attachBodyMassMorphTargets,
+  initClonedBodyMassMorphInstances,
+} from '@/rig/bodyMassMorphs';
+import {
   IK_HANDLE_ORDER,
   isCoreBoneName,
   ZERO_JOINT_ANGLES,
@@ -51,6 +65,7 @@ import {
   type PoseControlMode,
   type PosePresetCommand,
   type ProjectedLandmarkPin,
+  type ProjectedSpatialEyeMetrics,
   type StudioThemeId,
 } from '@/types/anatomy';
 import type { PoseBridge, PoseSnapshot, QuaternionTuple, Vec3Tuple } from '@/types/poseIO';
@@ -126,6 +141,8 @@ interface ClonedInstanceData {
   scene: THREE.Group;
   rigAdapter: RigAdapter;
   skinnedMeshes: THREE.SkinnedMesh[];
+  morphMeshes: THREE.SkinnedMesh[];
+  restBoneLocalPositions: ReadonlyMap<string, THREE.Vector3>;
   canonicalBones: CanonicalBoneEntry[];
   bonesByName: Map<string, THREE.Bone>;
   restQuaternions: ReadonlyMap<string, THREE.Quaternion>;
@@ -172,6 +189,10 @@ interface AnatomyModelProps {
   drawing: StudioDrawingConfig;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
+  muscleInspectEnabled?: boolean;
+  selectedMuscleId?: string | null;
+  onSelectMuscle?: (state: MuscleLiveState) => void;
+  onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
   onSelectMannequin: (id: string) => void;
   onDraggingChange: (isDragging: boolean) => void;
   onSelectBoneChange: (boneName: string | null, angles: JointAngles) => void;
@@ -219,6 +240,10 @@ interface MannequinInstanceProps {
   drawing: StudioDrawingConfig;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
+  muscleInspectEnabled?: boolean;
+  selectedMuscleId?: string | null;
+  onSelectMuscle?: (state: MuscleLiveState) => void;
+  onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
   onSelectMannequin: (id: string) => void;
   onDraggingChange: (isDragging: boolean) => void;
   onSelectBoneChange: (boneName: string | null, angles: JointAngles) => void;
@@ -357,6 +382,10 @@ function MannequinInstance({
   drawing,
   showHeadRuler,
   showLandmarkPins = false,
+  muscleInspectEnabled = false,
+  selectedMuscleId = null,
+  onSelectMuscle,
+  onUpdateSelectedMuscleState,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -397,6 +426,14 @@ function MannequinInstance({
   const lastRulerEmitKeyRef = useRef<string>('');
   const lastPinsEmitKeyRef = useRef<string>('');
   const constructiveOverlayRef = useRef<ConstructiveOverlayHandle>(null);
+  const planarHeadOverlayRef = useRef<PlanarHeadOverlayHandle>(null);
+  const muscleOverlayRef = useRef<MuscleEnvelopesOverlayHandle>(null);
+  const onSelectMuscleRef = useRef(onSelectMuscle);
+  onSelectMuscleRef.current = onSelectMuscle;
+  const handleSelectMuscleStable = useCallback(
+    (state: MuscleLiveState) => onSelectMuscleRef.current?.(state),
+    []
+  );
   const hitboxRefs = useRef<Map<string, THREE.Object3D>>(new Map());
   const ikHandleRefs = useRef<Map<IKHandleId, THREE.Group>>(new Map());
   const ikProxyRef = useRef<THREE.Object3D>(new THREE.Object3D());
@@ -582,8 +619,16 @@ function MannequinInstance({
     const canonicalBones: CanonicalBoneEntry[] = Array.from(
       rigAdapter.bonesByCanonicalName.entries()
     ).map(([canonicalName, bone]) => ({ canonicalName, bone }));
+    const morphMeshes = initClonedBodyMassMorphInstances(clonedScene);
 
     rootGroup.updateMatrixWorld(true);
+    const restBoneLocalPositions = new Map<string, THREE.Vector3>();
+    const invRootMat = rootGroup.matrixWorld.clone().invert();
+    for (const entry of canonicalBones) {
+      const wp = new THREE.Vector3();
+      entry.bone.getWorldPosition(wp);
+      restBoneLocalPositions.set(entry.canonicalName, wp.applyMatrix4(invRootMat));
+    }
     let maxTPoseY = -Infinity;
     const tmpBox = new THREE.Box3();
     for (const sm of skinnedMeshes) {
@@ -623,6 +668,8 @@ function MannequinInstance({
       scene: clonedScene,
       rigAdapter,
       skinnedMeshes,
+      morphMeshes,
+      restBoneLocalPositions,
       canonicalBones,
       bonesByName: rigAdapter.bonesByCanonicalName,
       restQuaternions: rigAdapter.canonicalRestLocalQuats,
@@ -653,24 +700,28 @@ function MannequinInstance({
     const palette = getNotanThemePalette(studioTheme);
     const useToon = notanEnabled || drawing.drawingStyle === 'planar';
     const isConstructiveOnly = drawing.constructiveMode === 'only';
+    const showGhostForMuscles =
+      Boolean(record.muscleLayerEnabled) && template.modelId !== 'skeleton';
     const useGhost =
       !isConstructiveOnly &&
-      !useToon &&
-      drawing.constructiveMode === 'overlay' &&
-      drawing.drawingStyle === 'off';
+      (showGhostForMuscles ||
+        (!useToon &&
+          drawing.constructiveMode === 'overlay' &&
+          drawing.drawingStyle === 'off'));
 
     for (const entry of instance.meshEntries) {
       entry.mesh.visible = !isConstructiveOnly;
-      if (useToon) {
-        entry.toonMaterial.color.set(palette.figureColor);
-        entry.toonMaterial.gradientMap = notanGradientTex;
-        entry.toonMaterial.needsUpdate = true;
-        entry.mesh.material = entry.toonMaterial;
-      } else if (useGhost) {
+      if (useGhost) {
+        entry.ghostMaterial.opacity = showGhostForMuscles ? 0.25 : 0.28;
         entry.ghostMaterial.color.set(
           studioTheme === 'light' ? '#D1D5DB' : '#E5E7EB'
         );
         entry.mesh.material = entry.ghostMaterial;
+      } else if (useToon) {
+        entry.toonMaterial.color.set(palette.figureColor);
+        entry.toonMaterial.gradientMap = notanGradientTex;
+        entry.toonMaterial.needsUpdate = true;
+        entry.mesh.material = entry.toonMaterial;
       } else {
         entry.mesh.material = entry.standardMaterial;
       }
@@ -680,6 +731,8 @@ function MannequinInstance({
     notanEnabled,
     drawing.drawingStyle,
     drawing.constructiveMode,
+    record.muscleLayerEnabled,
+    template.modelId,
     studioTheme,
     instance,
     notanGradientTex,
@@ -999,6 +1052,8 @@ function MannequinInstance({
     }
 
     constructiveOverlayRef.current?.sync();
+    planarHeadOverlayRef.current?.sync();
+    muscleOverlayRef.current?.sync();
     emitHeadRulerMetrics();
     emitLandmarkPins();
     invalidate();
@@ -1465,6 +1520,7 @@ function MannequinInstance({
         instance.rootGroup.userData.mortalMeshFigure.proportions = clampedProps;
       }
       instance.rigAdapter.applyProportions(clampedProps);
+      applyBodyMassMorphInfluences(instance.morphMeshes, clampedProps.bodyMass);
 
       if (record.groundSnapEnabled) {
         recomputeGroundOffset(0);
@@ -1540,6 +1596,184 @@ function MannequinInstance({
     return Number.isFinite(bestDist) ? round2(bestDist) : null;
   }, [instance, record.id]);
 
+  const getSpatialEyeMetrics = useCallback(
+    (flipHorizontal = false): ProjectedSpatialEyeMetrics | null => {
+      const w = size.width;
+      const h = size.height;
+      if (w <= 0 || h <= 0) return null;
+
+      instance.rootGroup.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+
+      const constructive = computeConstructiveFigureData({
+        mannequinId: record.id,
+        rigAdapter: instance.rigAdapter,
+        baseHeadHeight: instance.baseHeadHeight,
+        proportions: proportionsRef.current,
+        groundY: 0,
+      });
+
+      const preset = activePresetRef.current;
+      const curvature = lensCurvatureRef.current;
+
+      const projectWorld = (worldPt: THREE.Vector3): [number, number] | null => {
+        const res = projectWorldPointToScreen(
+          worldPt,
+          camera,
+          w,
+          h,
+          preset,
+          curvature
+        );
+        if (!res.visible || !Number.isFinite(res.screenX) || !Number.isFinite(res.screenY)) {
+          return null;
+        }
+        const rawNx = res.screenX / w;
+        const nx = flipHorizontal ? 1 - rawNx : rawNx;
+        const ny = res.screenY / h;
+        return [nx, ny];
+      };
+
+      const tmpVec = new THREE.Vector3();
+      const projectBone = (boneName: string): [number, number] | null => {
+        const bone = instance.bonesByName.get(boneName);
+        if (!bone) return null;
+        bone.getWorldPosition(tmpVec);
+        return projectWorld(tmpVec);
+      };
+
+      const headUp = new THREE.Vector3(0, 1, 0).applyQuaternion(
+        constructive.loomisHead.quaternion
+      );
+      const headTopWorld = constructive.loomisHead.craniumCenter
+        .clone()
+        .addScaledVector(headUp, constructive.loomisHead.craniumRadius * 1.05);
+      const headTop = projectWorld(headTopWorld);
+      const shoulderL = projectBone('upperarm_l');
+      const shoulderR = projectBone('upperarm_r');
+      const hipL = projectBone('thigh_l');
+      const hipR = projectBone('thigh_r');
+      const neckBase = projectBone('neck_01');
+      const chestCenter = projectBone('spine_03') ?? projectBone('spine_02');
+      const pelvisCenter = projectBone('pelvis');
+      const footL = projectBone('foot_l');
+      const footR = projectBone('foot_r');
+
+      const bboxJointNames = [
+        'Head',
+        'neck_01',
+        'spine_03',
+        'upperarm_l',
+        'upperarm_r',
+        'lowerarm_l',
+        'lowerarm_r',
+        'hand_l',
+        'hand_r',
+        'pelvis',
+        'thigh_l',
+        'thigh_r',
+        'calf_l',
+        'calf_r',
+        'foot_l',
+        'foot_r',
+        'ball_l',
+        'ball_r',
+      ];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let ptCount = 0;
+
+      const absorb = (pt: [number, number] | null) => {
+        if (!pt) return;
+        minX = Math.min(minX, pt[0]);
+        minY = Math.min(minY, pt[1]);
+        maxX = Math.max(maxX, pt[0]);
+        maxY = Math.max(maxY, pt[1]);
+        ptCount += 1;
+      };
+      absorb(headTop);
+      for (const name of bboxJointNames) {
+        absorb(projectBone(name));
+      }
+
+      // Include jaw/chin corners of Loomis head
+      for (const corner of constructive.loomisHead.jawWedge.corners) {
+        absorb(projectWorld(corner));
+      }
+
+      let bbox: ProjectedSpatialEyeMetrics['bbox'] = null;
+      let aspectRatio: number | null = null;
+      if (ptCount >= 3 && Number.isFinite(minX) && maxX > minX && maxY > minY) {
+        const spanW = maxX - minX;
+        const spanH = maxY - minY;
+        const padW = Math.max(0.012, spanW * 0.14);
+        const padH = Math.max(0.01, spanH * 0.03);
+        bbox = {
+          minX: Math.max(0, minX - padW),
+          minY: Math.max(0, minY - padH),
+          maxX: Math.min(1, maxX + padW),
+          maxY: Math.min(1, maxY + padH),
+        };
+        aspectRatio = round2(
+          ((bbox.maxX - bbox.minX) * w) / Math.max(1, (bbox.maxY - bbox.minY) * h)
+        );
+      }
+
+      const signedHorizDeg = (
+        a: [number, number] | null,
+        b: [number, number] | null
+      ): number | null => {
+        if (!a || !b) return null;
+        let dx = (b[0] - a[0]) * w;
+        let dy = (b[1] - a[1]) * h;
+        if (dx < 0) {
+          dx = -dx;
+          dy = -dy;
+        }
+        if (Math.hypot(dx, dy) < 2) return null;
+        return round2((Math.atan2(dy, dx) * 180) / Math.PI);
+      };
+
+      const signedVertDeg = (
+        topPt: [number, number] | null,
+        botPt: [number, number] | null
+      ): number | null => {
+        if (!topPt || !botPt) return null;
+        let dx = (botPt[0] - topPt[0]) * w;
+        let dy = (botPt[1] - topPt[1]) * h;
+        if (dy < 0) {
+          dx = -dx;
+          dy = -dy;
+        }
+        if (Math.hypot(dx, dy) < 2) return null;
+        return round2((Math.atan2(dx, dy) * 180) / Math.PI);
+      };
+
+      return {
+        viewportWidth: w,
+        viewportHeight: h,
+        shoulderL,
+        shoulderR,
+        hipL,
+        hipR,
+        headTop,
+        neckBase,
+        chestCenter,
+        pelvisCenter,
+        footL,
+        footR,
+        shoulderTiltDeg: signedHorizDeg(shoulderL, shoulderR),
+        pelvisTiltDeg: signedHorizDeg(hipL, hipR),
+        torsoLeanDeg: signedVertDeg(neckBase ?? chestCenter, pelvisCenter),
+        bbox,
+        aspectRatio,
+      };
+    },
+    [camera, instance, record.id, size.height, size.width]
+  );
+
   useEffect(() => {
     onMannequinBridgeChange(record.id, {
       captureSnapshot,
@@ -1556,6 +1790,7 @@ function MannequinInstance({
       readCanonicalBoneAngles,
       getBoneWorldPosition,
       getPlumbFootBalanceMeters,
+      getSpatialEyeMetrics,
     });
     return () => onMannequinBridgeChange(record.id, null);
   }, [
@@ -1574,6 +1809,7 @@ function MannequinInstance({
     readCanonicalBoneAngles,
     getBoneWorldPosition,
     getPlumbFootBalanceMeters,
+    getSpatialEyeMetrics,
     onMannequinBridgeChange,
   ]);
 
@@ -1648,6 +1884,11 @@ function MannequinInstance({
       return;
     }
 
+    applyBodyMassMorphInfluences(
+      instance.morphMeshes,
+      clampFigureProportions(record.proportions).bodyMass
+    );
+    instance.rigAdapter.setShrinkInnerHead(Boolean(record.planarHeadEnabled));
     syncHitboxPositions();
   }, [
     instance,
@@ -1673,6 +1914,7 @@ function MannequinInstance({
       instance.rootGroup.userData.mortalMeshFigure.proportions = nextProps;
     }
     instance.rigAdapter.applyProportions(nextProps);
+    applyBodyMassMorphInfluences(instance.morphMeshes, nextProps.bodyMass);
 
     if (!lockedRef.current && record.groundSnapEnabled) {
       recomputeGroundOffset(0);
@@ -1689,6 +1931,35 @@ function MannequinInstance({
     recomputeGroundOffset,
     syncHitboxPositions,
     computeSkinnedMinY,
+    invalidate,
+  ]);
+
+  useEffect(() => {
+    instance.rigAdapter.setShrinkInnerHead(Boolean(record.planarHeadEnabled));
+    if (!lockedRef.current && record.groundSnapEnabled) {
+      recomputeGroundOffset(0);
+    } else {
+      syncHitboxPositions();
+    }
+    invalidate();
+  }, [
+    record.planarHeadEnabled,
+    record.groundSnapEnabled,
+    instance,
+    recomputeGroundOffset,
+    syncHitboxPositions,
+    invalidate,
+  ]);
+
+  useEffect(() => {
+    syncHitboxPositions();
+    invalidate();
+  }, [
+    record.muscleLayerEnabled,
+    record.muscleOpacity,
+    muscleInspectEnabled,
+    selectedMuscleId,
+    syncHitboxPositions,
     invalidate,
   ]);
 
@@ -2833,7 +3104,8 @@ function MannequinInstance({
                 if (
                   obj.name === 'mortal-mesh-hitboxes' ||
                   obj.name === 'mortal-mesh-ik-handles' ||
-                  obj.name === 'mortal-mesh-gizmo'
+                  obj.name === 'mortal-mesh-gizmo' ||
+                  (muscleInspectEnabled && obj.name === 'mortal-mesh-muscle-envelopes')
                 ) {
                   return true;
                 }
@@ -2859,7 +3131,34 @@ function MannequinInstance({
             invalidate();
           }
         }}
-      />
+      >
+        <PlanarHeadOverlay
+          ref={planarHeadOverlayRef}
+          enabled={Boolean(record.planarHeadEnabled) && record.visible}
+          rigAdapter={instance.rigAdapter}
+          rootGroup={instance.rootGroup}
+          baseHeadHeight={instance.baseHeadHeight}
+          proportions={record.proportions}
+          finish={record.finish}
+          notanEnabled={notanEnabled || drawing.drawingStyle === 'planar'}
+          notanGradientTex={notanGradientTex}
+        />
+        <MuscleEnvelopesOverlay
+          ref={muscleOverlayRef}
+          enabled={Boolean(record.muscleLayerEnabled) && record.visible}
+          inspectEnabled={Boolean(isActive && muscleInspectEnabled)}
+          selectedMuscleId={isActive ? selectedMuscleId : null}
+          opacity={record.muscleOpacity ?? 0.88}
+          rigAdapter={instance.rigAdapter}
+          rootGroup={instance.rootGroup}
+          restBoneLocalPositions={instance.restBoneLocalPositions}
+          proportions={record.proportions}
+          notanEnabled={notanEnabled || drawing.drawingStyle === 'planar'}
+          notanGradientTex={notanGradientTex}
+          onSelectMuscle={handleSelectMuscleStable}
+          onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
+        />
+      </primitive>
 
       <ConstructiveOverlay
         ref={constructiveOverlayRef}
@@ -2997,6 +3296,10 @@ export function AnatomyModel({
   drawing,
   showHeadRuler,
   showLandmarkPins = false,
+  muscleInspectEnabled = false,
+  selectedMuscleId = null,
+  onSelectMuscle,
+  onUpdateSelectedMuscleState,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -3087,6 +3390,8 @@ export function AnatomyModel({
             -box.min.y * fitScale - 1.0,
             -center.z * fitScale
           );
+
+          attachBodyMassMorphTargets(gltf.scene, modelId, fitScale);
 
           setTemplatesByModel((prev) => ({
             ...prev,
@@ -3182,6 +3487,10 @@ export function AnatomyModel({
             drawing={drawing}
             showHeadRuler={showHeadRuler}
             showLandmarkPins={showLandmarkPins}
+            muscleInspectEnabled={muscleInspectEnabled}
+            selectedMuscleId={selectedMuscleId}
+            onSelectMuscle={onSelectMuscle}
+            onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
             onSelectMannequin={onSelectMannequin}
             onDraggingChange={onDraggingChange}
             onSelectBoneChange={onSelectBoneChange}

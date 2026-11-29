@@ -45,6 +45,9 @@ export interface SerializedMannequin {
   spawnOffset: Vec3Tuple;
   activePosePresetId: string | null;
   proportions?: FigureProportions;
+  planarHeadEnabled?: boolean;
+  muscleLayerEnabled?: boolean;
+  muscleOpacity?: number;
   pose: PoseSnapshot;
 }
 

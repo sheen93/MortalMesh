@@ -149,9 +149,19 @@ export function StudyGalleryView({
 
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-emerald-400">
-                    {study.sourceKind ?? (study.moduleId ? 'school' : 'pad')}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-emerald-400">
+                      {study.sourceKind ?? (study.moduleId ? 'school' : 'pad')}
+                    </span>
+                    {typeof study.eyeScore === 'number' && (
+                      <span
+                        data-testid={`study-eye-score-${study.id}`}
+                        className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-amber-400"
+                      >
+                        Eye {Math.round(study.eyeScore)}%
+                      </span>
+                    )}
+                  </div>
                   <span className={`font-mono text-[9.5px] ${ui.textMuted}`}>
                     {new Date(study.createdAt).toLocaleDateString()}
                   </span>

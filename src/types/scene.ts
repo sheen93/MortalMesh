@@ -83,6 +83,9 @@ export interface MannequinRecord {
   pinnedBones: string[];
   activePosePresetId: string | null;
   proportions: FigureProportions;
+  planarHeadEnabled?: boolean;
+  muscleLayerEnabled?: boolean;
+  muscleOpacity?: number;
   initialSnapshot?: PoseSnapshot;
   preserveExactRootPosition?: boolean;
 }
@@ -124,5 +127,8 @@ export function createInitialMannequin(
     pinnedBones: [],
     activePosePresetId: 'contrapposto',
     proportions: { ...DEFAULT_FIGURE_PROPORTIONS },
+    planarHeadEnabled: false,
+    muscleLayerEnabled: false,
+    muscleOpacity: 0.88,
   };
 }

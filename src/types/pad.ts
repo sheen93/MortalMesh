@@ -135,10 +135,16 @@ export interface PadStudyRecord {
   moduleId?: string | null;
   sourceKind?: 'pad' | 'school' | 'gym';
   thumbnailDataUrl?: string | null;
+  eyeScore?: number | null;
   document: PadDocumentV1;
 }
 
-export type PadXRaySource = 'surface' | 'skeleton' | 'loomis' | 'notan';
+export type PadXRaySource =
+  | 'surface'
+  | 'skeleton'
+  | 'loomis'
+  | 'notan'
+  | 'ecorche';
 
 export interface PadXRayConfig {
   active: boolean;
@@ -181,3 +187,48 @@ export interface PadTimelapseOptions {
 }
 
 export type PadExportFormat = 'psd' | 'png' | 'svg' | 'webp' | 'timelapse';
+
+export interface SpatialEyeLineSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface SpatialEyeAxisVectors {
+  targetShoulderLine: SpatialEyeLineSegment | null;
+  targetPelvisLine: SpatialEyeLineSegment | null;
+  targetTorsoLine: SpatialEyeLineSegment | null;
+  userShoulderLine: SpatialEyeLineSegment | null;
+  userPelvisLine: SpatialEyeLineSegment | null;
+  userTorsoLine: SpatialEyeLineSegment | null;
+}
+
+export interface SpatialEyeBreakdown {
+  silhouetteRecall: number;
+  silhouettePrecision: number;
+  silhouetteScore: number;
+  proportionScore: number;
+  tiltScore: number;
+}
+
+export interface SpatialEyeScoreResult {
+  overallScore: number;
+  grade: string;
+  breakdown: SpatialEyeBreakdown;
+  shoulderTiltErrorDeg: number | null;
+  pelvisTiltErrorDeg: number | null;
+  torsoLeanErrorDeg: number | null;
+  aspectErrorPct: number | null;
+  tips: string[];
+  vectors: SpatialEyeAxisVectors;
+  scoredAt: number;
+  bestScore?: number;
+}
+
+export interface SpatialEyeStats {
+  bestScore: number;
+  attempts: number;
+  lastScore: number;
+  updatedAt: number;
+}

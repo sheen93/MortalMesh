@@ -580,6 +580,35 @@ All four new GLB assets from `/home/sheen/Documents/Mortal Mesh/models/` were cl
   - `npx tsc --noEmit`, `node scripts/validatePoses.mjs`, `! grep -rn "console\.log" src/`, and `rm -rf .next && npm run build` (`72/72` static pages, `sw-precache.json` `version=d2c58c8aec19`) all exited `0`.
   - 7-profile multi-device bounding-box & visual Chrome audit (`verify_responsive_overlays_cdp.mjs` across `384×760`, `360×740`, `915×412`, `854×384`, `800×1280`, `1280×800`, and `1440×900`) and full `verify_phase19_cdp.mjs` regression suite (`PORT 3020`, `0` console/page/network errors) both exited `0`; temporary `next start -p 3020` daemon stopped (`0` active tasks).
 
+---
+
+## 18. Phase 20: Quantitative Spatial Eye Scoring, Runtime GPU Body-Mass Morphs, Planar Head & Neck Bust & 18-Group Kinetic Écorché Muscles
+
+### 18.1 Delivered Systems & Architecture
+
+- **Milestone 48 — Quantitative "Spatial Eye Scoring" Engine (`src/utils/spatialEyeScorer.ts`, `src/components/AnatomyModel.tsx`, `src/components/pad/PadCanvas.tsx`, `src/components/pad/PadWorkspace.tsx`, `src/components/school/StudyGalleryModal.tsx`, `src/types/anatomy.ts`, `src/types/poseIO.ts`, `src/types/pad.ts`, `src/types/padBridge.ts`):**
+  - Built pure client-side `evaluateSpatialEye()` computing dilated `256×256` stroke-vs-X-Ray silhouette precision & contour recall, bounding aspect & framing similarity, and TLS/straight-line regression fits for Shoulder tilt, Pelvis tilt, and Torso rhythm lean (`shoulderTiltErrorDeg`, `pelvisTiltErrorDeg`, `torsoLeanErrorDeg`) with actionable Maestro sighting tips and `localStorage` best-score history (`mortal-mesh:eye-stats:v1`).
+  - Added `PoseBridge.getSpatialEyeMetrics(flipHorizontal)` using `projectWorldPointToScreen` (accounting for `Fisheye` curvilinear warp, Loomis cranium crown, and horizontal mirror symmetry) and exposed **`Score My Eye`** (`data-testid="xray-score-eye-btn"`), **`Re-Score`**, **`Axis Vectors`** overlay (`#10B981` dashed 3D truth vs `#F59E0B` solid sketch read inside `PadCanvas`), and the clamped frosted **`[data-testid="spatial-eye-score-card"]`** across Split, Stacked, Vellum X-Ray Live, KINETIC-5, and Gesture Gym `Orbit & Check`.
+  - Extended `PadStudyRecord` & IndexedDB storage with `eyeScore` and surfaced `Eye {score}%` badges on saved cards in `StudyGalleryModal`.
+- **Milestone 49 — Runtime GPU Body-Mass Morphs & Sculpted Planar Head & Neck Bust (`src/rig/bodyMassMorphs.ts`, `src/utils/planarBustGeometry.ts`, `src/components/PlanarHeadOverlay.tsx`, `src/rig/rigAdapter.ts`, `src/data/proportions.ts`, `src/utils/svgBlueprintExporter.ts`, `src/utils/sceneSerialization.ts`, `src/utils/poseUrlCodec.ts`):**
+  - Synthesized 3 relative `Float32BufferAttribute` GPU morph targets (**`Athletic`**, **`Soft`**, **`Slender`**) in memory once per loaded GLB template (`classic`, `mannequin-2`, `mannequin-3`, `female`; skipped on `skeleton`, `0` bytes added to `public/models/*.glb`) using quantized-vertex face-averaged normals (eliminating UV seam cracks) and strict `0.0` extremity masking on head, neck, hands, feet, fingers, and toes, plus isolated per-instance `mesh.morphTargetInfluences` arrays and full Scene/Pose/`bm` Share-URL persistence.
+  - Built original Asaro-inspired flat-shaded procedural **`PlanarHeadOverlay`** (`mortal-mesh-planar-head`: faceted cranium/brow/orbits/nose/zygoma/muzzle/jaw/ears + pose-tracked Neck column, bilateral SCM ribbons, Trapezius hood, and Clavicle bars honoring mannequin finishes, Notan toon mode, Sobel Ink, PNG snapshots, and Layered SVG `silhouette-contours` export), paired with `RigAdapter.setShrinkInnerHead()` (`0.002` inner head scale) and 1-tap **`Frame Head & Neck Bust`** camera framing in `FloatingSidebar`.
+- **Milestone 50 — Poseable 18-Group Dynamic Origin-to-Insertion Muscle Envelopes (`src/data/muscleGroups.ts`, `src/components/MuscleEnvelopesOverlay.tsx`, `src/components/MuscleInspectorCard.tsx`, `src/components/FloatingSidebar.tsx`, `src/components/StudioCanvas.tsx`, `src/app/page.tsx`):**
+  - Authored `18` superficial muscle groups (`35` rendered instances: `17` bilateral pairs + `1` segmented 3-tier `Rectus Abdominis`) dynamically spanning live posed canonical bone Origins & Insertions under volume-preserving cross-section physics (`radialScale = 1 / sqrt(clamp(currentLen / restLen, 0.72, 1.38))`) via imperative `sync()` with `0` continuous `useFrame` loops.
+  - Added dual Écorché presentation (`opacity: 0.25` ghost surface skin over `classic`/`mannequin-2`/`mannequin-3`/`female`; opaque bones inside **`Skeleton + Muscles`** 1-tap preset), interactive **Inspect Origin / Insertion** mode (`[data-testid="muscle-inspector-card"]` with live contraction readout + Origin/Insertion tips and teal `#14B8A6` / amber `#F59E0B` 3D pins in `mortal-mesh-hitboxes`), removed `"Coming Soon"` from `Anatomy Layers` (`ANATOMY_LAYERS_AVAILABLE = true`), and added **`Écorché`** (`data-testid="pad-xray-src-ecorche"`) to `PadWorkspace` `X-Ray Slide Check`.
+
+### 18.2 Phase 20 Final Verification Outputs
+
+- **TypeScript (`npx tsc --noEmit`), Pose Validation (`node scripts/validatePoses.mjs`) & Hygiene:** Exited `0` (`50` poses + `12x2` hand gestures, `0` violations; `0` `console.log` matches; `0` `"Coming Soon"` strings; `public/models/` unchanged at `4.2M`).
+- **Production Build (`rm -rf .next && npm run build`):** Exited `0`, generating `72/72` static pages (`/` `448 kB` / `535 kB` First Load JS; `public/sw-precache.json` `version=af8cc13de17f`, `33` core URLs, `3` optional models, `4` lazy AI assets, zero SEO/AI bloat in core precache).
+- **Phase 20 Production Chrome QA (`verify_phase20_cdp.mjs` on port `3021`):** Exited `0` (`ALL PHASE 20 PRODUCTION CHROME QA CHECKS PASSED (0 console/page/network errors)`):
+  - Idle demand check: `0` WebGL draw calls over `1.25s`.
+  - GPU Body-Mass isolation & Planar Head: Figure 1 `Athletic` (`0.85`) isolated from Figure 2 (`[0,0,0]`); Planar Head `meshes=11`, inner `Head` bone scaled `< 0.01`, Layered SVG export verified (`490` silhouette paths).
+  - 18-Group Écorché (`35` envelopes): Flexing `lowerarm_r` from `0° → 115°` produced `Biceps Brachii` `radialScale = 1.179` (`> 1.05`) and `Triceps Brachii` `radialScale = 0.888` (`< 0.96`); 3D muscle tap opened `MuscleInspectorCard` with Origin/Insertion pins visible.
+  - Spatial Eye Scoring: Split `62%`, Vellum, Gym `Orbit & Check`, `Écorché` X-Ray chip, mirrored `getSpatialEyeMetrics` (`shSumX: 1`, `tiltFlipSum: 0`), `mortal-mesh:eye-stats:v1` persistence, Study Gallery `Eye 34%` badge, offline SW reload proof, and 7-viewport non-overlap audit (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`) all passed with visual inspection of PNG screenshots.
+- **Phase 19 Regression (`verify_phase19_cdp.mjs` on port `3021`):** Exited `0` (`ALL PHASE 19 PRODUCTION CHROME QA CHECKS PASSED (0 console/page/network errors)`, confirming `0` idle/drawing WebGL calls in KINETIC-5 Mod 1 & Gesture Gym countdown); port `3021` daemon stopped (`0` active tasks).
+
+
 
 
 

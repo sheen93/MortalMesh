@@ -39,6 +39,7 @@ export interface SharedPoseUrlPayloadV1 {
   m: MannequinModelId;
   f: MannequinFinish;
   pr?: [number, number, number, number, number];
+  bm?: [number, number, number];
   pid?: string;
   b?: Record<string, [number, number, number]>;
   cam: [number, number, number, number, number, number];
@@ -276,6 +277,13 @@ export function encodeSharedPoseParams(input: EncodeSharedPoseInput): string {
       r2(p.hipWidth),
       r2(p.limbLength),
     ];
+    if (p.bodyMass) {
+      payload.bm = [
+        r2(p.bodyMass.athletic),
+        r2(p.bodyMass.soft),
+        r2(p.bodyMass.slender),
+      ];
+    }
   }
 
   const matchedPreset =
@@ -336,6 +344,15 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
           ? (raw.f as MannequinFinish)
           : 'ivory';
 
+      const parsedBodyMass =
+        Array.isArray(raw.bm) && raw.bm.length === 3 && raw.bm.every(isFiniteNum)
+          ? {
+              athletic: raw.bm[0],
+              soft: raw.bm[1],
+              slender: raw.bm[2],
+            }
+          : undefined;
+
       const proportions =
         Array.isArray(raw.pr) && raw.pr.length === 5 && raw.pr.every(isFiniteNum)
           ? clampFigureProportions({
@@ -344,8 +361,12 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
               torsoLength: raw.pr[2],
               hipWidth: raw.pr[3],
               limbLength: raw.pr[4],
+              bodyMass: parsedBodyMass,
             })
-          : { ...DEFAULT_FIGURE_PROPORTIONS };
+          : clampFigureProportions({
+              ...DEFAULT_FIGURE_PROPORTIONS,
+              bodyMass: parsedBodyMass,
+            });
 
       let posePresetId: string | null = null;
       let bonesDeg: Record<string, JointAngles> = {};

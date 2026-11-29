@@ -628,6 +628,7 @@ export class RigAdapter {
     ...DEFAULT_FIGURE_PROPORTIONS,
   };
   private hasNonDefaultProportions = false;
+  private shrinkInnerHead = false;
 
   constructor(modelId: MannequinModelId, rootScene: THREE.Object3D) {
     this.rootScene = rootScene;
@@ -783,11 +784,17 @@ export class RigAdapter {
   }
 
   get needsProportionSync(): boolean {
-    return this.hasNonDefaultProportions;
+    return this.hasNonDefaultProportions || this.shrinkInnerHead;
   }
 
   getActiveProportions(): FigureProportions {
     return { ...this.activeProportions };
+  }
+
+  setShrinkInnerHead(shrink: boolean): void {
+    if (this.shrinkInnerHead === shrink) return;
+    this.shrinkInnerHead = shrink;
+    this.syncProportionScales();
   }
 
   applyProportions(proportions: FigureProportions): void {
@@ -798,7 +805,7 @@ export class RigAdapter {
   }
 
   syncProportionScales(): void {
-    if (!this.hasNonDefaultProportions) {
+    if (!this.hasNonDefaultProportions && !this.shrinkInnerHead) {
       for (const entry of this.proportionEntries) {
         entry.bone.scale.copy(entry.restLocalScale);
       }
@@ -808,6 +815,13 @@ export class RigAdapter {
 
     const rotatedAxis = new THREE.Vector3();
     for (const entry of this.proportionEntries) {
+      const bone = entry.bone;
+      if (this.shrinkInnerHead && entry.canonicalName === 'Head') {
+        bone.scale.set(0.002, 0.002, 0.002);
+        bone.updateMatrix();
+        bone.updateMatrixWorld(true);
+        continue;
+      }
       const desired = getDesiredWorldScaleForJoint(
         entry.canonicalName,
         this.activeProportions
@@ -817,7 +831,6 @@ export class RigAdapter {
       axisTargets[entry.latAxis] = desired.lat;
       axisTargets[entry.depthAxis] = desired.depth;
 
-      const bone = entry.bone;
       const parentM = bone.parent ? bone.parent.matrixWorld.elements : null;
       const nextScale: [number, number, number] = [1, 1, 1];
 
@@ -873,7 +886,7 @@ export class RigAdapter {
         seg.bone.quaternion.copy(seg.tPoseLocalQuat);
       }
     }
-    if (this.hasNonDefaultProportions) {
+    if (this.hasNonDefaultProportions || this.shrinkInnerHead) {
       this.syncProportionScales();
     }
   }
@@ -1077,7 +1090,7 @@ export class RigAdapter {
       }
     }
 
-    if (this.hasNonDefaultProportions) {
+    if (this.hasNonDefaultProportions || this.shrinkInnerHead) {
       this.syncProportionScales();
     }
   }

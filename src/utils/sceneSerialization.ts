@@ -115,6 +115,12 @@ export function serializeSceneFile({
         spawnOffset: [m.spawnOffset[0], m.spawnOffset[1], m.spawnOffset[2]],
         activePosePresetId: m.activePosePresetId,
         proportions: propsNorm,
+        planarHeadEnabled: Boolean(m.planarHeadEnabled),
+        muscleLayerEnabled: Boolean(m.muscleLayerEnabled),
+        muscleOpacity:
+          typeof m.muscleOpacity === 'number' && Number.isFinite(m.muscleOpacity)
+            ? Math.min(1, Math.max(0.25, m.muscleOpacity))
+            : 0.88,
         pose: fallbackPose,
       };
     });
@@ -362,6 +368,15 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
       : clampFigureProportions(parsedPose.pose.proportions);
     parsedPose.pose.proportions = proportions;
 
+    const planarHeadEnabled =
+      typeof item.planarHeadEnabled === 'boolean' ? item.planarHeadEnabled : false;
+    const muscleLayerEnabled =
+      typeof item.muscleLayerEnabled === 'boolean' ? item.muscleLayerEnabled : false;
+    const muscleOpacity =
+      typeof item.muscleOpacity === 'number' && Number.isFinite(item.muscleOpacity)
+        ? Math.min(1, Math.max(0.25, item.muscleOpacity))
+        : 0.88;
+
     mannequinIds.add(item.id);
     parsedMannequins.push({
       id: item.id,
@@ -373,6 +388,9 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
       spawnOffset,
       activePosePresetId: item.activePosePresetId,
       proportions,
+      planarHeadEnabled,
+      muscleLayerEnabled,
+      muscleOpacity,
       pose: parsedPose.pose,
     });
   }

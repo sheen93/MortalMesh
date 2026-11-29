@@ -4,15 +4,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PwaStatusFooter, type PwaState } from '@/components/PwaManager';
 import type { ViewportProfile } from '@/hooks/useViewportProfile';
 import type {
+  BodyMassMorphs,
   FigureProportions,
   LayerVisibility,
   StudioThemeId,
 } from '@/types/anatomy';
 import {
+  BODY_MASS_PRESET_ORDER,
+  BODY_MASS_PRESETS,
+  clampBodyMass,
+  detectMatchingBodyMassPreset,
   detectMatchingProportionPreset,
   PROPORTION_LIMITS,
   PROPORTION_PRESET_ORDER,
   PROPORTION_PRESETS,
+  type BodyMassPresetId,
   type ProportionPresetId,
 } from '@/data/proportions';
 import {
@@ -95,8 +101,17 @@ interface FloatingSidebarProps {
     patch: Partial<FigureProportions>
   ) => void;
   onApplyProportionPreset: (id: string, presetId: ProportionPresetId) => void;
+  onChangeBodyMass: (id: string, patch: Partial<BodyMassMorphs>) => void;
+  onApplyBodyMassPreset: (id: string, presetId: BodyMassPresetId) => void;
   onCommitSliderHistory: () => void;
   onToggleSkeletonMode: () => void;
+  onTogglePlanarHead: () => void;
+  onFrameBust: () => void;
+  onToggleMuscleLayer: () => void;
+  onActivateSkeletonMuscles: () => void;
+  onChangeMuscleOpacity: (opacity: number) => void;
+  muscleInspectEnabled: boolean;
+  onToggleMuscleInspect: () => void;
   onDeleteMannequin: (id: string) => void;
   layers: LayerVisibility;
   onToggleLayer: (layer: keyof LayerVisibility) => void;
@@ -141,8 +156,17 @@ export function FloatingSidebar({
   onChangeMannequinModel,
   onChangeMannequinProportions,
   onApplyProportionPreset,
+  onChangeBodyMass,
+  onApplyBodyMassPreset,
   onCommitSliderHistory,
   onToggleSkeletonMode,
+  onTogglePlanarHead,
+  onFrameBust,
+  onToggleMuscleLayer,
+  onActivateSkeletonMuscles,
+  onChangeMuscleOpacity,
+  muscleInspectEnabled,
+  onToggleMuscleInspect,
   onDeleteMannequin,
   layers,
   onToggleLayer,
@@ -695,6 +719,96 @@ export function FloatingSidebar({
                                       />
                                     );
                                   })}
+
+                                  {/* Runtime GPU Body-Mass Morphs (Surface mannequins only) */}
+                                  <div className={`border-t pt-2 space-y-2 ${ui.hairline}`}>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className={`text-[10.5px] font-medium ${ui.textSecondary}`}>
+                                        Body Mass (GPU)
+                                      </span>
+                                      {fig.modelId === 'skeleton' && (
+                                        <span className={`text-[9.5px] ${ui.textMuted}`}>
+                                          Surface only
+                                        </span>
+                                      )}
+                                    </div>
+                                    {(() => {
+                                      const bm = clampBodyMass(
+                                        fig.proportions.bodyMass
+                                      );
+                                      const matchedMass =
+                                        detectMatchingBodyMassPreset(bm);
+                                      const bmDisabled =
+                                        fig.locked || fig.modelId === 'skeleton';
+                                      return (
+                                        <>
+                                          <div className="flex items-center gap-1">
+                                            {BODY_MASS_PRESET_ORDER.map((presetId) => {
+                                              const spec =
+                                                BODY_MASS_PRESETS[presetId];
+                                              const isActivePreset =
+                                                matchedMass === presetId;
+                                              return (
+                                                <button
+                                                  key={presetId}
+                                                  type="button"
+                                                  data-testid={`body-mass-preset-${presetId}`}
+                                                  disabled={bmDisabled}
+                                                  aria-pressed={isActivePreset}
+                                                  title={spec.description}
+                                                  onClick={() =>
+                                                    onApplyBodyMassPreset(
+                                                      fig.id,
+                                                      presetId
+                                                    )
+                                                  }
+                                                  className={`flex-1 rounded-md px-1 py-1 text-[9.5px] font-medium transition-colors ${
+                                                    bmDisabled
+                                                      ? ui.pillButtonDisabled
+                                                      : isActivePreset
+                                                        ? ui.pillButtonActive
+                                                        : ui.pillButton
+                                                  }`}
+                                                >
+                                                  {spec.label}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                          {(
+                                            [
+                                              { key: 'athletic', label: 'Athletic' },
+                                              { key: 'soft', label: 'Soft' },
+                                              { key: 'slender', label: 'Slender' },
+                                            ] as const
+                                          ).map((item) => {
+                                            const mVal = bm[item.key];
+                                            return (
+                                              <PrecisionSlider
+                                                key={item.key}
+                                                id={`body-mass-${fig.id}-${item.key}`}
+                                                testId={`body-mass-slider-${item.key}`}
+                                                label={item.label}
+                                                value={mVal}
+                                                min={0}
+                                                max={1}
+                                                step={0.01}
+                                                disabled={bmDisabled}
+                                                displayValue={`${Math.round(mVal * 100)}%`}
+                                                onChange={(nextVal) =>
+                                                  onChangeBodyMass(fig.id, {
+                                                    [item.key]: nextVal,
+                                                  })
+                                                }
+                                                onCommit={onCommitSliderHistory}
+                                                theme={theme}
+                                              />
+                                            );
+                                          })}
+                                        </>
+                                      );
+                                    })()}
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1151,15 +1265,22 @@ export function FloatingSidebar({
             title="Anatomy Layers"
             icon={<LayersIcon className="h-3.5 w-3.5" />}
             badge={
-              activeMannequin?.modelId === 'skeleton' ? 'Active' : undefined
+              activeMannequin?.muscleLayerEnabled
+                ? 'Écorché'
+                : activeMannequin?.modelId === 'skeleton'
+                  ? 'Skeleton'
+                  : activeMannequin?.planarHeadEnabled
+                    ? 'Planar'
+                    : undefined
             }
             isOpen={openSections.layers}
             onToggle={() => toggleSection('layers')}
             theme={theme}
           >
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <ToggleSwitch
                 id="anatomy-skeleton-mode-toggle"
+                testId="anatomy-skeleton-mode-toggle"
                 label="Skeleton Mode"
                 description="Switch active figure to skeletal landmark rig"
                 checked={activeMannequin?.modelId === 'skeleton'}
@@ -1168,13 +1289,84 @@ export function FloatingSidebar({
                 theme={theme}
               />
               <ToggleSwitch
-                label="Muscle Layer (Ecorché)"
-                description="Coming Soon"
-                checked={layers.muscle}
-                disabled={true}
-                onChange={() => onToggleLayer('muscle')}
+                id="anatomy-muscle-toggle"
+                testId="anatomy-muscle-toggle"
+                label="Muscle (Écorché)"
+                description="18 poseable Origin-to-Insertion muscle groups"
+                checked={Boolean(activeMannequin?.muscleLayerEnabled)}
+                disabled={isLocked}
+                onChange={onToggleMuscleLayer}
                 theme={theme}
               />
+              <div className="px-2">
+                <button
+                  type="button"
+                  data-testid="anatomy-skeleton-muscles-btn"
+                  disabled={isLocked}
+                  onClick={onActivateSkeletonMuscles}
+                  className={`w-full rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    isLocked
+                      ? ui.pillButtonDisabled
+                      : activeMannequin?.modelId === 'skeleton' &&
+                          activeMannequin?.muscleLayerEnabled
+                        ? ui.pillButtonActive
+                        : ui.pillButton
+                  }`}
+                >
+                  Skeleton + Muscles (1-Tap Écorché)
+                </button>
+              </div>
+              <div className="px-2 pt-0.5">
+                <PrecisionSlider
+                  id="anatomy-muscle-opacity"
+                  testId="anatomy-muscle-opacity-slider"
+                  label="Muscle Opacity"
+                  value={activeMannequin?.muscleOpacity ?? 0.88}
+                  min={0.25}
+                  max={1}
+                  step={0.05}
+                  disabled={isLocked || !activeMannequin?.muscleLayerEnabled}
+                  displayValue={`${Math.round((activeMannequin?.muscleOpacity ?? 0.88) * 100)}%`}
+                  onChange={onChangeMuscleOpacity}
+                  theme={theme}
+                />
+              </div>
+              <ToggleSwitch
+                id="anatomy-muscle-inspect-toggle"
+                testId="anatomy-muscle-inspect-toggle"
+                label="Inspect Origin / Insertion"
+                description="Tap any muscle belly in 3D for anatomy card & pins"
+                checked={muscleInspectEnabled && Boolean(activeMannequin?.muscleLayerEnabled)}
+                disabled={!activeMannequin?.muscleLayerEnabled || !activeMannequin?.visible}
+                onChange={onToggleMuscleInspect}
+                theme={theme}
+              />
+              <div className={`my-1 border-t ${ui.hairline}`} />
+              <ToggleSwitch
+                id="anatomy-planar-head-toggle"
+                testId="anatomy-planar-head-toggle"
+                label="Planar Head & Neck Bust"
+                description="Asaro facial planes, SCM, trapezius & clavicles"
+                checked={Boolean(activeMannequin?.planarHeadEnabled)}
+                disabled={isLocked}
+                onChange={onTogglePlanarHead}
+                theme={theme}
+              />
+              <div className="px-2 pb-1">
+                <button
+                  type="button"
+                  data-testid="anatomy-frame-bust-btn"
+                  disabled={!activeMannequin?.visible}
+                  onClick={onFrameBust}
+                  className={`w-full rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    activeMannequin?.visible
+                      ? ui.pillButton
+                      : ui.pillButtonDisabled
+                  }`}
+                >
+                  Frame Head &amp; Neck Bust
+                </button>
+              </div>
             </div>
           </AccordionSection>
         </div>
