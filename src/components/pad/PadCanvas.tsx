@@ -368,6 +368,138 @@ export function PadCanvas({
         ctx.globalAlpha = labOp;
         ctx.drawImage(img, (cssW - dw) * 0.5, (cssH - dh) * 0.5, dw, dh);
         ctx.restore();
+      } else if (curLab.labMode) {
+        ctx.save();
+        ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textBaseline = 'top';
+        const padMargin = Math.max(18, Math.min(cssW, cssH) * 0.045);
+
+        if (curLab.labMode === 'zone-ab-recall') {
+          ctx.strokeStyle = 'rgba(46, 115, 184, 0.28)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([5, 5]);
+          ctx.strokeRect(padMargin, padMargin, cssW - padMargin * 2, cssH - padMargin * 2);
+          ctx.beginPath();
+          ctx.moveTo(cx, padMargin);
+          ctx.lineTo(cx, cssH - padMargin);
+          ctx.moveTo(padMargin, cy);
+          ctx.lineTo(cssW - padMargin, cy);
+          ctx.stroke();
+          ctx.fillStyle =
+            curLab.zoneBPhase === 'blind'
+              ? 'rgba(220, 38, 38, 0.55)'
+              : 'rgba(46, 115, 184, 0.55)';
+          ctx.fillText(
+            curLab.zoneBPhase === 'blind'
+              ? 'ZONE B · BLIND MEMORY RECALL (TRACE KEY ANCHORS)'
+              : 'ZONE B · OBSERVE PLUMB, SHOULDER & PELVIS TILT',
+            padMargin + 8,
+            padMargin + 6
+          );
+        } else if (curLab.labMode === 'turnaround-grid') {
+          const panels =
+            curLab.turnaroundPanels && curLab.turnaroundPanels.length > 0
+              ? curLab.turnaroundPanels
+              : [
+                  { id: 'p1', panelNumber: 1, label: '1. Front', viewSnap: 'front' as const, caption: 'Front' },
+                  { id: 'p2', panelNumber: 2, label: '2. Side', viewSnap: 'right' as const, caption: 'Side' },
+                  { id: 'p3', panelNumber: 3, label: '3. Back', viewSnap: 'back' as const, caption: 'Back' },
+                  { id: 'p4', panelNumber: 4, label: '4. Top-Down', viewSnap: 'top' as const, caption: 'Top-Down' },
+                ];
+          const cols = panels.length > 4 ? 3 : 2;
+          const rows = 2;
+          const gap = 10;
+          const topOffset = padMargin + 22;
+          const cellW = (cssW - padMargin * 2 - gap * (cols - 1)) / cols;
+          const cellH = (cssH - topOffset - padMargin - gap * (rows - 1)) / rows;
+          panels.slice(0, 6).forEach((panel, idx) => {
+            const c = idx % cols;
+            const r = Math.floor(idx / cols);
+            const x = padMargin + c * (cellW + gap);
+            const y = topOffset + r * (cellH + gap);
+            const isActivePanel = curLab.activeTurnaroundPanelId === panel.id;
+            ctx.save();
+            ctx.setLineDash(isActivePanel ? [] : [4, 4]);
+            ctx.strokeStyle = isActivePanel
+              ? 'rgba(37, 99, 235, 0.72)'
+              : 'rgba(46, 115, 184, 0.28)';
+            ctx.lineWidth = isActivePanel ? 2 : 1;
+            ctx.strokeRect(x, y, cellW, cellH);
+            if (isActivePanel) {
+              ctx.fillStyle = 'rgba(37, 99, 235, 0.06)';
+              ctx.fillRect(x, y, cellW, cellH);
+            }
+            ctx.beginPath();
+            ctx.setLineDash([2, 4]);
+            ctx.moveTo(x + cellW * 0.5, y + 18);
+            ctx.lineTo(x + cellW * 0.5, y + cellH - 8);
+            ctx.stroke();
+            ctx.fillStyle = isActivePanel
+              ? 'rgba(37, 99, 235, 0.85)'
+              : 'rgba(71, 85, 105, 0.65)';
+            ctx.fillText(panel.label.toUpperCase(), x + 7, y + 6);
+            ctx.restore();
+          });
+        } else if (curLab.labMode === 'rubber-band-puzzle') {
+          ctx.strokeStyle = 'rgba(249, 115, 22, 0.36)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(padMargin, padMargin, cssW - padMargin * 2, cssH - padMargin * 2);
+          const hints = curLab.rubberBandHints ?? [];
+          if (hints.length > 0) {
+            for (const h of hints) {
+              const ax = h.x1 * cssW;
+              const ay = h.y1 * cssH;
+              const bx = h.x2 * cssW;
+              const by = h.y2 * cssH;
+              ctx.beginPath();
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(bx, by);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(220, 38, 38, 0.65)';
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(bx, by, 5, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(217, 119, 6, 0.72)';
+              ctx.fill();
+            }
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(cx, cssH * 0.16);
+            ctx.lineTo(cx, cssH * 0.84);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(194, 65, 12, 0.65)';
+          ctx.fillText('RUBBER-BAND ORIGINS (O1..O3) -> INSERTION (INS)', padMargin + 8, padMargin + 6);
+        } else if (curLab.labMode === 'forensic-fix-it') {
+          ctx.strokeStyle = 'rgba(220, 38, 38, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(padMargin, padMargin + 16, cx - padMargin - 6, cssH - padMargin * 2 - 16);
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)';
+          ctx.strokeRect(cx + 6, padMargin + 16, cx - padMargin - 6, cssH - padMargin * 2 - 16);
+          ctx.fillStyle = 'rgba(220, 38, 38, 0.65)';
+          ctx.fillText('1. BROKEN TRAP', padMargin + 8, padMargin + 4);
+          ctx.fillStyle = 'rgba(5, 150, 105, 0.7)';
+          ctx.fillText('2. LIVING MACHINE FIX', cx + 14, padMargin + 4);
+        } else if (curLab.labMode === 'pin-gps-drop') {
+          ctx.strokeStyle = 'rgba(220, 38, 38, 0.25)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(cx, padMargin);
+          ctx.lineTo(cx, cssH - padMargin);
+          ctx.moveTo(cssW * 0.26, cssH * 0.26);
+          ctx.lineTo(cssW * 0.74, cssH * 0.26);
+          ctx.moveTo(cssW * 0.3, cssH * 0.56);
+          ctx.lineTo(cssW * 0.7, cssH * 0.56);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(220, 38, 38, 0.62)';
+          ctx.fillText('28-PIN BONY GPS DROP · TAP ANATOMICAL LANDMARKS', padMargin + 8, padMargin + 6);
+        }
+        ctx.restore();
       } else if (curLab.guideType && curLab.guideType !== 'custom') {
         ctx.save();
         ctx.strokeStyle = 'rgba(46, 115, 184, 0.32)';

@@ -103,6 +103,7 @@ export type DecodedStudioDeepLink =
   | {
       kind: 'codex';
       lessonId: KineticModuleId | null;
+      chapterId: string | null;
     }
   | {
       kind: 'invalid';
@@ -516,6 +517,11 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
   }
 
   if (mode === 'codex') {
+    const rawChapter = params.get('chapter');
+    const validChapter =
+      rawChapter && /^ch-(0[1-9]|1[0-5])$/.test(rawChapter)
+        ? rawChapter
+        : null;
     const rawLesson = params.get('lesson');
     if (rawLesson !== null && !isKineticModuleId(rawLesson)) {
       return { kind: 'invalid', error: `Unknown Codex chapter "${rawLesson}"` };
@@ -523,6 +529,7 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
     return {
       kind: 'codex',
       lessonId: rawLesson && isKineticModuleId(rawLesson) ? rawLesson : null,
+      chapterId: validChapter,
     };
   }
 
@@ -535,6 +542,7 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
       return {
         kind: 'codex',
         lessonId: rawLesson,
+        chapterId: null,
       };
     }
 

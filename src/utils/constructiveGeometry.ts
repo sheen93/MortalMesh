@@ -63,6 +63,31 @@ export interface BonyLandmarkPoint {
   id: string;
   label: string;
   position: THREE.Vector3;
+  number: number;
+  view: 'anterior' | 'posterior' | 'lateral' | 'all';
+}
+
+export interface PairedBoneStrutData {
+  id: string;
+  start: THREE.Vector3;
+  end: THREE.Vector3;
+  radius: number;
+}
+
+export interface RubberBandGuideData {
+  id: string;
+  label: string;
+  chapterId: string;
+  origins: THREE.Vector3[];
+  insertion: THREE.Vector3;
+}
+
+export interface ApricotFatPadData {
+  id: string;
+  label: string;
+  center: THREE.Vector3;
+  scale: [number, number, number];
+  quaternion: THREE.Quaternion;
 }
 
 export interface ConstructiveFigureData {
@@ -78,6 +103,13 @@ export interface ConstructiveFigureData {
   lineOfAction: THREE.Vector3[];
   plumbLine: [THREE.Vector3, THREE.Vector3];
   landmarks: BonyLandmarkPoint[];
+  cervicalPts: THREE.Vector3[];
+  thoracicPts: THREE.Vector3[];
+  lumbarPts: THREE.Vector3[];
+  redBoneStruts: PairedBoneStrutData[];
+  blueBoneStruts: PairedBoneStrutData[];
+  rubberBandGuides: RubberBandGuideData[];
+  apricotFatPads: ApricotFatPadData[];
 }
 
 export const PRISM_EDGES: ReadonlyArray<readonly [number, number]> = [
@@ -688,71 +720,300 @@ export function computeConstructiveFigureData({
   );
   const lineOfAction = loaCurve.getPoints(28);
 
-  // 5. 8 Master Artist Bony Landmarks (14 named points)
+  // 5. 28 Finite Bony GPS Landmarks (preserving original 14 IDs at start for compatibility)
   const shDir = new THREE.Vector3()
     .subVectors(shL, shR)
     .normalize();
   const c7Pos = neckPos.clone().addScaledVector(chestFwd, -0.055);
+  const sternumPos = plumbTop.clone();
+  const clavRootL = getBoneWorldPos(
+    rigAdapter,
+    'clavicle_l',
+    sternumPos.clone().addScaledVector(shDir, 0.03),
+  );
+  const clavRootR = getBoneWorldPos(
+    rigAdapter,
+    'clavicle_r',
+    sternumPos.clone().addScaledVector(shDir, -0.03),
+  );
+  const acromionL = shL
+    .clone()
+    .addScaledVector(chestUpDir, 0.032)
+    .addScaledVector(shDir, 0.025);
+  const acromionR = shR
+    .clone()
+    .addScaledVector(chestUpDir, 0.032)
+    .addScaledVector(shDir, -0.025);
+  const browCenter = craniumCenter
+    .clone()
+    .addScaledVector(headFwd, craniumRadius * 0.96)
+    .addScaledVector(headUp, headHeight * 0.02);
+  const occiputPos = craniumCenter
+    .clone()
+    .addScaledVector(headFwd, -craniumRadius * 0.92)
+    .addScaledVector(headUp, -headHeight * 0.08);
+  const scapInfL = sp2Pos
+    .clone()
+    .addScaledVector(shDir, shoulderSpan * 0.28)
+    .addScaledVector(chestFwd, -0.085);
+  const scapInfR = sp2Pos
+    .clone()
+    .addScaledVector(shDir, -shoulderSpan * 0.28)
+    .addScaledVector(chestFwd, -0.085);
+  const xiphoidPos = chestBottom
+    .clone()
+    .lerp(sp2Pos, 0.45)
+    .addScaledVector(chestFwd, shoulderSpan * 0.24);
+  const t12BackPos = sp2Pos.clone().lerp(sp1Pos, 0.4).addScaledVector(chestFwd, -0.065);
+  const psisL = pelvisMass.corners[7].clone();
+  const psisR = pelvisMass.corners[6].clone();
+  const pubicPos = pelvisMass.corners[0]
+    .clone()
+    .lerp(pelvisMass.corners[1], 0.5)
+    .addScaledVector(pelvisFwd, 0.012);
+  const qHandL = getBoneDeltaWorldQuat(rigAdapter, 'hand_l');
+  const qHandR = getBoneDeltaWorldQuat(rigAdapter, 'hand_r');
+  const ulnarDirL = WORLD_Z.clone().applyQuaternion(qHandL).negate();
+  const ulnarDirR = WORLD_Z.clone().applyQuaternion(qHandR).negate();
+  const wristUlnarL = wrL.clone().addScaledVector(ulnarDirL, 0.018);
+  const wristUlnarR = wrR.clone().addScaledVector(ulnarDirR, 0.018);
+
   const landmarks: BonyLandmarkPoint[] = [
-    { id: 'c7', label: 'C7', position: c7Pos },
-    { id: 'sternum', label: 'Sternum', position: plumbTop.clone() },
-    {
-      id: 'acromion_l',
-      label: 'Acromion L',
-      position: shL
-        .clone()
-        .addScaledVector(chestUpDir, 0.032)
-        .addScaledVector(shDir, 0.025),
-    },
-    {
-      id: 'acromion_r',
-      label: 'Acromion R',
-      position: shR
-        .clone()
-        .addScaledVector(chestUpDir, 0.032)
-        .addScaledVector(shDir, -0.025),
-    },
-    { id: 'asis_l', label: 'ASIS L', position: pelvisMass.corners[4].clone() },
-    { id: 'asis_r', label: 'ASIS R', position: pelvisMass.corners[5].clone() },
+    { id: 'c7', number: 4, label: 'C7', view: 'posterior', position: c7Pos },
+    { id: 'sternum', number: 5, label: 'Sternum', view: 'anterior', position: sternumPos },
+    { id: 'acromion_l', number: 8, label: 'Acromion L', view: 'all', position: acromionL },
+    { id: 'acromion_r', number: 9, label: 'Acromion R', view: 'all', position: acromionR },
+    { id: 'asis_l', number: 14, label: 'ASIS L', view: 'anterior', position: pelvisMass.corners[4].clone() },
+    { id: 'asis_r', number: 15, label: 'ASIS R', view: 'anterior', position: pelvisMass.corners[5].clone() },
     {
       id: 'trochanter_l',
+      number: 19,
       label: 'Trochanter L',
+      view: 'lateral',
       position: hipL.clone().addScaledVector(pelvisLeft, 0.068),
     },
     {
       id: 'trochanter_r',
+      number: 20,
       label: 'Trochanter R',
+      view: 'lateral',
       position: hipR.clone().addScaledVector(pelvisLeft, -0.068),
     },
     {
       id: 'olecranon_l',
+      number: 21,
       label: 'Olecranon L',
+      view: 'posterior',
       position: elL.clone().addScaledVector(uArmFwdL, -0.028),
     },
     {
       id: 'olecranon_r',
+      number: 22,
       label: 'Olecranon R',
+      view: 'posterior',
       position: elR.clone().addScaledVector(uArmFwdR, -0.028),
     },
     {
       id: 'patella_l',
+      number: 25,
       label: 'Patella L',
+      view: 'anterior',
       position: kneeL.clone().addScaledVector(thighFwdL, 0.044),
     },
     {
       id: 'patella_r',
+      number: 26,
       label: 'Patella R',
+      view: 'anterior',
       position: kneeR.clone().addScaledVector(thighFwdR, 0.044),
     },
     {
       id: 'malleolus_l',
+      number: 27,
       label: 'Malleolus L',
+      view: 'all',
       position: ankleL.clone().addScaledVector(pelvisLeft, 0.032),
     },
     {
       id: 'malleolus_r',
+      number: 28,
       label: 'Malleolus R',
+      view: 'all',
       position: ankleR.clone().addScaledVector(pelvisLeft, -0.032),
+    },
+    { id: 'crown', number: 1, label: 'Crown', view: 'all', position: headCrown.clone() },
+    { id: 'brow', number: 2, label: 'Glabella', view: 'anterior', position: browCenter },
+    { id: 'occiput', number: 3, label: 'Occiput', view: 'posterior', position: occiputPos },
+    {
+      id: 'sc_l',
+      number: 6,
+      label: 'SC Joint L',
+      view: 'anterior',
+      position: sternumPos.clone().lerp(clavRootL, 0.55),
+    },
+    {
+      id: 'sc_r',
+      number: 7,
+      label: 'SC Joint R',
+      view: 'anterior',
+      position: sternumPos.clone().lerp(clavRootR, 0.55),
+    },
+    { id: 'scapula_inf_l', number: 10, label: 'Scapula Inf L', view: 'posterior', position: scapInfL },
+    { id: 'scapula_inf_r', number: 11, label: 'Scapula Inf R', view: 'posterior', position: scapInfR },
+    { id: 'xiphoid', number: 12, label: 'Xiphoid / 10th Rib', view: 'anterior', position: xiphoidPos },
+    { id: 't12', number: 13, label: 'T12 / Mid-Spine', view: 'posterior', position: t12BackPos },
+    { id: 'psis_l', number: 16, label: 'PSIS L', view: 'posterior', position: psisL },
+    { id: 'psis_r', number: 17, label: 'PSIS R', view: 'posterior', position: psisR },
+    { id: 'pubis', number: 18, label: 'Pubic Symphysis', view: 'anterior', position: pubicPos },
+    { id: 'ulnar_styloid_l', number: 23, label: 'Ulnar Styloid L', view: 'all', position: wristUlnarL },
+    { id: 'ulnar_styloid_r', number: 24, label: 'Ulnar Styloid R', view: 'all', position: wristUlnarR },
+  ];
+
+  // 6. 3-Color S-Curve Spine Segments (Cervical Ochre / Thoracic Cobalt / Lumbar Emerald)
+  const cervicalPts = new THREE.CatmullRomCurve3([
+    c7Pos.clone(),
+    neckPos.clone().addScaledVector(chestFwd, -0.02),
+    occiputPos.clone().lerp(headPos, 0.45),
+  ]).getPoints(10);
+
+  const thoracicPts = new THREE.CatmullRomCurve3([
+    t12BackPos.clone(),
+    sp2Pos.clone().addScaledVector(chestFwd, -0.075),
+    sp3Pos.clone().addScaledVector(chestFwd, -0.065),
+    c7Pos.clone(),
+  ]).getPoints(12);
+
+  const sacrumBack = psisL.clone().lerp(psisR, 0.5);
+  const lumbarPts = new THREE.CatmullRomCurve3([
+    sacrumBack.clone(),
+    pelvisPos.clone().addScaledVector(pelvisFwd, -0.055),
+    sp1Pos.clone().addScaledVector(pelvisFwd, -0.042),
+    t12BackPos.clone(),
+  ]).getPoints(10);
+
+  // 7. Red (Femur + Radius) & Blue (Tibia + Ulna) Paired Bone Struts
+  const radiusDirL = ulnarDirL.clone().negate();
+  const radiusDirR = ulnarDirR.clone().negate();
+  const radiusProxL = elL.clone().addScaledVector(uArmFwdL, 0.016);
+  const radiusDistL = wrL.clone().addScaledVector(radiusDirL, 0.022);
+  const radiusProxR = elR.clone().addScaledVector(uArmFwdR, 0.016);
+  const radiusDistR = wrR.clone().addScaledVector(radiusDirR, 0.022);
+  const ulnaProxL = elL.clone().addScaledVector(uArmFwdL, -0.022);
+  const ulnaProxR = elR.clone().addScaledVector(uArmFwdR, -0.022);
+
+  const redBoneStruts: PairedBoneStrutData[] = [
+    { id: 'femur-l', start: hipL.clone(), end: kneeL.clone(), radius: rTh_L * 0.34 },
+    { id: 'femur-r', start: hipR.clone(), end: kneeR.clone(), radius: rTh_R * 0.34 },
+    { id: 'radius-l', start: radiusProxL, end: radiusDistL, radius: rEl_L * 0.28 },
+    { id: 'radius-r', start: radiusProxR, end: radiusDistR, radius: rEl_R * 0.28 },
+  ];
+
+  const blueBoneStruts: PairedBoneStrutData[] = [
+    { id: 'tibia-l', start: kneeL.clone(), end: ankleL.clone(), radius: rKn_L * 0.32 },
+    { id: 'tibia-r', start: kneeR.clone(), end: ankleR.clone(), radius: rKn_R * 0.32 },
+    { id: 'ulna-l', start: ulnaProxL, end: wristUlnarL.clone(), radius: rEl_L * 0.26 },
+    { id: 'ulna-r', start: ulnaProxR, end: wristUlnarR.clone(), radius: rEl_R * 0.26 },
+  ];
+
+  // 8. O1..O3 -> INS Rubber-Band Guides (Living Machine Line-of-Pull ribbons)
+  const rubberBandGuides: RubberBandGuideData[] = [
+    {
+      id: 'scm-l',
+      label: 'Sternocleidomastoid L',
+      chapterId: 'ch-06',
+      origins: [sternumPos.clone(), sternumPos.clone().lerp(clavRootL, 0.45)],
+      insertion: occiputPos.clone().lerp(headPos, 0.42).addScaledVector(headLeft, craniumRadius * 0.58),
+    },
+    {
+      id: 'pec-l',
+      label: 'Pectoralis Major L',
+      chapterId: 'ch-07',
+      origins: [
+        clavRootL.clone().lerp(sternumPos, 0.35),
+        sternumPos.clone().lerp(xiphoidPos, 0.45),
+        xiphoidPos.clone().addScaledVector(shDir, 0.045),
+      ],
+      insertion: shL.clone().lerp(elL, 0.24).addScaledVector(uArmFwdL, 0.03),
+    },
+    {
+      id: 'deltoid-l',
+      label: 'Deltoid Trio L',
+      chapterId: 'ch-07',
+      origins: [
+        clavRootL.clone().lerp(acromionL, 0.72),
+        acromionL.clone(),
+        scapInfL.clone().lerp(acromionL, 0.55),
+      ],
+      insertion: shL.clone().lerp(elL, 0.44).addScaledVector(shDir, 0.025),
+    },
+    {
+      id: 'brachioradialis-l',
+      label: 'Brachioradialis & Biceps L',
+      chapterId: 'ch-08',
+      origins: [shL.clone(), elL.clone().lerp(shL, 0.28).addScaledVector(radiusDirL, 0.026)],
+      insertion: radiusDistL.clone(),
+    },
+    {
+      id: 'quad-l',
+      label: 'Rectus Femoris & Sartorius L',
+      chapterId: 'ch-10',
+      origins: [
+        pelvisMass.corners[4].clone(),
+        pelvisMass.corners[4].clone().lerp(hipL, 0.45),
+        hipL.clone().lerp(kneeL, 0.18).addScaledVector(thighFwdL, 0.04),
+      ],
+      insertion: kneeL.clone().lerp(ankleL, 0.08).addScaledVector(thighFwdL, 0.045),
+    },
+    {
+      id: 'calf-l',
+      label: 'Gastrocnemius & Achilles L',
+      chapterId: 'ch-12',
+      origins: [
+        kneeL.clone().addScaledVector(pelvisLeft, 0.025).addScaledVector(calfFwdL, -0.04),
+        kneeL.clone().addScaledVector(pelvisLeft, -0.025).addScaledVector(calfFwdL, -0.04),
+      ],
+      insertion: ankleL.clone().addScaledVector(calfFwdL, -0.055),
+    },
+  ];
+
+  // 9. Apricot Structural Fat-Pad Cushions (Infrapatellar Hoffa / Flank / Trochanteric)
+  const kneeBentL = Math.max(0.55, 1.0 - hipL.distanceTo(ankleL) / Math.max(0.2, thighLenL + calfLenL));
+  const kneeBentR = Math.max(0.55, 1.0 - hipR.distanceTo(ankleR) / Math.max(0.2, thighLenR + calfLenR));
+  const apricotFatPads: ApricotFatPadData[] = [
+    {
+      id: 'fat-hoffa-l',
+      label: "Hoffa's Infrapatellar Cushion L",
+      center: kneeL.clone().lerp(ankleL, 0.11).addScaledVector(thighFwdL, 0.046),
+      scale: [0.036, 0.028 * (0.9 + kneeBentL * 0.55), 0.026 * (0.9 + kneeBentL * 0.6)],
+      quaternion: chestQuat.clone(),
+    },
+    {
+      id: 'fat-hoffa-r',
+      label: "Hoffa's Infrapatellar Cushion R",
+      center: kneeR.clone().lerp(ankleR, 0.11).addScaledVector(thighFwdR, 0.046),
+      scale: [0.036, 0.028 * (0.9 + kneeBentR * 0.55), 0.026 * (0.9 + kneeBentR * 0.6)],
+      quaternion: chestQuat.clone(),
+    },
+    {
+      id: 'fat-flank',
+      label: 'Lower Umbilical & Flank Pad',
+      center: pubicPos.clone().lerp(sp1Pos, 0.38).addScaledVector(pelvisFwd, 0.068),
+      scale: [hipSpan * 0.42, 0.042, 0.036],
+      quaternion: pelvisQuat.clone(),
+    },
+    {
+      id: 'fat-trochanter-l',
+      label: 'Gluteal-Trochanteric Cushion L',
+      center: hipL.clone().addScaledVector(pelvisLeft, 0.062).addScaledVector(pelvisFwd, -0.048),
+      scale: [0.038, 0.056, 0.046],
+      quaternion: pelvisQuat.clone(),
+    },
+    {
+      id: 'fat-trochanter-r',
+      label: 'Gluteal-Trochanteric Cushion R',
+      center: hipR.clone().addScaledVector(pelvisLeft, -0.062).addScaledVector(pelvisFwd, -0.048),
+      scale: [0.038, 0.056, 0.046],
+      quaternion: pelvisQuat.clone(),
     },
   ];
 
@@ -783,5 +1044,12 @@ export function computeConstructiveFigureData({
     lineOfAction,
     plumbLine: [plumbTop, plumbBottom],
     landmarks,
+    cervicalPts,
+    thoracicPts,
+    lumbarPts,
+    redBoneStruts,
+    blueBoneStruts,
+    rubberBandGuides,
+    apricotFatPads,
   };
 }

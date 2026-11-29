@@ -1,0 +1,204 @@
+import type {
+  CodexChapterId,
+  CodexChapterSpec,
+  CodexLabTemplateId,
+  CodexProgressState,
+  CodexRecallEntry,
+  CodexSheetId,
+  CodexStudyCapture,
+} from '@/types/codex';
+
+export const CODEX_PROGRESS_STORAGE_KEY = 'mortal-mesh:codex:v1';
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_SAVED_STUDIES = 16;
+
+export function createDefaultCodexProgress(): CodexProgressState {
+  return {
+    version: 1,
+    lastChapterId: 'ch-01',
+    completedChapters: [],
+    completedSheets: [],
+    recallByChapter: {},
+    savedStudies: [],
+  };
+}
+
+export function loadCodexProgress(): CodexProgressState {
+  if (typeof window === 'undefined') return createDefaultCodexProgress();
+  try {
+    const raw = window.localStorage.getItem(CODEX_PROGRESS_STORAGE_KEY);
+    if (!raw) return createDefaultCodexProgress();
+    const parsed = JSON.parse(raw) as Partial<CodexProgressState> | null;
+    if (!parsed || parsed.version !== 1) return createDefaultCodexProgress();
+    return {
+      version: 1,
+      lastChapterId: parsed.lastChapterId ?? 'ch-01',
+      completedChapters: Array.isArray(parsed.completedChapters)
+        ? parsed.completedChapters
+        : [],
+      completedSheets: Array.isArray(parsed.completedSheets)
+        ? parsed.completedSheets
+        : [],
+      recallByChapter:
+        parsed.recallByChapter && typeof parsed.recallByChapter === 'object'
+          ? parsed.recallByChapter
+          : {},
+      savedStudies: Array.isArray(parsed.savedStudies)
+        ? parsed.savedStudies.slice(0, MAX_SAVED_STUDIES)
+        : [],
+    };
+  } catch {
+    return createDefaultCodexProgress();
+  }
+}
+
+export function saveCodexProgress(state: CodexProgressState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      CODEX_PROGRESS_STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        savedStudies: state.savedStudies.slice(0, MAX_SAVED_STUDIES),
+      })
+    );
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function nextRecallInterval(currentCount: number): 1 | 4 | 14 {
+  if (currentCount <= 1) return 1;
+  if (currentCount === 2) return 4;
+  return 14;
+}
+
+export function recordCodexPractice(
+  current: CodexProgressState,
+  chapterId: CodexChapterId,
+  accuracy: number | null,
+  now = Date.now()
+): CodexProgressState {
+  const prevEntry = current.recallByChapter[chapterId];
+  const nextCount = (prevEntry?.completedCount ?? 0) + 1;
+  const intervalDays = nextRecallInterval(nextCount);
+  const bestAccuracy =
+    accuracy !== null
+      ? prevEntry?.bestAccuracy != null
+        ? Math.max(prevEntry.bestAccuracy, accuracy)
+        : accuracy
+      : prevEntry?.bestAccuracy ?? null;
+
+  const entry: CodexRecallEntry = {
+    chapterId,
+    completedCount: nextCount,
+    lastPracticedAt: now,
+    nextDueAt: now + intervalDays * ONE_DAY_MS,
+    intervalDays,
+    bestAccuracy,
+  };
+
+  const completedSet = new Set<CodexChapterId>(current.completedChapters);
+  completedSet.add(chapterId);
+
+  const next: CodexProgressState = {
+    ...current,
+    lastChapterId: chapterId,
+    completedChapters: Array.from(completedSet),
+    recallByChapter: {
+      ...current.recallByChapter,
+      [chapterId]: entry,
+    },
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function markSheetCompleted(
+  current: CodexProgressState,
+  sheetId: CodexSheetId
+): CodexProgressState {
+  const set = new Set<CodexSheetId>(current.completedSheets);
+  set.add(sheetId);
+  const next: CodexProgressState = {
+    ...current,
+    completedSheets: Array.from(set),
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function saveCodexStudyCapture(
+  current: CodexProgressState,
+  capture: {
+    chapterId: CodexChapterId;
+    labTemplate: CodexLabTemplateId;
+    accuracy: number | null;
+    compositeDataUrl: string;
+  }
+): CodexProgressState {
+  const study: CodexStudyCapture = {
+    id: `codex-study-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    chapterId: capture.chapterId,
+    labTemplate: capture.labTemplate,
+    createdAt: Date.now(),
+    accuracy: capture.accuracy,
+    compositeDataUrl: capture.compositeDataUrl,
+  };
+  const next: CodexProgressState = {
+    ...current,
+    savedStudies: [study, ...current.savedStudies].slice(0, MAX_SAVED_STUDIES),
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function getTodaysRecallDrill(
+  progress: CodexProgressState,
+  chapters: ReadonlyArray<CodexChapterSpec>,
+  unlocked: boolean,
+  now = Date.now()
+): { chapter: CodexChapterSpec; reason: string; isDue: boolean } {
+  const accessible = chapters.filter((c) => c.freePreview || unlocked);
+  const entries = accessible
+    .map((ch) => ({ ch, rec: progress.recallByChapter[ch.id] }))
+    .filter(
+      (item): item is { ch: CodexChapterSpec; rec: CodexRecallEntry } =>
+        Boolean(item.rec)
+    );
+
+  const due = entries
+    .filter((item) => item.rec.nextDueAt <= now)
+    .sort((a, b) => a.rec.nextDueAt - b.rec.nextDueAt);
+
+  if (due.length > 0) {
+    return {
+      chapter: due[0].ch,
+      reason: `Spaced Recall (${due[0].rec.intervalDays}d cycle) due now`,
+      isDue: true,
+    };
+  }
+
+  const nextUnread = accessible.find(
+    (ch) => !progress.completedChapters.includes(ch.id)
+  );
+  if (nextUnread) {
+    return {
+      chapter: nextUnread,
+      reason:
+        progress.completedChapters.length === 0
+          ? 'Start Free Chapter 1 Blueprint'
+          : 'Next unread Codex chapter',
+      isDue: false,
+    };
+  }
+
+  const oldest = entries.sort((a, b) => a.rec.nextDueAt - b.rec.nextDueAt)[0];
+  return {
+    chapter: oldest ? oldest.ch : accessible[0] ?? chapters[0],
+    reason: oldest
+      ? `Next recall in ${oldest.rec.intervalDays}d (${oldest.rec.bestAccuracy ?? 100}% best)`
+      : 'Review Free Preview',
+    isDue: false,
+  };
+}

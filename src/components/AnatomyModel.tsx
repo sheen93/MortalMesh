@@ -71,9 +71,11 @@ import {
   type StudioThemeId,
 } from '@/types/anatomy';
 import type { PoseBridge, PoseSnapshot, QuaternionTuple, Vec3Tuple } from '@/types/poseIO';
+import type { CodexVisualConfig } from '@/types/codex';
 import type { StudioDrawingConfig } from '@/types/drawing';
 import { computeConstructiveFigureData } from '@/utils/constructiveGeometry';
 import { MANNEQUIN_FINISHES, type MannequinRecord } from '@/types/scene';
+import { applyScapulohumeralCoupling } from '@/rig/kineticCoupling';
 import {
   buildHandGestureBones,
   detectMatchingHandGesture,
@@ -195,6 +197,8 @@ interface AnatomyModelProps {
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
+  codexVisual?: CodexVisualConfig;
+  kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
   muscleInspectEnabled?: boolean;
@@ -248,6 +252,8 @@ interface MannequinInstanceProps {
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
+  codexVisual?: CodexVisualConfig;
+  kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
   muscleInspectEnabled?: boolean;
@@ -392,6 +398,8 @@ function MannequinInstance({
   notanEnabled,
   notanSplit,
   drawing,
+  codexVisual,
+  kineticCouplingEnabled = false,
   showHeadRuler,
   showLandmarkPins = false,
   muscleInspectEnabled = false,
@@ -443,6 +451,10 @@ function MannequinInstance({
   const muscleOverlayRef = useRef<MuscleEnvelopesOverlayHandle>(null);
   const onSelectMuscleRef = useRef(onSelectMuscle);
   onSelectMuscleRef.current = onSelectMuscle;
+  const couplingEnabledRef = useRef(false);
+  couplingEnabledRef.current = Boolean(
+    kineticCouplingEnabled || codexVisual?.kineticCoupling2to1
+  );
   const handleSelectMuscleStable = useCallback(
     (state: MuscleLiveState) => onSelectMuscleRef.current?.(state),
     []
@@ -1834,6 +1846,161 @@ function MannequinInstance({
     [camera, instance, record.id, size.height, size.width]
   );
 
+  const applyPoseAnglesBatch = useCallback(
+    (
+      bones: Record<string, JointAngles>,
+      options?: { commitHistory?: boolean; applyKineticCoupling?: boolean }
+    ) => {
+      const resolvedBones = instance.rigAdapter.resolvePresetBoneAngles(bones);
+      for (const [boneName, rawAngles] of Object.entries(resolvedBones)) {
+        if (!instance.rigAdapter.hasJoint(boneName)) continue;
+        const spec = getJointSpec(boneName);
+        const clamped = clampJointAngles(
+          rawAngles,
+          spec,
+          jointLimitsEnabledRef.current
+        );
+        instance.rigAdapter.applyCanonicalAngles(boneName, clamped, spec.order);
+        solverRef.current.zeroBoneVelocity(boneName);
+      }
+
+      const shouldCouple =
+        options?.applyKineticCoupling ?? couplingEnabledRef.current;
+      if (shouldCouple) {
+        if (bones.upperarm_l && (!bones.clavicle_l || options?.applyKineticCoupling)) {
+          applyScapulohumeralCoupling(instance.rigAdapter, 'l', {
+            jointLimitsEnabled: jointLimitsEnabledRef.current,
+          });
+        }
+        if (bones.upperarm_r && (!bones.clavicle_r || options?.applyKineticCoupling)) {
+          applyScapulohumeralCoupling(instance.rigAdapter, 'r', {
+            jointLimitsEnabled: jointLimitsEnabledRef.current,
+          });
+        }
+      }
+
+      if (instance.rigAdapter.needsProportionSync) {
+        instance.rigAdapter.syncProportionScales();
+      }
+      instance.rootGroup.updateMatrixWorld(true);
+      if (record.groundSnapEnabled) {
+        recomputeGroundOffset(0);
+      } else {
+        const minY = computeSkinnedMinY();
+        if (groundEnabled && minY < 0) {
+          instance.rootGroup.position.y += -minY;
+          instance.rootGroup.updateMatrixWorld(true);
+        }
+        syncHitboxPositions();
+        onElevationSyncRef.current(record.id, round2(computeSkinnedMinY()));
+      }
+      invalidate();
+      if (options?.commitHistory) {
+        onCommitPoseSnapshotRef.current(record.id, captureSnapshot());
+      }
+    },
+    [
+      instance,
+      record.id,
+      record.groundSnapEnabled,
+      groundEnabled,
+      recomputeGroundOffset,
+      computeSkinnedMinY,
+      syncHitboxPositions,
+      captureSnapshot,
+      invalidate,
+    ]
+  );
+
+  const getProjected28Landmarks = useCallback(
+    (flipHorizontal = false) => {
+      const w = size.width;
+      const h = size.height;
+      if (w <= 0 || h <= 0) return [];
+      instance.rootGroup.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+      const data = computeConstructiveFigureData({
+        mannequinId: record.id,
+        rigAdapter: instance.rigAdapter,
+        baseHeadHeight: instance.baseHeadHeight,
+        proportions: proportionsRef.current,
+        groundY: 0,
+      });
+      const preset = activePresetRef.current;
+      const curvature = lensCurvatureRef.current;
+      return data.landmarks
+        .slice()
+        .sort((a, b) => a.number - b.number)
+        .map((lm) => {
+          const proj = projectWorldPointToScreen(
+            lm.position,
+            camera,
+            w,
+            h,
+            preset,
+            curvature
+          );
+          const finite =
+            proj.visible &&
+            Number.isFinite(proj.screenX) &&
+            Number.isFinite(proj.screenY);
+          const rawNx = finite ? proj.screenX / w : 0.5;
+          const screenX = flipHorizontal ? 1 - rawNx : rawNx;
+          const screenY = finite ? proj.screenY / h : 0.5;
+          return {
+            number: lm.number,
+            id: lm.id,
+            label: lm.label,
+            view: lm.view,
+            screenX: Number.isFinite(screenX) ? round2(screenX * 1000) / 1000 : 0.5,
+            screenY: Number.isFinite(screenY) ? round2(screenY * 1000) / 1000 : 0.5,
+            visible: finite,
+          };
+        });
+    },
+    [camera, instance, record.id, size.height, size.width]
+  );
+
+  const projectWorldPoints = useCallback(
+    (
+      points: Array<{ id: string; worldPos: Vec3Tuple }>,
+      flipHorizontal = false
+    ) => {
+      const w = size.width;
+      const h = size.height;
+      if (w <= 0 || h <= 0) return [];
+      camera.updateMatrixWorld(true);
+      const preset = activePresetRef.current;
+      const curvature = lensCurvatureRef.current;
+      const tmp = new THREE.Vector3();
+      return points.map((pt) => {
+        tmp.set(pt.worldPos[0], pt.worldPos[1], pt.worldPos[2]);
+        const proj = projectWorldPointToScreen(
+          tmp,
+          camera,
+          w,
+          h,
+          preset,
+          curvature
+        );
+        const finite =
+          proj.visible &&
+          Number.isFinite(proj.screenX) &&
+          Number.isFinite(proj.screenY);
+        const rawNx = finite ? proj.screenX / w : 0.5;
+        const screenX = flipHorizontal ? 1 - rawNx : rawNx;
+        const screenY = finite ? proj.screenY / h : 0.5;
+        return {
+          id: pt.id,
+          screenX: Number.isFinite(screenX) ? round2(screenX * 1000) / 1000 : 0.5,
+          screenY: Number.isFinite(screenY) ? round2(screenY * 1000) / 1000 : 0.5,
+          visible: finite,
+        };
+      });
+    },
+    [camera, size.height, size.width]
+  );
+
   useEffect(() => {
     onMannequinBridgeChange(record.id, {
       captureSnapshot,
@@ -1851,6 +2018,9 @@ function MannequinInstance({
       getBoneWorldPosition,
       getPlumbFootBalanceMeters,
       getSpatialEyeMetrics,
+      applyPoseAnglesBatch,
+      getProjected28Landmarks,
+      projectWorldPoints,
     });
     return () => onMannequinBridgeChange(record.id, null);
   }, [
@@ -1870,6 +2040,9 @@ function MannequinInstance({
     getBoneWorldPosition,
     getPlumbFootBalanceMeters,
     getSpatialEyeMetrics,
+    applyPoseAnglesBatch,
+    getProjected28Landmarks,
+    projectWorldPoints,
     onMannequinBridgeChange,
   ]);
 
@@ -2804,6 +2977,16 @@ function MannequinInstance({
 
       if (activeBoneName) {
         solverRef.current.zeroBoneVelocity(activeBoneName);
+        if (
+          couplingEnabledRef.current &&
+          (activeBoneName === 'upperarm_l' || activeBoneName === 'upperarm_r')
+        ) {
+          const side = activeBoneName === 'upperarm_l' ? 'l' : 'r';
+          applyScapulohumeralCoupling(instance.rigAdapter, side, {
+            jointLimitsEnabled: jointLimitsEnabledRef.current,
+          });
+          solverRef.current.zeroBoneVelocity(`clavicle_${side}`);
+        }
       }
 
       // Avoid full ground-snap pivot bouncing mid-drag; only guard floor penetration.
@@ -3158,6 +3341,16 @@ function MannequinInstance({
         ikDragPoleRef.current = res.resolvedPole.clone();
         solverRef.current.zeroBoneVelocity(res.upperBoneName);
         solverRef.current.zeroBoneVelocity(res.lowerBoneName);
+        if (
+          couplingEnabledRef.current &&
+          (handleId === 'hand_l' || handleId === 'hand_r')
+        ) {
+          const side = handleId === 'hand_l' ? 'l' : 'r';
+          applyScapulohumeralCoupling(instance.rigAdapter, side, {
+            jointLimitsEnabled: jointLimitsEnabledRef.current,
+          });
+          solverRef.current.zeroBoneVelocity(`clavicle_${side}`);
+        }
 
         // Guard floor penetration mid-drag unless Body is strictly locked in space
         let minY = computeSkinnedMinY();
@@ -3344,6 +3537,9 @@ function MannequinInstance({
           restBoneLocalPositions={instance.restBoneLocalPositions}
           proportions={record.proportions}
           notanEnabled={notanEnabled || drawing.drawingStyle === 'planar'}
+          functionalColors={Boolean(
+            codexVisual?.enabled && codexVisual.functionalMuscleColors
+          )}
           notanGradientTex={notanGradientTex}
           onSelectMuscle={handleSelectMuscleStable}
           onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
@@ -3360,6 +3556,8 @@ function MannequinInstance({
         visible={record.visible}
         drawing={drawing}
         studioTheme={studioTheme}
+        codexVisual={codexVisual}
+        cameraRestSeq={cameraRestSeq}
       />
 
       {showInteractive && (
@@ -3441,6 +3639,9 @@ function MannequinInstance({
                   spec={selectedSpec}
                   rootGroup={instance.rootGroup}
                   jointLimitsEnabled={jointLimitsEnabled}
+                  showClinicalCues={Boolean(
+                    codexVisual?.enabled && codexVisual.showClinicalJointCues
+                  )}
                   studioTheme={studioTheme}
                   activePreset={activePreset}
                   lensCurvature={lensCurvature}
@@ -3488,6 +3689,8 @@ export function AnatomyModel({
   notanEnabled,
   notanSplit,
   drawing,
+  codexVisual,
+  kineticCouplingEnabled = false,
   showHeadRuler,
   showLandmarkPins = false,
   muscleInspectEnabled = false,
@@ -3681,6 +3884,8 @@ export function AnatomyModel({
             notanEnabled={notanEnabled}
             notanSplit={notanSplit}
             drawing={drawing}
+            codexVisual={codexVisual}
+            kineticCouplingEnabled={kineticCouplingEnabled}
             showHeadRuler={showHeadRuler}
             showLandmarkPins={showLandmarkPins}
             muscleInspectEnabled={muscleInspectEnabled}

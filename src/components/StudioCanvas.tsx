@@ -56,6 +56,7 @@ import {
   effectiveShowLandmarks,
   type StudioDrawingConfig,
 } from '@/types/drawing';
+import type { CodexVisualConfig } from '@/types/codex';
 import type { PoseBridge, PoseSnapshot } from '@/types/poseIO';
 import {
   getFisheyeOptics,
@@ -154,6 +155,8 @@ interface StudioCanvasProps {
   ikLockBody: boolean;
   ikSwivelByHandle: Record<LimbIKHandleId, number>;
   drawing: StudioDrawingConfig;
+  codexVisual?: CodexVisualConfig;
+  kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
   muscleInspectEnabled?: boolean;
@@ -973,6 +976,8 @@ interface StageReferenceProps {
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
+  codexVisual?: CodexVisualConfig;
+  kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
   onSelectMannequin: (id: string) => void;
@@ -1040,6 +1045,8 @@ const StageReference = memo(function StageReference({
   notanEnabled,
   notanSplit,
   drawing,
+  codexVisual,
+  kineticCouplingEnabled = false,
   showHeadRuler,
   showLandmarkPins,
   muscleInspectEnabled,
@@ -1104,6 +1111,8 @@ const StageReference = memo(function StageReference({
         notanEnabled={notanEnabled}
         notanSplit={notanSplit}
         drawing={drawing}
+        codexVisual={codexVisual}
+        kineticCouplingEnabled={kineticCouplingEnabled}
         showHeadRuler={showHeadRuler}
         showLandmarkPins={showLandmarkPins}
         muscleInspectEnabled={muscleInspectEnabled}
@@ -1212,6 +1221,8 @@ export function StudioCanvas({
   ikLockBody,
   ikSwivelByHandle,
   drawing,
+  codexVisual,
+  kineticCouplingEnabled = false,
   showHeadRuler,
   showLandmarkPins = false,
   muscleInspectEnabled = false,
@@ -1430,6 +1441,8 @@ export function StudioCanvas({
             notanEnabled={keyLight.notanEnabled}
             notanSplit={keyLight.notanSplit}
             drawing={drawing}
+            codexVisual={codexVisual}
+            kineticCouplingEnabled={kineticCouplingEnabled}
             showHeadRuler={showHeadRuler}
             showLandmarkPins={showLandmarkPins}
             muscleInspectEnabled={muscleInspectEnabled}

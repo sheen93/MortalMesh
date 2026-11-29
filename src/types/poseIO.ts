@@ -68,4 +68,26 @@ export interface PoseBridge {
   getSpatialEyeMetrics: (
     flipHorizontal?: boolean
   ) => ProjectedSpatialEyeMetrics | null;
+  applyPoseAnglesBatch: (
+    bones: Record<string, JointAngles>,
+    options?: { commitHistory?: boolean; applyKineticCoupling?: boolean }
+  ) => void;
+  getProjected28Landmarks: (flipHorizontal?: boolean) => Array<{
+    number: number;
+    id: string;
+    label: string;
+    view: string;
+    screenX: number;
+    screenY: number;
+    visible: boolean;
+  }>;
+  projectWorldPoints: (
+    points: Array<{ id: string; worldPos: Vec3Tuple }>,
+    flipHorizontal?: boolean
+  ) => Array<{
+    id: string;
+    screenX: number;
+    screenY: number;
+    visible: boolean;
+  }>;
 }

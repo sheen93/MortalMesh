@@ -646,6 +646,56 @@ All four new GLB assets from `/home/sheen/Documents/Mortal Mesh/models/` were cl
   - School Tutorial vs. Codex: 5 sections / 10 drills verified (`0` anatomy cards in School), Studio Drill 2 (`3/3`) & Pad Drill 7 (`2/2`) staged cleanly and restored WIP on exit, `Codex` slot & `?mode=codex` verified.
   - 7-viewport non-overlap (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`), Phase 15–20 regressions (`.PSD` `8BPS` export, `.SVG` blueprint export, Athletic Body Mass/Planar/Écorché, `/poses`, `/hands`, `/gesture-timer`, `/anatomy-school` HTTP `200`), true `Offline Mode` reload, and screenshot inspection all passed; port `3022` daemon stopped cleanly (`0` active tasks).
 
+---
+
+## 20. Phase 22: `Codex` — *The Living Machine* Paid Interactive 15-Chapter Anatomy Course
+
+### 20.1 Delivered Systems & Architecture
+
+- **Milestone 54 — Biomechanics Coupling, AAOS Clinical Cues & Multi-Layer Visual Overlays (`src/types/codex.ts`, `src/rig/kineticCoupling.ts`, `src/data/livingMachine/aaosRomData.ts`, `src/components/JointArcGizmo.tsx`, `src/utils/constructiveGeometry.ts`, `src/components/ConstructiveOverlay.tsx`, `src/components/MuscleEnvelopesOverlay.tsx`, `src/types/poseIO.ts`, `src/components/AnatomyModel.tsx`, `src/components/StudioCanvas.tsx`, `src/components/StudioRightRail.tsx`, `src/app/page.tsx`):**
+  - Defined `CodexVisualConfig`, 4-step plate metadata (`1. Shape | 2. Red Bones | 3. Color Wrap | 4. Ink & Edge`), and course/entitlement schemas in `src/types/codex.ts` (including future Layer-2 sculpted écorché `.glb` upgrade hooks `layer2MuscleModelId` / `hasSculptedEcorche` with zero new `.glb` downloads in Phase 22).
+  - Implemented non-looping canonical **2:1 Scapulohumeral Coupling** (`src/rig/kineticCoupling.ts`): lifting `upperarm_l`/`r` past `30°` automatically drives `clavicle_l`/`r.x` smoothly from `0°` up to `+30°` at `180°` overhead across FK arcs, limb IK, and batch pose scrubbing, exposed via `[data-testid="rail-kinetic-coupling-toggle"]` inside `StudioRightRail`'s `Physics` tab while keeping the right rail strictly at `4` icons.
+  - Added Appendix A **AAOS Joint ROM & Clinical Cues** (`src/data/livingMachine/aaosRomData.ts`) rendered cleanly in `JointArcGizmo` (`[data-testid="gizmo-clinical-cue"]`).
+  - Expanded `constructiveGeometry.ts` and `ConstructiveOverlay.tsx` cleanly to render all **28 finite vermilion bony GPS pins** (preserving all 14 legacy IDs at indices `0..13`), 3-color S-curve spine (Cervical Ochre `#D97706` / Thoracic Cobalt `#2563EB` / Lumbar Emerald `#10B981`), paired Red (Femur + Radius) vs Blue (Tibia + Ulna) bone struts, camera-depth **Coin-Stack** foreshortening contour rings (`Crimson -> Amber -> Cobalt` computed strictly inside `sync()` with `0` idle WebGL draws), `O1..O3 -> INS` rubber-band vectors, and **Apricot structural fat-pad cushions** (Hoffa infrapatellar, flank, trochanteric).
+  - Added functional Flexor/Extensor/Stabilizer/Spiral color mode to `MuscleEnvelopesOverlay.tsx`, and extended `PoseBridge` (`src/types/poseIO.ts` & `AnatomyModel.tsx`) with `applyPoseAnglesBatch`, `getProjected28Landmarks`, and `projectWorldPoints`.
+
+- **Milestone 55 — Live 4-Step Plate Stepper & 5 Interactive Pad Lab Engines (`src/types/padBridge.ts`, `src/components/pad/PadCanvas.tsx`, `src/components/pad/PadLabTemplates.tsx`, `src/components/codex/LivingPlateControls.tsx`):**
+  - Extended `PadLabTemplateConfig` with procedural lab modes (`zone-ab-recall`, `turnaround-grid`, `rubber-band-puzzle`, `forensic-fix-it`, `pin-gps-drop`).
+  - Added crisp procedural Canvas 2D blueprint vectors directly in `PadCanvas.tsx` (zero PDFs or static plate PNGs) and built `<PadLabTemplates />` with non-overlapping responsive layout (`mt-9` below Pad's upper-left `Layer Pill` on viewports `< 1060px`), Zone B Blind Recall Curtain + Spatial Eye Scoring, interactive `O1..O3 -> INS` connectors, Broken <-> Fixed 3D forensic toggle, clickable ViewCube-synced turnaround panels (`4. Top-Down`, 4/6-panel grids), and 28-pin vector accuracy error arrows.
+  - Created `<LivingPlateControls />` featuring the live 4-step segmented plate switcher and 1-axis biomechanical scrubber with real-time clavicle elevation readout.
+
+- **Milestone 56 — Lazy 15-Chapter Curriculum, 11 Studio Sheets, Pocket Desk Deck & Offline Entitlement (`src/data/livingMachine/chapters.ts`, `src/data/livingMachine/referenceDeck.ts`, `src/utils/codexProgress.ts`, `src/utils/codexEntitlement.ts`, `src/app/api/codex/activate/route.ts`, `src/components/codex/*`, `src/app/anatomy-school/page.tsx`, `src/utils/poseUrlCodec.ts`, `src/app/page.tsx`):**
+  - Authored all **15 Living Machine Chapters** (`ch-01..03` Free Preview; `ch-04..15` Paid) and **11 Edition 2 Studio Sheets** (`sheet-01..11`) plus the full searchable **Pocket Desk Deck** (28 Bony GPS Pins, 36 Essential Muscles, AAOS Joint ROM cards, and 4 Body-as-Ruler cheats) strictly inside lazy dynamically imported modules (`next/dynamic` + dynamic `import()`), keeping `/` First Load JS compact and precached cleanly by `public/sw-precache.json` (`39` core URLs).
+  - Implemented `1d -> 4d -> 14d` **Spaced Recall** (`mortal-mesh:codex:v1`, 60s save deduplication), offline redundant `localStorage['mortal-mesh:codex-license:v1']` + IndexedDB (`mortal-mesh-codex-db`) entitlement storage, and stateless HMAC-SHA256 activation (`POST /api/codex/activate`) supporting LemonSqueezy or server-configured founder keys without client-side secrets.
+  - Built `<CodexWorkspace />` (including `< 768px` **Pocket Micro-Brief** vertical workflow and `>= 768px` direct 50/50 Split launch), `<CodexOverlayBar />`, `<DeskDeckPanel />`, `<CodexUnlockModal />`, updated `/anatomy-school` SEO landing showcase, updated `poseUrlCodec.ts` (`?mode=codex&chapter=ch-XX`), removed unused legacy `CodexWorkspaceSlot.tsx`, and kept `School` cleanly isolated to `Tutorial | Gesture Gym | Studies`.
+
+### 20.2 Vercel Environment Variables (Codex Commerce & Licensing)
+
+Configure the following environment variables in Vercel before enabling live storefront checkout:
+- `NEXT_PUBLIC_CODEX_CHECKOUT_URL` — Public LemonSqueezy / Stripe hosted checkout URL (`Buy & Unlock ($29 Lifetime)`).
+- `LEMONSQUEEZY_API_KEY` *(Server-only)* — LemonSqueezy API token enabling live license verification at `POST /api/codex/activate`.
+- `LEMONSQUEEZY_STORE_ID` *(Server-only, optional)* — Restricts activations to the configured LemonSqueezy store ID.
+- `LEMONSQUEEZY_PRODUCT_ID` *(Server-only, optional)* — Restricts activations to The Living Machine Codex product ID.
+- `CODEX_TOKEN_SECRET` *(Server-only)* — High-entropy secret for signing stateless HMAC-SHA256 offline entitlement tokens.
+- `CODEX_FOUNDER_KEYS` *(Server-only, optional)* — Comma-separated override list of early-access/founder keys when running without LemonSqueezy API env vars.
+
+### 20.3 Phase 22 Final Verification Outputs
+
+- **Static, Split & Precache Audit:**
+  - `npx tsc --noEmit`: Exited `0`.
+  - `node scripts/validatePoses.mjs`: `VALIDATED 50 POSES ... + 12x2 HAND GESTURES (0 ROM/bone violations)`.
+  - `grep -rn "console\.log" src/`: `0` matches; `du -sh public/models`: `4.2M` (zero `.pdf` or extra raster plates added).
+  - `rm -rf .next && npm run build`: Exited `0`, generating `73/73` routes (`/` `473 kB` / `560 kB` First Load JS; lazy Codex curriculum & Desk Deck split cleanly into async chunks `16.*.js` `37 KB` + `827.*.js` `16 KB` = ~`16 KB` gzipped; `public/sw-precache.json` `version=1f1f01f62a80`, `39` core URLs, excluding `/poses`, `/hands`, `/gesture-timer`, `/anatomy-school`, `/api/`, and `/ai/`).
+- **Phase 22 Production Chrome QA (`verify_phase22_cdp.mjs` on `npx next start -p 3023`):** Exited `0` (`ALL PHASE 22 CDP CHECKS PASSED (0 console errors, 0 network failures, offline ready, 7 viewports clean)`):
+  - Exclusive `Codex` workspace isolation verified; `School` verified free of Living Machine chapters; `StudioRightRail` verified strictly `4` buttons with `[data-testid="rail-kinetic-coupling-toggle"]` inside `Physics`.
+  - Ch. 7 paywall -> `MM-CODEX-TEST-2026` `/api/codex/activate` activation -> `localStorage` + IndexedDB persistence verified.
+  - Ch. 7: `0° -> 180°` Shoulder Lift scrubber raised `clavicle_l.x` from `1° -> 30°` (`Clav +30.0°`), stepped `1. Shape -> 4. Ink & Edge`, and recorded **delta = `0` WebGL draws** while sketching on Pad.
+  - Ch. 1: Blind Recall Curtain covered/lifted -> Zone B Eye Score & `Save A+B Study` persisted cleanly in `mortal-mesh:codex:v1` (`1d` Spaced Recall entry + study thumbnail).
+  - Ch. 5 `4. Top-Down` Turnaround snapped camera cleanly (`cameraY = 4.2`), Ch. 8 Forensic toggle verified, Ch. 3 verified all **28** projected landmarks (`count=28, NaNs=0`), and Desk Deck search matched `"Brachioradialis"` & `"Elbow"` (`150°`).
+  - True **Airplane Mode Offline Reload** (`Network.emulateNetworkConditions({ offline: true })`) verified Codex remained unlocked offline and launched Ch. 7, Desk Deck, and Studio Sheet 01 (`0` console/page/network errors).
+  - Verified geometric & visual non-overlap across all 7 viewports (`360×740` Phone Pocket 3D & Pad, `384×760`, `412×915`, `915×412` Landscape Split, `800×1280` Tablet Portrait Split, `1280×800`, `1440×900`), inspected captured PNGs directly, and shut down the port `3023` daemon cleanly (`0` running background tasks).
+
+
 
 
 

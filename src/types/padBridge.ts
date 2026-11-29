@@ -7,8 +7,22 @@ import type {
   PadToolId,
   PadXRayConfig,
 } from '@/types/pad';
+import type {
+  CodexLabTemplateId,
+  CodexTurnaroundPanelSpec,
+} from '@/types/codex';
 
 export type PadPinPlacedCallback = (normX: number, normY: number) => void;
+
+export interface PadRubberBandHint {
+  id: string;
+  label: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  kind: 'origin' | 'insertion';
+}
 
 export interface PadLabTemplateConfig {
   enabled: boolean;
@@ -16,6 +30,12 @@ export interface PadLabTemplateConfig {
   guideType?: 'loomis-head' | 'ribcage-pelvis' | 'axis-cross' | 'proportion-grid' | 'custom';
   opacity?: number;
   imageDataUrl?: string | null;
+  labMode?: CodexLabTemplateId | null;
+  turnaroundPanels?: CodexTurnaroundPanelSpec[];
+  activeTurnaroundPanelId?: string | null;
+  rubberBandHints?: PadRubberBandHint[];
+  forensicLabel?: string | null;
+  zoneBPhase?: 'observe' | 'blind' | 'scored';
 }
 
 /**

@@ -48,10 +48,32 @@ interface MuscleEnvelopesOverlayProps {
   restBoneLocalPositions: ReadonlyMap<string, THREE.Vector3>;
   proportions: FigureProportions;
   notanEnabled: boolean;
+  functionalColors?: boolean;
   notanGradientTex: THREE.DataTexture;
   onSelectMuscle: (state: MuscleLiveState) => void;
   onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
 }
+
+const FUNCTIONAL_MUSCLE_COLORS: Record<MuscleGroupId, string> = {
+  'biceps-brachii': '#DC2626',
+  'forearm-flexors': '#DC2626',
+  'pectoralis-major': '#DC2626',
+  'rectus-abdominis': '#DC2626',
+  'quadriceps-femoris': '#DC2626',
+  'tibialis-anterior': '#DC2626',
+  'triceps-brachii': '#2563EB',
+  trapezius: '#2563EB',
+  'erector-spinae': '#2563EB',
+  'gluteus-maximus': '#2563EB',
+  hamstrings: '#2563EB',
+  gastrocnemius: '#2563EB',
+  deltoid: '#D97706',
+  sternocleidomastoid: '#0D9488',
+  brachioradialis: '#0D9488',
+  'external-oblique': '#0D9488',
+  'latissimus-dorsi': '#0D9488',
+  'hip-adductors': '#0D9488',
+};
 
 const _restQ = new THREE.Quaternion();
 const _curQ = new THREE.Quaternion();
@@ -200,6 +222,7 @@ export const MuscleEnvelopesOverlay = forwardRef<
     restBoneLocalPositions,
     proportions,
     notanEnabled,
+    functionalColors = false,
     notanGradientTex,
     onSelectMuscle,
     onUpdateSelectedMuscleState,
@@ -344,12 +367,17 @@ export const MuscleEnvelopesOverlay = forwardRef<
       if (!mesh || !mats) continue;
 
       const isSelected = inspectEnabled && selectedMuscleId === inst.id;
+      const targetColor = functionalColors
+        ? FUNCTIONAL_MUSCLE_COLORS[inst.spec.id]
+        : inst.spec.colorHex;
+      mats.std.color.set(targetColor);
       mats.std.transparent = isTransparent;
       mats.std.opacity = clampedOpacity;
       mats.std.emissive.set(isSelected ? '#FF6B4A' : '#000000');
       mats.std.emissiveIntensity = isSelected ? 0.35 : 0;
       mats.std.needsUpdate = true;
 
+      mats.toon.color.set(targetColor);
       mats.toon.transparent = isTransparent;
       mats.toon.opacity = clampedOpacity;
       mats.toon.gradientMap = notanGradientTex;
@@ -364,6 +392,7 @@ export const MuscleEnvelopesOverlay = forwardRef<
     selectedMuscleId,
     opacity,
     notanEnabled,
+    functionalColors,
     notanGradientTex,
     materialPairs,
   ]);

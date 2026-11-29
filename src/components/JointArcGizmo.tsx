@@ -5,6 +5,7 @@ import { Html } from '@react-three/drei';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clampJointAngles, type JointSpec } from '@/data/jointLimits';
+import { getClinicalCueForBone } from '@/data/livingMachine/aaosRomData';
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { RigAdapter } from '@/rig/rigAdapter';
 import {
@@ -28,6 +29,7 @@ interface JointArcGizmoProps {
   spec: JointSpec;
   rootGroup: THREE.Group;
   jointLimitsEnabled: boolean;
+  showClinicalCues?: boolean;
   studioTheme: StudioThemeId;
   activePreset: CameraPreset;
   lensCurvature: number;
@@ -133,6 +135,7 @@ export function JointArcGizmo({
   spec,
   rootGroup,
   jointLimitsEnabled,
+  showClinicalCues = false,
   studioTheme,
   activePreset,
   lensCurvature,
@@ -194,6 +197,10 @@ export function JointArcGizmo({
   };
 
   const isFinger = FINGER_BONE_PATTERN.test(boneName);
+  const clinicalCue = useMemo(
+    () => (showClinicalCues ? getClinicalCueForBone(boneName) : null),
+    [showClinicalCues, boneName],
+  );
 
   const axisColorMap: Record<AxisKey, string> = {
     x: colors.gizmoX,
@@ -828,14 +835,34 @@ export function JointArcGizmo({
       {/* Live Frosted Degree Readout Pill while actively turning a joint arc */}
       {dragVisual && activeAxisLabel && (
         <Html position={[0, 1.24, 0]} center>
-          <div
-            data-testid="gizmo-angle-readout"
-            className={`pointer-events-none select-none rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap shadow-md backdrop-blur-md ${ui.monoPill}`}
-          >
-            <span>{activeAxisLabel}</span>
-            {dragVisual.clamped && (
-              <span className="ml-1 text-[9.5px] opacity-75">ROM</span>
+          <div className="pointer-events-none select-none flex flex-col items-center gap-1">
+            <div
+              data-testid="gizmo-angle-readout"
+              className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap shadow-md backdrop-blur-md ${ui.monoPill}`}
+            >
+              <span>{activeAxisLabel}</span>
+              {dragVisual.clamped && (
+                <span className="ml-1 text-[9.5px] opacity-75">ROM</span>
+              )}
+            </div>
+            {clinicalCue && (
+              <div
+                data-testid="gizmo-clinical-cue"
+                className={`rounded-md px-2 py-0.5 text-[10px] font-medium whitespace-nowrap shadow-sm backdrop-blur-md ${ui.monoPill}`}
+              >
+                {clinicalCue.romSummary} — {clinicalCue.clinicalCue}
+              </div>
             )}
+          </div>
+        </Html>
+      )}
+      {!dragVisual && clinicalCue && (
+        <Html position={[0, -1.25, 0]} center>
+          <div
+            data-testid="gizmo-clinical-cue"
+            className={`pointer-events-none select-none rounded-md px-2 py-0.5 text-[10px] font-medium whitespace-nowrap shadow-sm backdrop-blur-md ${ui.monoPill}`}
+          >
+            {clinicalCue.romSummary} · {clinicalCue.clinicalCue}
           </div>
         </Html>
       )}

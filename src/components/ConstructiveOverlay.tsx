@@ -12,6 +12,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { RigAdapter } from '@/rig/rigAdapter';
 import type { FigureProportions, StudioThemeId } from '@/types/anatomy';
+import type { CodexVisualConfig } from '@/types/codex';
 import {
   effectiveShowLandmarks,
   shouldShowConstructiveRig,
@@ -19,11 +20,13 @@ import {
 } from '@/types/drawing';
 import {
   computeConstructiveFigureData,
+  type ApricotFatPadData,
   type BonyLandmarkPoint,
   type ConstructiveFigureData,
   type CrossContourRingData,
   type JointBallData,
   type LimbCylinderData,
+  type PairedBoneStrutData,
   type TaperedPrismData,
 } from '@/utils/constructiveGeometry';
 
@@ -40,6 +43,8 @@ interface ConstructiveOverlayProps {
   visible: boolean;
   drawing: StudioDrawingConfig;
   studioTheme: StudioThemeId;
+  codexVisual?: CodexVisualConfig;
+  cameraRestSeq?: number;
 }
 
 export const NOOP_RAYCAST = () => {};
@@ -197,6 +202,45 @@ function syncDynamicLineSegments(
   geom.computeBoundingSphere();
 }
 
+function syncDynamicColoredLineSegments(
+  geom: THREE.BufferGeometry,
+  coords: readonly number[],
+  colors: readonly number[]
+): void {
+  const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
+  const colAttr = geom.getAttribute('color') as THREE.BufferAttribute;
+  const posArr = posAttr.array as Float32Array;
+  const colArr = colAttr.array as Float32Array;
+  const count = Math.min(coords.length, colors.length, posArr.length);
+  for (let i = 0; i < count; i += 1) {
+    posArr[i] = coords[i];
+    colArr[i] = colors[i];
+  }
+  for (let i = count; i < posArr.length; i += 1) {
+    posArr[i] = 0;
+    colArr[i] = 0;
+  }
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  geom.setDrawRange(0, Math.floor(count / 3));
+  geom.computeBoundingSphere();
+}
+
+const TEMP_CAM_FWD = new THREE.Vector3();
+const TEMP_RING_VEC = new THREE.Vector3();
+const TEMP_STRUT_DIR = new THREE.Vector3();
+const TEMP_STRUT_MID = new THREE.Vector3();
+const UP_VEC = new THREE.Vector3(0, 1, 0);
+const DEPTH_COLOR_NEAR = new THREE.Color('#E11D48');
+const DEPTH_COLOR_MID = new THREE.Color('#F59E0B');
+const DEPTH_COLOR_FAR = new THREE.Color('#2563EB');
+const DEPTH_COLOR_WORK = new THREE.Color();
+const CONTOUR_DEFAULT_DARK = new THREE.Color('#38BDF8');
+const CONTOUR_DEFAULT_LIGHT = new THREE.Color('#1D4ED8');
+const SPINE_OCHRE = new THREE.Color('#D97706');
+const SPINE_COBALT = new THREE.Color('#2563EB');
+const SPINE_EMERALD = new THREE.Color('#10B981');
+
 export const ConstructiveOverlay = forwardRef<
   ConstructiveOverlayHandle,
   ConstructiveOverlayProps
@@ -210,10 +254,12 @@ export const ConstructiveOverlay = forwardRef<
     visible,
     drawing,
     studioTheme,
+    codexVisual,
+    cameraRestSeq = 0,
   },
   ref
 ) {
-  const { invalidate } = useThree();
+  const { camera, invalidate } = useThree();
   const rootGroupRef = useRef<THREE.Group>(null);
   const headSphereRef = useRef<THREE.Mesh>(null);
   const sidePlaneLRef = useRef<THREE.Mesh>(null);
@@ -225,10 +271,28 @@ export const ConstructiveOverlay = forwardRef<
   const ballMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
   const extremityMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
   const landmarkMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const redBoneMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const blueBoneMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const fatPadMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
 
-  const showRig = visible && shouldShowConstructiveRig(drawing);
+  const hasCodexOverlays = Boolean(
+    codexVisual?.enabled &&
+      (codexVisual.show28Pins ||
+        codexVisual.showThreeColorSpine ||
+        codexVisual.showRedBlueBonePairs ||
+        codexVisual.showDepthRings ||
+        codexVisual.showRubberBandGuides ||
+        codexVisual.showFatPads)
+  );
+  const showStructWire = visible && shouldShowConstructiveRig(drawing);
+  const showRig = visible && (shouldShowConstructiveRig(drawing) || hasCodexOverlays);
   const showSolidVolumes = visible && drawing.constructiveMode !== 'off';
-  const showLandmarks = effectiveShowLandmarks(drawing);
+  const showLandmarks =
+    effectiveShowLandmarks(drawing) ||
+    Boolean(codexVisual?.enabled && codexVisual.show28Pins);
+  const showCrossContours =
+    drawing.showCrossContours ||
+    Boolean(codexVisual?.enabled && codexVisual.showDepthRings);
 
   const propsRef = useRef({
     mannequinId,
@@ -237,11 +301,30 @@ export const ConstructiveOverlay = forwardRef<
     proportions,
     groundY,
     showRig,
+    showStructWire,
     showSolidVolumes,
-    showCrossContours: drawing.showCrossContours,
+    showCrossContours,
     showLineOfAction: drawing.showLineOfAction,
     showPlumbLine: drawing.showPlumbLine,
     showLandmarks,
+    studioTheme,
+    codexEnabled: Boolean(codexVisual?.enabled),
+    show28Pins: Boolean(codexVisual?.enabled && codexVisual.show28Pins),
+    activePinSubset: codexVisual?.enabled ? codexVisual.activePinSubset : null,
+    showThreeColorSpine: Boolean(
+      codexVisual?.enabled && codexVisual.showThreeColorSpine
+    ),
+    showRedBlueBonePairs: Boolean(
+      codexVisual?.enabled && codexVisual.showRedBlueBonePairs
+    ),
+    showDepthRings: Boolean(codexVisual?.enabled && codexVisual.showDepthRings),
+    showRubberBandGuides: Boolean(
+      codexVisual?.enabled && codexVisual.showRubberBandGuides
+    ),
+    activeRubberBandChapter: codexVisual?.enabled
+      ? codexVisual.activeRubberBandChapter
+      : null,
+    showFatPads: Boolean(codexVisual?.enabled && codexVisual.showFatPads),
   });
   propsRef.current = {
     mannequinId,
@@ -250,16 +333,36 @@ export const ConstructiveOverlay = forwardRef<
     proportions,
     groundY,
     showRig,
+    showStructWire,
     showSolidVolumes,
-    showCrossContours: drawing.showCrossContours,
+    showCrossContours,
     showLineOfAction: drawing.showLineOfAction,
     showPlumbLine: drawing.showPlumbLine,
     showLandmarks,
+    studioTheme,
+    codexEnabled: Boolean(codexVisual?.enabled),
+    show28Pins: Boolean(codexVisual?.enabled && codexVisual.show28Pins),
+    activePinSubset: codexVisual?.enabled ? codexVisual.activePinSubset : null,
+    showThreeColorSpine: Boolean(
+      codexVisual?.enabled && codexVisual.showThreeColorSpine
+    ),
+    showRedBlueBonePairs: Boolean(
+      codexVisual?.enabled && codexVisual.showRedBlueBonePairs
+    ),
+    showDepthRings: Boolean(codexVisual?.enabled && codexVisual.showDepthRings),
+    showRubberBandGuides: Boolean(
+      codexVisual?.enabled && codexVisual.showRubberBandGuides
+    ),
+    activeRubberBandChapter: codexVisual?.enabled
+      ? codexVisual.activeRubberBandChapter
+      : null,
+    showFatPads: Boolean(codexVisual?.enabled && codexVisual.showFatPads),
   };
 
   const resources = useMemo(() => {
     const unitSphereGeom = new THREE.SphereGeometry(1, 20, 14);
     const pivotSphereGeom = new THREE.SphereGeometry(1, 14, 10);
+    const unitCylinderGeom = new THREE.CylinderGeometry(1, 1, 1, 10);
     const sidePlaneGeom = new THREE.CylinderGeometry(1, 1, 0.012, 20);
     sidePlaneGeom.rotateZ(Math.PI / 2);
 
@@ -289,7 +392,30 @@ export const ConstructiveOverlay = forwardRef<
       'position',
       new THREE.BufferAttribute(new Float32Array(maxStructFloats), 3)
     );
+    contourLineGeom.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array(maxStructFloats), 3)
+    );
     contourLineGeom.setDrawRange(0, 0);
+
+    const spineFloats = 256 * 3;
+    const spineLineGeom = new THREE.BufferGeometry();
+    spineLineGeom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(spineFloats), 3)
+    );
+    spineLineGeom.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array(spineFloats), 3)
+    );
+    spineLineGeom.setDrawRange(0, 0);
+
+    const rubberBandLineGeom = new THREE.BufferGeometry();
+    rubberBandLineGeom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(256 * 3), 3)
+    );
+    rubberBandLineGeom.setDrawRange(0, 0);
 
     const loaLineGeom = new THREE.BufferGeometry();
     loaLineGeom.setAttribute(
@@ -324,6 +450,26 @@ export const ConstructiveOverlay = forwardRef<
     const landmarkMat = new THREE.MeshBasicMaterial({
       color: '#2563EB',
     });
+    const redPinMat = new THREE.MeshBasicMaterial({
+      color: '#DC2626',
+    });
+    const redBoneMat = new THREE.MeshStandardMaterial({
+      color: '#DC2626',
+      roughness: 0.48,
+      metalness: 0.06,
+    });
+    const blueBoneMat = new THREE.MeshStandardMaterial({
+      color: '#2563EB',
+      roughness: 0.48,
+      metalness: 0.06,
+    });
+    const fatPadMat = new THREE.MeshStandardMaterial({
+      color: '#FDBA74',
+      roughness: 0.62,
+      metalness: 0.02,
+      transparent: true,
+      opacity: 0.8,
+    });
 
     const structLineMat = new THREE.LineBasicMaterial({
       color: '#2E73B8',
@@ -331,9 +477,21 @@ export const ConstructiveOverlay = forwardRef<
       opacity: 0.85,
     });
     const contourLineMat = new THREE.LineBasicMaterial({
-      color: '#1E5FA4',
+      color: '#FFFFFF',
+      vertexColors: true,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
+    });
+    const spineLineMat = new THREE.LineBasicMaterial({
+      color: '#FFFFFF',
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.96,
+    });
+    const rubberBandLineMat = new THREE.LineBasicMaterial({
+      color: '#F97316',
+      transparent: true,
+      opacity: 0.95,
     });
     const loaLineMat = new THREE.LineBasicMaterial({
       color: '#E05246',
@@ -349,6 +507,7 @@ export const ConstructiveOverlay = forwardRef<
     return {
       unitSphereGeom,
       pivotSphereGeom,
+      unitCylinderGeom,
       sidePlaneGeom,
       landmarkGeom,
       ribGeom,
@@ -358,14 +517,22 @@ export const ConstructiveOverlay = forwardRef<
       limbGeoms,
       structLineGeom,
       contourLineGeom,
+      spineLineGeom,
+      rubberBandLineGeom,
       loaLineGeom,
       plumbLineGeom,
       massMat,
       limbMat,
       pivotMat,
       landmarkMat,
+      redPinMat,
+      redBoneMat,
+      blueBoneMat,
+      fatPadMat,
       structLineMat,
       contourLineMat,
+      spineLineMat,
+      rubberBandLineMat,
       loaLineMat,
       plumbLineMat,
     };
@@ -377,26 +544,22 @@ export const ConstructiveOverlay = forwardRef<
       limbMat,
       pivotMat,
       structLineMat,
-      contourLineMat,
     } = resources;
     if (studioTheme === 'dark') {
       massMat.color.set('#B4BBC6');
       limbMat.color.set('#C5CBD6');
       pivotMat.color.set('#7D95B5');
       structLineMat.color.set('#60A5FA');
-      contourLineMat.color.set('#38BDF8');
     } else if (studioTheme === 'light') {
       massMat.color.set('#DCDFE6');
       limbMat.color.set('#E6E8EE');
       pivotMat.color.set('#7C899E');
       structLineMat.color.set('#2563EB');
-      contourLineMat.color.set('#1D4ED8');
     } else {
       massMat.color.set('#D5D8DF');
       limbMat.color.set('#DDE0E6');
       pivotMat.color.set('#8796AE');
       structLineMat.color.set('#2E73B8');
-      contourLineMat.color.set('#1D4ED8');
     }
     invalidate();
   }, [studioTheme, resources, invalidate]);
@@ -405,6 +568,7 @@ export const ConstructiveOverlay = forwardRef<
     return () => {
       resources.unitSphereGeom.dispose();
       resources.pivotSphereGeom.dispose();
+      resources.unitCylinderGeom.dispose();
       resources.sidePlaneGeom.dispose();
       resources.landmarkGeom.dispose();
       resources.ribGeom.dispose();
@@ -414,14 +578,22 @@ export const ConstructiveOverlay = forwardRef<
       resources.limbGeoms.forEach((g) => g.dispose());
       resources.structLineGeom.dispose();
       resources.contourLineGeom.dispose();
+      resources.spineLineGeom.dispose();
+      resources.rubberBandLineGeom.dispose();
       resources.loaLineGeom.dispose();
       resources.plumbLineGeom.dispose();
       resources.massMat.dispose();
       resources.limbMat.dispose();
       resources.pivotMat.dispose();
       resources.landmarkMat.dispose();
+      resources.redPinMat.dispose();
+      resources.redBoneMat.dispose();
+      resources.blueBoneMat.dispose();
+      resources.fatPadMat.dispose();
       resources.structLineMat.dispose();
       resources.contourLineMat.dispose();
+      resources.spineLineMat.dispose();
+      resources.rubberBandLineMat.dispose();
       resources.loaLineMat.dispose();
       resources.plumbLineMat.dispose();
     };
@@ -504,43 +676,188 @@ export const ConstructiveOverlay = forwardRef<
         }
       });
 
+      const pinSubset = cfg.activePinSubset;
       data.landmarks.forEach((lm: BonyLandmarkPoint, i: number) => {
         const mesh = landmarkMeshRefs.current[i];
-        if (mesh) {
-          mesh.position.copy(lm.position);
-        }
+        if (!mesh) return;
+        mesh.position.copy(lm.position);
+        const shouldDisplay = cfg.show28Pins
+          ? !pinSubset || pinSubset.includes(lm.number)
+          : i < 14;
+        mesh.visible = shouldDisplay;
+        mesh.material = cfg.show28Pins ? resources.redPinMat : resources.landmarkMat;
+        mesh.scale.setScalar(cfg.show28Pins ? 1.15 : 1);
       });
 
       // Structural wire lines (Loomis rings, Bridgman ribcage/pelvis edges & tilt bars)
       const structCoords: number[] = [];
-      appendRingSegments(structCoords, data.loomisHead.browRing);
-      appendRingSegments(structCoords, data.loomisHead.meridianRing);
-      appendRingSegments(structCoords, data.loomisHead.sideRingL);
-      appendRingSegments(structCoords, data.loomisHead.sideRingR);
-      appendPrismWireframe(structCoords, data.loomisHead.jawWedge);
-      appendPrismWireframe(structCoords, data.ribcage);
-      appendPrismWireframe(structCoords, data.pelvisMass);
-      appendSegment(
-        structCoords,
-        data.shoulderTiltBar[0],
-        data.shoulderTiltBar[1]
-      );
-      appendSegment(structCoords, data.hipTiltBar[0], data.hipTiltBar[1]);
-      for (const ext of data.extremities) {
-        appendPrismWireframe(structCoords, ext);
+      if (cfg.showStructWire) {
+        appendRingSegments(structCoords, data.loomisHead.browRing);
+        appendRingSegments(structCoords, data.loomisHead.meridianRing);
+        appendRingSegments(structCoords, data.loomisHead.sideRingL);
+        appendRingSegments(structCoords, data.loomisHead.sideRingR);
+        appendPrismWireframe(structCoords, data.loomisHead.jawWedge);
+        appendPrismWireframe(structCoords, data.ribcage);
+        appendPrismWireframe(structCoords, data.pelvisMass);
+        appendSegment(
+          structCoords,
+          data.shoulderTiltBar[0],
+          data.shoulderTiltBar[1]
+        );
+        appendSegment(structCoords, data.hipTiltBar[0], data.hipTiltBar[1]);
+        for (const ext of data.extremities) {
+          appendPrismWireframe(structCoords, ext);
+        }
       }
       syncDynamicLineSegments(resources.structLineGeom, structCoords);
 
-      // Cross-contour limb rings
+      // Cross-contour limb rings + Coin-Stack depth coloring (computed only on sync, 0 idle draws)
       const contourCoords: number[] = [];
+      const contourColors: number[] = [];
       if (cfg.showCrossContours) {
+        camera.getWorldDirection(TEMP_CAM_FWD);
+        const ringsWithDepth: Array<{ ring: CrossContourRingData; depth: number }> = [];
+        let minDepth = Infinity;
+        let maxDepth = -Infinity;
         for (const limb of data.limbs) {
           for (const ring of limb.crossContours) {
-            appendRingSegments(contourCoords, ring);
+            let depth = 0;
+            if (cfg.showDepthRings && ring.points.length > 0) {
+              TEMP_RING_VEC.set(0, 0, 0);
+              for (const pt of ring.points) TEMP_RING_VEC.add(pt);
+              TEMP_RING_VEC.multiplyScalar(1 / ring.points.length);
+              depth = TEMP_RING_VEC.sub(camera.position).dot(TEMP_CAM_FWD);
+              if (depth < minDepth) minDepth = depth;
+              if (depth > maxDepth) maxDepth = depth;
+            }
+            ringsWithDepth.push({ ring, depth });
+          }
+        }
+        const depthSpan = Math.max(0.05, maxDepth - minDepth);
+        const flatColor =
+          cfg.studioTheme === 'dark' ? CONTOUR_DEFAULT_DARK : CONTOUR_DEFAULT_LIGHT;
+
+        for (const { ring, depth } of ringsWithDepth) {
+          if (cfg.showDepthRings) {
+            const t = THREE.MathUtils.clamp((depth - minDepth) / depthSpan, 0, 1);
+            if (t < 0.5) {
+              DEPTH_COLOR_WORK.copy(DEPTH_COLOR_NEAR).lerp(DEPTH_COLOR_MID, t * 2);
+            } else {
+              DEPTH_COLOR_WORK.copy(DEPTH_COLOR_MID).lerp(
+                DEPTH_COLOR_FAR,
+                (t - 0.5) * 2
+              );
+            }
+          } else {
+            DEPTH_COLOR_WORK.copy(flatColor);
+          }
+
+          const pts = ring.points;
+          for (let j = 0; j < pts.length; j += 1) {
+            const a = pts[j];
+            const b = pts[(j + 1) % pts.length];
+            contourCoords.push(a.x, a.y, a.z, b.x, b.y, b.z);
+            contourColors.push(
+              DEPTH_COLOR_WORK.r,
+              DEPTH_COLOR_WORK.g,
+              DEPTH_COLOR_WORK.b,
+              DEPTH_COLOR_WORK.r,
+              DEPTH_COLOR_WORK.g,
+              DEPTH_COLOR_WORK.b
+            );
           }
         }
       }
-      syncDynamicLineSegments(resources.contourLineGeom, contourCoords);
+      syncDynamicColoredLineSegments(
+        resources.contourLineGeom,
+        contourCoords,
+        contourColors
+      );
+
+      // 3-Color S-Curve Spine (Cervical Ochre / Thoracic Cobalt / Lumbar Emerald)
+      const spineCoords: number[] = [];
+      const spineColors: number[] = [];
+      if (cfg.showThreeColorSpine) {
+        const pushPolyline = (pts: THREE.Vector3[], col: THREE.Color) => {
+          for (let j = 0; j < pts.length - 1; j += 1) {
+            const a = pts[j];
+            const b = pts[j + 1];
+            spineCoords.push(a.x, a.y, a.z, b.x, b.y, b.z);
+            spineColors.push(col.r, col.g, col.b, col.r, col.g, col.b);
+          }
+        };
+        pushPolyline(data.cervicalPts, SPINE_OCHRE);
+        pushPolyline(data.thoracicPts, SPINE_COBALT);
+        pushPolyline(data.lumbarPts, SPINE_EMERALD);
+      }
+      syncDynamicColoredLineSegments(
+        resources.spineLineGeom,
+        spineCoords,
+        spineColors
+      );
+
+      // Red (Femur + Radius) & Blue (Tibia + Ulna) Paired Bone Struts
+      const syncBoneStruts = (
+        struts: PairedBoneStrutData[],
+        refs: Array<THREE.Mesh | null>,
+        visibleStruts: boolean
+      ) => {
+        for (let i = 0; i < refs.length; i += 1) {
+          const mesh = refs[i];
+          if (!mesh) continue;
+          const strut = struts[i];
+          if (!visibleStruts || !strut) {
+            mesh.visible = false;
+            continue;
+          }
+          TEMP_STRUT_DIR.subVectors(strut.end, strut.start);
+          const len = Math.max(0.01, TEMP_STRUT_DIR.length());
+          TEMP_STRUT_DIR.multiplyScalar(1 / len);
+          TEMP_STRUT_MID.copy(strut.start).addScaledVector(
+            TEMP_STRUT_DIR,
+            len * 0.5
+          );
+          mesh.visible = true;
+          mesh.position.copy(TEMP_STRUT_MID);
+          mesh.quaternion.setFromUnitVectors(UP_VEC, TEMP_STRUT_DIR);
+          mesh.scale.set(strut.radius, len, strut.radius);
+        }
+      };
+      syncBoneStruts(
+        data.redBoneStruts,
+        redBoneMeshRefs.current,
+        cfg.showRedBlueBonePairs
+      );
+      syncBoneStruts(
+        data.blueBoneStruts,
+        blueBoneMeshRefs.current,
+        cfg.showRedBlueBonePairs
+      );
+
+      // O1..O3 -> INS Rubber-Band Guides
+      const rubberCoords: number[] = [];
+      if (cfg.showRubberBandGuides) {
+        const chFilter = cfg.activeRubberBandChapter;
+        for (const guide of data.rubberBandGuides) {
+          if (chFilter && guide.chapterId !== chFilter) continue;
+          for (const originPt of guide.origins) {
+            appendSegment(rubberCoords, originPt, guide.insertion);
+          }
+        }
+      }
+      syncDynamicLineSegments(resources.rubberBandLineGeom, rubberCoords);
+
+      // Apricot Structural Fat-Pad Cushions
+      data.apricotFatPads.forEach((pad: ApricotFatPadData, i: number) => {
+        const mesh = fatPadMeshRefs.current[i];
+        if (!mesh) return;
+        mesh.visible = cfg.showFatPads;
+        if (cfg.showFatPads) {
+          mesh.position.copy(pad.center);
+          mesh.quaternion.copy(pad.quaternion);
+          mesh.scale.set(pad.scale[0], pad.scale[1], pad.scale[2]);
+        }
+      });
 
       // Line of Action curve
       const loaCoords: number[] = [];
@@ -599,7 +916,7 @@ export const ConstructiveOverlay = forwardRef<
       }
       syncDynamicLineSegments(resources.plumbLineGeom, plumbCoords);
     },
-    [resources]
+    [camera, resources]
   );
 
   const sync = useCallback(() => {
@@ -624,11 +941,14 @@ export const ConstructiveOverlay = forwardRef<
     invalidate();
   }, [
     showRig,
+    showStructWire,
     showSolidVolumes,
-    drawing.showCrossContours,
+    showCrossContours,
     drawing.showLineOfAction,
     drawing.showPlumbLine,
     showLandmarks,
+    codexVisual,
+    cameraRestSeq,
     proportions,
     sync,
     invalidate,
@@ -743,7 +1063,23 @@ export const ConstructiveOverlay = forwardRef<
           material={resources.contourLineMat}
           raycast={NOOP_RAYCAST}
           userData={{ isConstructiveLine: true }}
-          visible={drawing.showCrossContours}
+          visible={showCrossContours}
+          frustumCulled={false}
+        />
+        <lineSegments
+          geometry={resources.spineLineGeom}
+          material={resources.spineLineMat}
+          raycast={NOOP_RAYCAST}
+          userData={{ isConstructiveLine: true }}
+          visible={Boolean(codexVisual?.enabled && codexVisual.showThreeColorSpine)}
+          frustumCulled={false}
+        />
+        <lineSegments
+          geometry={resources.rubberBandLineGeom}
+          material={resources.rubberBandLineMat}
+          raycast={NOOP_RAYCAST}
+          userData={{ isConstructiveLine: true }}
+          visible={Boolean(codexVisual?.enabled && codexVisual.showRubberBandGuides)}
           frustumCulled={false}
         />
         <lineSegments
@@ -762,8 +1098,54 @@ export const ConstructiveOverlay = forwardRef<
           visible={drawing.showPlumbLine}
           frustumCulled={false}
         />
+        <group
+          visible={Boolean(codexVisual?.enabled && codexVisual.showRedBlueBonePairs)}
+          userData={{ isConstructiveLine: true }}
+        >
+          {Array.from({ length: 4 }, (_, i) => (
+            <mesh
+              key={`red-bone-strut-${i}`}
+              ref={(el) => {
+                redBoneMeshRefs.current[i] = el;
+              }}
+              geometry={resources.unitCylinderGeom}
+              material={resources.redBoneMat}
+              raycast={NOOP_RAYCAST}
+              userData={{ isConstructiveLine: true }}
+            />
+          ))}
+          {Array.from({ length: 4 }, (_, i) => (
+            <mesh
+              key={`blue-bone-strut-${i}`}
+              ref={(el) => {
+                blueBoneMeshRefs.current[i] = el;
+              }}
+              geometry={resources.unitCylinderGeom}
+              material={resources.blueBoneMat}
+              raycast={NOOP_RAYCAST}
+              userData={{ isConstructiveLine: true }}
+            />
+          ))}
+        </group>
+        <group
+          visible={Boolean(codexVisual?.enabled && codexVisual.showFatPads)}
+          userData={{ isConstructiveLine: true }}
+        >
+          {Array.from({ length: 5 }, (_, i) => (
+            <mesh
+              key={`apricot-fat-pad-${i}`}
+              ref={(el) => {
+                fatPadMeshRefs.current[i] = el;
+              }}
+              geometry={resources.unitSphereGeom}
+              material={resources.fatPadMat}
+              raycast={NOOP_RAYCAST}
+              userData={{ isConstructiveLine: true }}
+            />
+          ))}
+        </group>
         <group visible={showLandmarks} userData={{ isConstructiveLine: true }}>
-          {Array.from({ length: 14 }, (_, i) => (
+          {Array.from({ length: 28 }, (_, i) => (
             <mesh
               key={`landmark-pin-${i}`}
               ref={(el) => {

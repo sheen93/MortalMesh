@@ -63,6 +63,7 @@ interface StudioRightRailProps {
   rightInsetPx?: number;
   isLocked: boolean;
   gravityEnabled: boolean;
+  kineticCouplingEnabled: boolean;
   dampingPreset: DampingPreset;
   pinnedBonesCount: number;
   groundEnabled: boolean;
@@ -79,6 +80,7 @@ interface StudioRightRailProps {
   onCloseTab: () => void;
   onSelectStudioTheme: (theme: StudioThemeId) => void;
   onToggleGravity: () => void;
+  onToggleKineticCoupling: () => void;
   onChangeDampingPreset: (preset: DampingPreset) => void;
   onClearAllPins: () => void;
   onToggleGround: () => void;
@@ -154,6 +156,7 @@ export function StudioRightRail({
   rightInsetPx = 0,
   isLocked,
   gravityEnabled,
+  kineticCouplingEnabled,
   dampingPreset,
   pinnedBonesCount,
   groundEnabled,
@@ -170,6 +173,7 @@ export function StudioRightRail({
   onCloseTab,
   onSelectStudioTheme,
   onToggleGravity,
+  onToggleKineticCoupling,
   onChangeDampingPreset,
   onClearAllPins,
   onToggleGround,
@@ -309,6 +313,16 @@ export function StudioRightRail({
                     onChange={onToggleGravity}
                     theme={theme}
                   />
+
+                  <div data-testid="rail-kinetic-coupling-toggle">
+                    <ToggleSwitch
+                      id="rail-kinetic-coupling-switch"
+                      label="Shoulder 2:1 Coupling"
+                      checked={kineticCouplingEnabled}
+                      onChange={onToggleKineticCoupling}
+                      theme={theme}
+                    />
+                  </div>
 
                   <SegmentedControl
                     label="Joint Damping"
