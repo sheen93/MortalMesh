@@ -1,7 +1,7 @@
 # Mortal Mesh — Project Progress & Handoff Guide
 
-**Last Updated:** 2026-11-27  
-**Status:** Phase 19 Complete — 8-Module KINETIC-5 Interactive Anatomy School, Pad-Integrated 3D Timed Gesture Gym, Local IndexedDB Study Gallery, 5-Format Shareable 3D Pose URL Codec & 67 Static Programmatic SEO Pages Built & Verified  
+**Last Updated:** 2026-11-29  
+**Status:** Phase 21 Complete (Milestones 51–53) — 7-Point IK (Chest/Head + Lock Body), Mobile Drawer Fix, Pad 2.0 (Textured Pencil, Lasso, Floating Animated Layers, 2nd-Tap Popover, Fixed Bottom Bar, 1:1 Synced Vellum Zoom), Sectioned School App Tutorial & Codex Slot Built & Verified  
 **Local Server:** Stopped cleanly (start preview via `rm -rf .next && npm run build && npm run start`, or dev via `npm run dev`)
 
 ---
@@ -607,6 +607,45 @@ All four new GLB assets from `/home/sheen/Documents/Mortal Mesh/models/` were cl
   - 18-Group Écorché (`35` envelopes): Flexing `lowerarm_r` from `0° → 115°` produced `Biceps Brachii` `radialScale = 1.179` (`> 1.05`) and `Triceps Brachii` `radialScale = 0.888` (`< 0.96`); 3D muscle tap opened `MuscleInspectorCard` with Origin/Insertion pins visible.
   - Spatial Eye Scoring: Split `62%`, Vellum, Gym `Orbit & Check`, `Écorché` X-Ray chip, mirrored `getSpatialEyeMetrics` (`shSumX: 1`, `tiltFlipSum: 0`), `mortal-mesh:eye-stats:v1` persistence, Study Gallery `Eye 34%` badge, offline SW reload proof, and 7-viewport non-overlap audit (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`) all passed with visual inspection of PNG screenshots.
 - **Phase 19 Regression (`verify_phase19_cdp.mjs` on port `3021`):** Exited `0` (`ALL PHASE 19 PRODUCTION CHROME QA CHECKS PASSED (0 console/page/network errors)`, confirming `0` idle/drawing WebGL calls in KINETIC-5 Mod 1 & Gesture Gym countdown); port `3021` daemon stopped (`0` active tasks).
+
+---
+
+## 19. Phase 21: 7-Point IK (Chest/Head + Lock Body), Mobile Drawer Overlap Fix, Pad 2.0 Architecture & Sectioned School App Tutorial / Codex Slot
+
+### 19.1 Delivered Systems & Architecture
+
+- **Milestone 51 — 7-Point IK Upgrade, Mobile Drawer Clearance & 4-Tab Workspace (`src/types/anatomy.ts`, `src/types/poseIO.ts`, `src/physics/runtimeIK.ts`, `src/components/IKHandleMarkers.tsx`, `src/components/IKMoveGizmo.tsx`, `src/components/AnatomyModel.tsx`, `src/components/JointControlPopover.tsx`, `src/components/StudioDock.tsx`, `src/components/FloatingSidebar.tsx`, `src/components/WorkspaceModeBar.tsx`, `src/components/CodexWorkspaceSlot.tsx`, `src/types/pad.ts`, `src/app/page.tsx`):**
+  - Expanded IK handle set (`IKHandleId` / `IK_HANDLE_ORDER`) from 5 to **7 handles** (`pelvis`, `chest`, `head`, `hand_l`, `hand_r`, `foot_l`, `foot_r`), separating `LimbIKHandleId` for swivel support.
+  - Implemented analytical multi-segment `solveChestIK` (`spine_01..spine_03` distribution) and `solveHeadIK` (`neck_01` + `Head` damped Euler aiming) in `src/physics/runtimeIK.ts` plus world-anchor projection (`getIKHandleWorldAnchor`) and torso/neck drag basis capture.
+  - Added distinct GLSL reticle shapes in `IKHandleMarkers.tsx` (`uShape=2` chamfered square for `chest`, `uShape=3` circle+crosshair for `head`), added `ikLockBody` toggle (`[data-testid="ik-lock-body-toggle"]`) in `JointControlPopover.tsx` and the quick `7-PT IK` dock bar (`StudioDock.tsx`) that anchors the pelvis/trunk against accidental pulls and displays `"Body Locked — unlock to move pelvis"`, and suppressed pelvis gizmo dragging in `IKMoveGizmo.tsx` when locked.
+  - Added `clearTopModeBar` top `56px` clearance and constrained `maxHeight` to mobile/compact `< 1100px` `FloatingSidebar` overlay drawers so open sidebars never overlap the centered `WorkspaceModeBar`.
+  - Upgraded `WorkspaceModeBar` to 4 compact tabs (`Studio | Pad | School | Codex`) and added `<CodexWorkspaceSlot />` (`data-testid="codex-workspace-slot"`) as the exclusive Phase 22 *Living Machine Codex* workspace slot.
+
+- **Milestone 52 — Study Pad 2.0 Architecture & 1:1 Synced Vellum Camera (`src/utils/padRenderer.ts`, `src/types/pad.ts`, `src/types/padBridge.ts`, `src/utils/padStorage.ts`, `src/app/globals.css`, `src/components/pad/PadCanvas.tsx`, `src/components/pad/PadWorkspace.tsx`, `src/components/StudioCanvas.tsx`, `src/app/page.tsx`):**
+  - Upgraded `pencil` rendering in `padRenderer.ts` with cached deterministic `64×64` procedural paper-grain `CanvasPattern` pressure/tilt shading (`getPencilToothFill`), doubled opacity bite pass, added `drawPaperGridToContext` (`off | ruled | blueprint`), and curated 8 `FUNCTIONAL_ANATOMY_SWATCHES`.
+  - Built full `Lasso` workflow (`PadCanvas.tsx`) with bounding-box span polygon detection (supporting both closed loops and open selections), live stroke drag translation, floating `pad-lasso-action-pill` (`Scale −`, `Scale +`, `Flip H`, `Dup`, `Del`, `Done`) committing in single atomic Undo steps, and empty-selection feedback toast.
+  - Removed the legacy bottom-bar Layers and Brush/Paper buttons; mounted the collapsible **Floating Layer Pill** (`pad-floating-layer-pill`) on the upper-left canvas edge with `padLayerPillPop` (`380ms`) & `padLayerTextSlide` (`280ms`) animations on tool-driven auto-layer switches; converted tapping an already-active drawing tool (`Pencil`, `Charcoal`, `Ink`, `Eraser`) into the **2nd-Tap Brush & Paper Popover**; and converted `pad-toolstrip` into a fixed non-scrolling 8-button centered bar fitting `360px` phone width.
+  - Added smooth `75%–300%` Pad zoom (`pad-zoom-pill`, 2-finger pinch/pan, `Ctrl/Cmd+Wheel`, adaptive offscreen cache rebuilds up to `2048px`) and exact perspective-invariant **1:1 Optical Vellum Camera Sync** in `StudioCanvas.tsx` (`camera.setViewOffset` / `clearViewOffset`, horizontally flip-compensated, `0` idle WebGL draws), while preserving Phase 20 `Spatial Eye Scoring` (`Score My Eye`) and exposing Phase 22 `PadBridge` hooks (`setZoom`, `resetZoom`, `getZoomState`, `setLabTemplate`, `setBlindCurtain`).
+
+- **Milestone 53 — Interactive App Tutorial Overhaul & Codec Separation (`src/data/appTutorialCurriculum.ts`, `src/components/school/SchoolWorkspace.tsx`, `src/components/school/TutorialOverlayBar.tsx`, `src/utils/poseUrlCodec.ts`, `src/app/page.tsx`):**
+  - Created `src/data/appTutorialCurriculum.ts` organizing `Tutorial` into **5 interactive sections** and **10 hands-on micro-drills** covering Studio FK/Hands, 7-Point IK/Lock Body, ViewCube/Fisheye, Rembrandt/Notan, Proportions/Mass/Planar/Écorché, Photo→Pose/Reference, Pad Vellum/Pencil/Floating Layers/Zoom, Lasso/X-Ray Score My Eye, `.PSD`/`.SVG`/Timelapse Export, and Share 3D Link/Offline PWA, persisted in `mortal-mesh:tutorial:v1`.
+  - Refactored `SchoolWorkspace.tsx` to `Tutorial | Gesture Gym | Studies` (keeping `src/data/kineticCurriculum.ts` intact for `/anatomy-school`, removing anatomy modules from `School` and adding the `Codex` callout pointer), created `<TutorialOverlayBar />` for non-destructive dual Studio+Pad drill staging and live telemetry completion, updated `FloatingSidebar` (`hideCollapsedTrigger`) so Studio drills keep the `Stage` pill clear below the tutorial bar, and updated `poseUrlCodec.ts` for `?mode=codex`, `?mode=school&drill=...`, and graceful legacy `?mode=school&lesson=...` -> `codex` routing.
+
+### 19.2 Phase 21 Final Verification Outputs
+
+- **Static Validation & Build Gate:**
+  - `npx tsc --noEmit`: Exited `0`.
+  - `node scripts/validatePoses.mjs`: `VALIDATED 50 POSES ... + 12x2 HAND GESTURES (0 ROM/bone violations)`.
+  - `grep -rn "console\.log" src/`: `0` matches; `du -sh public/models`: `4.2M`.
+  - `rm -rf .next && npm run build`: Exited `0`, generating `72/72` static pages (`/` `458 kB` / `546 kB` First Load JS; `public/sw-precache.json` `version=de849f360f50`, `33` core URLs, `3` optional models, `4` lazy AI assets, zero SEO/AI bloat in core precache).
+- **Phase 21 Production Chrome QA (`verify_phase21_cdp.mjs` on `npx next start -p 3022`):** Exited `0` (`ALL PHASE 21 PRODUCTION CHROME QA CHECKS PASSED (0 console/page/network errors)`):
+  - Studio baseline: 4-tab `WorkspaceModeBar`, 4-button `StudioRightRail`, `0` idle WebGL draws.
+  - 7-Point IK & `Lock Body`: `chest` & `head` reticle drags passed; locked pelvis drift `0.00000` (`0` idle draws).
+  - Mobile drawer clearance: `drawerRect.top >= modeBarRect.bottom - 1` across `360×740`, `384×760`, `412×915`.
+  - Pad 2.0: 8-button fixed `360px` bottom bar (`scrollWidth <= clientWidth`), `0` WebGL draws during pencil sketching, Floating Layer Pill expand/collapse & `pad-layer-pill-pulse` auto-switch animation, 2nd-tap Pencil Brush & Paper popover with 8 swatches + Blueprint Paper Grid, closed-loop Lasso select/move/dup/scale/flip/delete/1-Undo, `200%` Vellum optical sync (`dx=0, dz=0, viewEnabled=true, subRatio=2`, `0` idle draws), and Spatial Eye Scorer (`vellumScore=42%`, Split `51%` with `0` WebGL draws).
+  - School Tutorial vs. Codex: 5 sections / 10 drills verified (`0` anatomy cards in School), Studio Drill 2 (`3/3`) & Pad Drill 7 (`2/2`) staged cleanly and restored WIP on exit, `Codex` slot & `?mode=codex` verified.
+  - 7-viewport non-overlap (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`), Phase 15–20 regressions (`.PSD` `8BPS` export, `.SVG` blueprint export, Athletic Body Mass/Planar/Écorché, `/poses`, `/hands`, `/gesture-timer`, `/anatomy-school` HTTP `200`), true `Offline Mode` reload, and screenshot inspection all passed; port `3022` daemon stopped cleanly (`0` active tasks).
+
 
 
 

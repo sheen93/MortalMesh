@@ -43,6 +43,7 @@ type OrbitControlsLike = {
 interface IKMoveGizmoProps {
   handleId: IKHandleId;
   anchorObj: THREE.Object3D;
+  disabled?: boolean;
   studioTheme: StudioThemeId;
   activePreset: CameraPreset;
   lensCurvature: number;
@@ -135,6 +136,7 @@ const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 export function IKMoveGizmo({
   handleId,
   anchorObj,
+  disabled = false,
   studioTheme,
   activePreset,
   lensCurvature,
@@ -304,6 +306,7 @@ export function IKMoveGizmo({
   ) => {
     event.stopPropagation();
     event.nativeEvent?.stopPropagation?.();
+    if (disabled) return;
 
     syncGizmoPose();
     const startWorldPos = anchorObj.position.clone();
@@ -568,7 +571,7 @@ export function IKMoveGizmo({
     <group name="mortal-mesh-ik-gizmo-root">
       <group ref={gizmoRootRef} name="mortal-mesh-ik-gizmo">
         {/* 3 Clean Studio Translation Axis Rails (+X, +Y, +Z) */}
-        {(['x', 'y', 'z'] as const).map((axis) => {
+        {!disabled && (['x', 'y', 'z'] as const).map((axis) => {
           const color = axisColorMap[axis];
           const opacity = getModeOpacity(axis, 0.88);
           const isFocus = activeMode === axis || (!activeMode && hoveredMode === axis);
@@ -620,6 +623,7 @@ export function IKMoveGizmo({
         })}
 
         {/* Horizontal Floor-Glide Arc Pad (+X / +Z quadrant, shown when angled above horizon) */}
+        {!disabled && (
         <group
           ref={xzPadGroupRef}
           rotation={[-Math.PI / 2, 0, 0]}
@@ -655,15 +659,16 @@ export function IKMoveGizmo({
             />
           </mesh>
         </group>
+        )}
 
         {/* Center Screen-Plane Free Drag Ring */}
         <group ref={centerBillboardRef} name="ik-screen-center">
           <mesh renderOrder={14}>
             <ringGeometry args={[0.198, 0.222, 48]} />
             <meshBasicMaterial
-              color={colors.ringSelectedColor}
+              color={disabled ? '#F59E0B' : colors.ringSelectedColor}
               transparent
-              opacity={getModeOpacity('screen', 0.58)}
+              opacity={disabled ? 0.85 : getModeOpacity('screen', 0.58)}
               side={THREE.DoubleSide}
               depthTest={false}
               depthWrite={false}
@@ -674,16 +679,18 @@ export function IKMoveGizmo({
             <meshBasicMaterial
               color={colors.ringContrastColor}
               transparent
-              opacity={getModeOpacity('screen', 0.58) * 0.45}
+              opacity={(disabled ? 0.7 : getModeOpacity('screen', 0.58)) * 0.45}
               side={THREE.DoubleSide}
               depthTest={false}
               depthWrite={false}
             />
           </mesh>
-          <mesh renderOrder={16} name="ik-screen-hit" {...hoverBind('screen')}>
-            <sphereGeometry args={[centerHitRadius, 12, 12]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-          </mesh>
+          {!disabled && (
+            <mesh renderOrder={16} name="ik-screen-hit" {...hoverBind('screen')}>
+              <sphereGeometry args={[centerHitRadius, 12, 12]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          )}
         </group>
 
         {/* Live Frosted Readout Pill while Dragging */}

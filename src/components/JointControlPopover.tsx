@@ -50,6 +50,7 @@ interface JointControlPopoverProps {
   selectedProp: StudioProp | null;
   propTransformMode: PropTransformMode;
   ikPinFeet: boolean;
+  ikLockBody: boolean;
   ikSwivelDeg: number;
   onChangeAxisAngle: (axis: AxisKey, value: number) => void;
   onCommitSliderHistory: () => void;
@@ -60,6 +61,7 @@ interface JointControlPopoverProps {
   onApplyHandGesture: (side: HandSide, gestureId: HandGestureId) => void;
   onMirrorHandGesture: (fromSide: HandSide) => void;
   onToggleIKPinFeet: () => void;
+  onToggleIKLockBody: () => void;
   onChangeIKSwivel: (deg: number) => void;
   onCommitIKSwivel: () => void;
   onResetIKLimb: () => void;
@@ -130,6 +132,7 @@ export function JointControlPopover({
   selectedProp,
   propTransformMode,
   ikPinFeet,
+  ikLockBody,
   ikSwivelDeg,
   onChangeAxisAngle,
   onCommitSliderHistory,
@@ -140,6 +143,7 @@ export function JointControlPopover({
   onApplyHandGesture,
   onMirrorHandGesture,
   onToggleIKPinFeet,
+  onToggleIKLockBody,
   onChangeIKSwivel,
   onCommitIKSwivel,
   onResetIKLimb,
@@ -182,6 +186,8 @@ export function JointControlPopover({
   const isIKFoot =
     isIKMode && (selectedIKHandle === 'foot_l' || selectedIKHandle === 'foot_r');
   const isIKPelvis = isIKMode && selectedIKHandle === 'pelvis';
+  const isIKChest = isIKMode && selectedIKHandle === 'chest';
+  const isIKHead = isIKMode && selectedIKHandle === 'head';
   const showHandUnified =
     (isBoneMode && jointsDisplay === 'core' && isHandJoint) || isIKHand;
 
@@ -419,9 +425,16 @@ export function JointControlPopover({
             {isIKPelvis && (
               <button
                 type="button"
-                title="Drop figure cleanly to floor"
+                disabled={ikLockBody}
+                title={
+                  ikLockBody
+                    ? 'Unlock Body to drop figure'
+                    : 'Drop figure cleanly to floor'
+                }
                 onClick={onDropToFloor}
-                className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[9.5px] font-medium transition-colors ${ui.pillButton}`}
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[9.5px] font-medium transition-colors ${
+                  ikLockBody ? `opacity-40 cursor-not-allowed ${ui.textMuted}` : ui.pillButton
+                }`}
               >
                 <ArrowDownToLineIcon className="h-3 w-3 shrink-0" />
                 <span>Drop</span>
@@ -431,10 +444,38 @@ export function JointControlPopover({
             {isIKMode && (
               <button
                 type="button"
+                data-testid="ik-lock-body-toggle"
+                aria-pressed={ikLockBody}
+                title={
+                  ikLockBody
+                    ? 'Body Locked (click to unlock pelvis & root)'
+                    : 'Lock Body (anchor core/pelvis while posing limbs & head)'
+                }
+                onClick={onToggleIKLockBody}
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[9.5px] font-semibold transition-colors ${
+                  ikLockBody ? ui.pillButtonActive : ui.pillButton
+                }`}
+              >
+                {ikLockBody ? (
+                  <LockIcon className="h-3 w-3 shrink-0" />
+                ) : (
+                  <UnlockIcon className="h-3 w-3 shrink-0" />
+                )}
+                <span>{ikLockBody ? 'Body Locked' : 'Lock Body'}</span>
+              </button>
+            )}
+
+            {isIKMode && (
+              <button
+                type="button"
                 title={
                   isIKPelvis
                     ? 'Stand figure upright from squat'
-                    : 'Reset limb to rest pose'
+                    : isIKChest
+                      ? 'Reset spine curve to rest'
+                      : isIKHead
+                        ? 'Reset head & neck to rest'
+                        : 'Reset limb to rest pose'
                 }
                 aria-label="Reset IK limb"
                 onClick={onResetIKLimb}
@@ -527,25 +568,27 @@ export function JointControlPopover({
             />
           ) : isIKMode || handTab === 'gestures' ? (
             hasFingerBones ? (
-              <div className="grid grid-cols-4 gap-1">
-                {HAND_GESTURES.map((gesture) => {
-                  const isSelected = activeHandGestureId === gesture.id;
-                  return (
-                    <button
-                      key={gesture.id}
-                      type="button"
-                      data-hand-gesture={gesture.id}
-                      aria-pressed={isSelected}
-                      title={gesture.description}
-                      onClick={() => onApplyHandGesture(handSide, gesture.id)}
-                      className={`truncate rounded-md px-1 py-1 text-[9.5px] font-medium transition-colors ${
-                        isSelected ? ui.pillButtonActive : ui.pillButton
-                      }`}
-                    >
-                      {gesture.shortLabel}
-                    </button>
-                  );
-                })}
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1">
+                  {HAND_GESTURES.map((gesture) => {
+                    const isSelected = activeHandGestureId === gesture.id;
+                    return (
+                      <button
+                        key={gesture.id}
+                        type="button"
+                        data-hand-gesture={gesture.id}
+                        aria-pressed={isSelected}
+                        title={gesture.description}
+                        onClick={() => onApplyHandGesture(handSide, gesture.id)}
+                        className={`truncate rounded-md px-1 py-1 text-[9.5px] font-medium transition-colors ${
+                          isSelected ? ui.pillButtonActive : ui.pillButton
+                        }`}
+                      >
+                        {gesture.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <div
@@ -636,23 +679,43 @@ export function JointControlPopover({
               onCommit={onCommitIKSwivel}
               theme={STUDIO_THEMES[studioTheme]}
             />
+          ) : isIKChest || isIKHead ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[10px] leading-snug ${ui.textSecondary}`}>
+                {isIKChest
+                  ? 'Drag reticle or rails to bend, arch & twist ribcage.'
+                  : 'Drag reticle or rails to tilt, tuck chin & turn head.'}
+              </span>
+            </div>
           ) : (
             <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                data-testid="ik-pin-feet-toggle"
-                aria-pressed={ikPinFeet}
-                onClick={onToggleIKPinFeet}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-medium transition-colors ${
-                  ikPinFeet ? ui.pillButtonActive : ui.pillButton
-                }`}
-              >
-                <PinIcon className="h-3 w-3 shrink-0" />
-                <span>{ikPinFeet ? 'Pin Feet: Squat' : 'Pin Feet: Off'}</span>
-              </button>
-              <span className={`text-[9.5px] truncate ${ui.textMuted}`}>
-                {ikPinFeet ? 'Knees bend naturally' : 'Move whole body'}
-              </span>
+              {ikLockBody ? (
+                <span
+                  data-testid="ik-body-locked-notice"
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-400"
+                >
+                  <LockIcon className="h-3 w-3 shrink-0" />
+                  <span>Body Locked — unlock to move pelvis</span>
+                </span>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="ik-pin-feet-toggle"
+                    aria-pressed={ikPinFeet}
+                    onClick={onToggleIKPinFeet}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-medium transition-colors ${
+                      ikPinFeet ? ui.pillButtonActive : ui.pillButton
+                    }`}
+                  >
+                    <PinIcon className="h-3 w-3 shrink-0" />
+                    <span>{ikPinFeet ? 'Pin Feet: Squat' : 'Pin Feet: Off'}</span>
+                  </button>
+                  <span className={`text-[9.5px] truncate ${ui.textMuted}`}>
+                    {ikPinFeet ? 'Knees bend naturally' : 'Move whole body'}
+                  </span>
+                </>
+              )}
             </div>
           )
         ) : (
@@ -805,7 +868,11 @@ export function JointControlPopover({
               title={
                 isIKPelvis
                   ? 'Stand figure upright from squat'
-                  : 'Reset limb to rest pose'
+                  : isIKChest
+                    ? 'Reset spine curve to rest'
+                    : isIKHead
+                      ? 'Reset head & neck to rest'
+                      : 'Reset limb to rest pose'
               }
               aria-label="Reset IK limb"
               onClick={onResetIKLimb}
@@ -919,6 +986,22 @@ export function JointControlPopover({
               <p className={`text-[10px] leading-snug ${ui.textMuted}`}>
                 Drag reticle, axis arrows, or center ring to pose live.
               </p>
+              <button
+                type="button"
+                data-testid="ik-lock-body-toggle"
+                aria-pressed={ikLockBody}
+                onClick={onToggleIKLockBody}
+                className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+                  ikLockBody ? ui.pillButtonActive : ui.pillButton
+                }`}
+              >
+                {ikLockBody ? (
+                  <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{ikLockBody ? 'Body Locked' : 'Lock Body'}</span>
+              </button>
             </div>
           ) : isIKMode || handTab === 'gestures' ? (
             hasFingerBones ? (
@@ -1043,31 +1126,98 @@ export function JointControlPopover({
               <ArrowDownToLineIcon className="h-3.5 w-3.5 shrink-0" />
               <span>Plant Foot to Floor</span>
             </button>
+            <button
+              type="button"
+              data-testid="ik-lock-body-toggle"
+              aria-pressed={ikLockBody}
+              onClick={onToggleIKLockBody}
+              className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+                ikLockBody ? ui.pillButtonActive : ui.pillButton
+              }`}
+            >
+              {ikLockBody ? (
+                <LockIcon className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{ikLockBody ? 'Body Locked' : 'Lock Body'}</span>
+            </button>
+          </div>
+        ) : isIKChest || isIKHead ? (
+          <div className="space-y-2">
+            <p className={`text-[10.5px] leading-snug ${ui.textSecondary}`}>
+              {isIKChest
+                ? 'Drag directly or use 3-axis rails to bend, arch, or lean ribcage & spine.'
+                : 'Drag directly or use 3-axis rails to tilt, tuck chin, look up, or turn head.'}
+            </p>
+            <button
+              type="button"
+              data-testid="ik-lock-body-toggle"
+              aria-pressed={ikLockBody}
+              onClick={onToggleIKLockBody}
+              className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+                ikLockBody ? ui.pillButtonActive : ui.pillButton
+              }`}
+            >
+              {ikLockBody ? (
+                <LockIcon className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{ikLockBody ? 'Body Locked (Core Anchored)' : 'Lock Body'}</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-2">
             <button
               type="button"
-              data-testid="ik-pin-feet-toggle"
-              aria-pressed={ikPinFeet}
-              onClick={onToggleIKPinFeet}
-              className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${
-                ikPinFeet ? ui.pillButtonActive : ui.pillButton
+              data-testid="ik-lock-body-toggle"
+              aria-pressed={ikLockBody}
+              onClick={onToggleIKLockBody}
+              className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-semibold transition-colors ${
+                ikLockBody ? ui.pillButtonActive : ui.pillButton
               }`}
             >
-              <PinIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {ikPinFeet ? 'Pin Feet (Squat)' : 'Pin Feet: Off (Free Move)'}
-              </span>
+              {ikLockBody ? (
+                <LockIcon className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{ikLockBody ? 'Body Locked — Unlock Pelvis' : 'Lock Body'}</span>
             </button>
-            <button
-              type="button"
-              onClick={onDropToFloor}
-              className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${ui.pillButton}`}
-            >
-              <ArrowDownToLineIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Drop to Floor</span>
-            </button>
+            {ikLockBody ? (
+              <div
+                data-testid="ik-body-locked-notice"
+                className="rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[10px] font-medium leading-snug text-amber-400"
+              >
+                Body Locked — unlock to move pelvis
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="ik-pin-feet-toggle"
+                  aria-pressed={ikPinFeet}
+                  onClick={onToggleIKPinFeet}
+                  className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+                    ikPinFeet ? ui.pillButtonActive : ui.pillButton
+                  }`}
+                >
+                  <PinIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {ikPinFeet ? 'Pin Feet (Squat)' : 'Pin Feet: Off (Free Move)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onDropToFloor}
+                  className={`w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition-colors ${ui.pillButton}`}
+                >
+                  <ArrowDownToLineIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>Drop to Floor</span>
+                </button>
+              </>
+            )}
           </div>
         )
       ) : (

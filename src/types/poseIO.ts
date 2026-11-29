@@ -4,6 +4,7 @@ import type {
   HandSide,
   IKHandleId,
   JointAngles,
+  LimbIKHandleId,
   ProjectedSpatialEyeMetrics,
 } from '@/types/anatomy';
 
@@ -51,7 +52,7 @@ export interface PoseBridge {
   mirrorHandGesture: (fromSide: HandSide) => PoseSnapshot | null;
   getHandGestureId: (side: HandSide) => HandGestureId | null;
   applyIKSwivel: (
-    handleId: Exclude<IKHandleId, 'pelvis'>,
+    handleId: LimbIKHandleId,
     swivelDeg: number,
     commitHistory?: boolean
   ) => PoseSnapshot | null;

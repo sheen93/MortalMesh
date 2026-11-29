@@ -47,6 +47,7 @@ import {
 import {
   IK_HANDLE_ORDER,
   isCoreBoneName,
+  isLimbIKHandle,
   ZERO_JOINT_ANGLES,
   type CameraPreset,
   type ContextualAnchor,
@@ -62,6 +63,7 @@ import {
   type JointAngles,
   type JointsDisplayMode,
   type LandmarkGroupId,
+  type LimbIKHandleId,
   type PoseControlMode,
   type PosePresetCommand,
   type ProjectedLandmarkPin,
@@ -90,10 +92,15 @@ import {
   JointSpaceGravitySolver,
 } from '@/physics/gravitySolver';
 import {
+  captureTorsoOrNeckDragBasis,
   getIKHandleLabel,
+  getIKHandleWorldAnchor,
   IK_CHAINS,
+  solveChestIK,
+  solveHeadIK,
   solveLimbIK,
   solvePelvisSquatIK,
+  type TorsoOrNeckDragBasis,
 } from '@/physics/runtimeIK';
 import { createRigAdapter, type RigAdapter } from '@/rig/rigAdapter';
 import {
@@ -183,7 +190,8 @@ interface AnatomyModelProps {
   lensCurvature: number;
   cameraRestSeq: number;
   ikPinFeet: boolean;
-  ikSwivelByHandle: Record<Exclude<IKHandleId, 'pelvis'>, number>;
+  ikLockBody: boolean;
+  ikSwivelByHandle: Record<LimbIKHandleId, number>;
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
@@ -193,6 +201,7 @@ interface AnatomyModelProps {
   selectedMuscleId?: string | null;
   onSelectMuscle?: (state: MuscleLiveState) => void;
   onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
+  onPelvisLockedAttempt?: () => void;
   onSelectMannequin: (id: string) => void;
   onDraggingChange: (isDragging: boolean) => void;
   onSelectBoneChange: (boneName: string | null, angles: JointAngles) => void;
@@ -234,7 +243,8 @@ interface MannequinInstanceProps {
   lensCurvature: number;
   cameraRestSeq: number;
   ikPinFeet: boolean;
-  ikSwivelByHandle: Record<Exclude<IKHandleId, 'pelvis'>, number>;
+  ikLockBody: boolean;
+  ikSwivelByHandle: Record<LimbIKHandleId, number>;
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
@@ -244,6 +254,7 @@ interface MannequinInstanceProps {
   selectedMuscleId?: string | null;
   onSelectMuscle?: (state: MuscleLiveState) => void;
   onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
+  onPelvisLockedAttempt?: () => void;
   onSelectMannequin: (id: string) => void;
   onDraggingChange: (isDragging: boolean) => void;
   onSelectBoneChange: (boneName: string | null, angles: JointAngles) => void;
@@ -376,6 +387,7 @@ function MannequinInstance({
   lensCurvature,
   cameraRestSeq,
   ikPinFeet,
+  ikLockBody,
   ikSwivelByHandle,
   notanEnabled,
   notanSplit,
@@ -386,6 +398,7 @@ function MannequinInstance({
   selectedMuscleId = null,
   onSelectMuscle,
   onUpdateSelectedMuscleState,
+  onPelvisLockedAttempt,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -450,6 +463,7 @@ function MannequinInstance({
   const ikDragAnchoredFootLRef = useRef<THREE.Vector3 | null>(null);
   const ikDragAnchoredFootRRef = useRef<THREE.Vector3 | null>(null);
   const ikDragPoleRef = useRef<THREE.Vector3 | null>(null);
+  const ikChestHeadBasisRef = useRef<TorsoOrNeckDragBasis | null>(null);
 
   const lastHandledSeqRef = useRef(jointAngleCommand?.seq ?? 0);
   const lastElevationSeqRef = useRef(elevationCommand?.seq ?? 0);
@@ -478,6 +492,7 @@ function MannequinInstance({
   const activePresetRef = useRef<CameraPreset>(activePreset);
   const lensCurvatureRef = useRef<number>(lensCurvature);
   const ikPinFeetRef = useRef<boolean>(ikPinFeet);
+  const ikLockBodyRef = useRef<boolean>(ikLockBody);
   const ikSwivelByHandleRef = useRef(ikSwivelByHandle);
   const proportionsRef = useRef(clampFigureProportions(record.proportions));
   const showHeadRulerRef = useRef(showHeadRuler);
@@ -486,6 +501,7 @@ function MannequinInstance({
 
   const onSelectBoneChangeRef = useRef(onSelectBoneChange);
   const onSelectIKHandleChangeRef = useRef(onSelectIKHandleChange);
+  const onPelvisLockedAttemptRef = useRef(onPelvisLockedAttempt);
   const onElevationSyncRef = useRef(onElevationSync);
   const onInitialPoseSnapshotRef = useRef(onInitialPoseSnapshot);
   const onCommitPoseSnapshotRef = useRef(onCommitPoseSnapshot);
@@ -514,6 +530,7 @@ function MannequinInstance({
   activePresetRef.current = activePreset;
   lensCurvatureRef.current = lensCurvature;
   ikPinFeetRef.current = ikPinFeet;
+  ikLockBodyRef.current = ikLockBody;
   ikSwivelByHandleRef.current = ikSwivelByHandle;
   proportionsRef.current = clampFigureProportions(record.proportions);
   showHeadRulerRef.current = showHeadRuler;
@@ -521,6 +538,7 @@ function MannequinInstance({
   recordVisibleRef.current = record.visible;
   onSelectBoneChangeRef.current = onSelectBoneChange;
   onSelectIKHandleChangeRef.current = onSelectIKHandleChange;
+  onPelvisLockedAttemptRef.current = onPelvisLockedAttempt;
   onElevationSyncRef.current = onElevationSync;
   onInitialPoseSnapshotRef.current = onInitialPoseSnapshot;
   onCommitPoseSnapshotRef.current = onCommitPoseSnapshot;
@@ -1034,19 +1052,16 @@ function MannequinInstance({
     }
 
     for (const handleId of IK_HANDLE_ORDER) {
-      const bone = instance.bonesByName.get(handleId);
       const handleGroup = ikHandleRefs.current.get(handleId);
-      if (bone && handleGroup) {
-        bone.getWorldPosition(tempVec);
+      if (handleGroup && getIKHandleWorldAnchor(handleId, instance.bonesByName, tempVec)) {
         handleGroup.position.copy(tempVec);
       }
     }
 
     const activeIK = selectedIKHandleRef.current;
     if (activeIK && !ikDraggingRef.current) {
-      const bone = instance.bonesByName.get(activeIK);
-      if (bone) {
-        bone.getWorldPosition(ikProxyRef.current.position);
+      if (getIKHandleWorldAnchor(activeIK, instance.bonesByName, tempVec)) {
+        ikProxyRef.current.position.copy(tempVec);
         ikProxyRef.current.updateMatrixWorld(true);
       }
     }
@@ -1303,7 +1318,7 @@ function MannequinInstance({
 
   const applyIKSwivel = useCallback(
     (
-      handleId: Exclude<IKHandleId, 'pelvis'>,
+      handleId: LimbIKHandleId,
       swivelDeg: number,
       commitHistory = false
     ): PoseSnapshot | null => {
@@ -1331,14 +1346,18 @@ function MannequinInstance({
       solverRef.current.zeroBoneVelocity(res.lowerBoneName);
 
       let minY = computeSkinnedMinY();
-      if (groundEnabledRef.current && minY < 0) {
-        instance.rootGroup.position.y += -minY;
-        instance.rootGroup.updateMatrixWorld(true);
-        minY = 0;
-      }
-
-      if (record.groundSnapEnabled) {
-        recomputeGroundOffset(0);
+      if (!ikLockBodyRef.current) {
+        if (groundEnabledRef.current && minY < 0) {
+          instance.rootGroup.position.y += -minY;
+          instance.rootGroup.updateMatrixWorld(true);
+          minY = 0;
+        }
+        if (record.groundSnapEnabled) {
+          recomputeGroundOffset(0);
+        } else {
+          syncHitboxPositions();
+          onElevationSyncRef.current(record.id, round2(minY));
+        }
       } else {
         syncHitboxPositions();
         onElevationSyncRef.current(record.id, round2(minY));
@@ -1372,6 +1391,10 @@ function MannequinInstance({
     (handleId: IKHandleId): PoseSnapshot | null => {
       if (lockedRef.current) return null;
       if (handleId === 'pelvis') {
+        if (ikLockBodyRef.current) {
+          onPelvisLockedAttemptRef.current?.();
+          return null;
+        }
         for (const legBone of [
           'thigh_l',
           'calf_l',
@@ -1391,6 +1414,42 @@ function MannequinInstance({
           }
         }
         recomputeGroundOffset(0);
+      } else if (handleId === 'chest') {
+        for (const spineBone of ['spine_01', 'spine_02', 'spine_03']) {
+          if (instance.rigAdapter.hasJoint(spineBone)) {
+            const spec = getJointSpec(spineBone);
+            instance.rigAdapter.applyCanonicalAngles(
+              spineBone,
+              ZERO_JOINT_ANGLES,
+              spec.order
+            );
+            solverRef.current.zeroBoneVelocity(spineBone);
+          }
+        }
+        if (record.groundSnapEnabled && !ikLockBodyRef.current) {
+          recomputeGroundOffset(0);
+        } else {
+          syncHitboxPositions();
+          onElevationSyncRef.current(record.id, round2(computeSkinnedMinY()));
+        }
+      } else if (handleId === 'head') {
+        for (const headBone of ['neck_01', 'Head']) {
+          if (instance.rigAdapter.hasJoint(headBone)) {
+            const spec = getJointSpec(headBone);
+            instance.rigAdapter.applyCanonicalAngles(
+              headBone,
+              ZERO_JOINT_ANGLES,
+              spec.order
+            );
+            solverRef.current.zeroBoneVelocity(headBone);
+          }
+        }
+        if (record.groundSnapEnabled && !ikLockBodyRef.current) {
+          recomputeGroundOffset(0);
+        } else {
+          syncHitboxPositions();
+          onElevationSyncRef.current(record.id, round2(computeSkinnedMinY()));
+        }
       } else {
         const chain = IK_CHAINS[handleId];
         for (const boneName of [chain.upperBone, chain.lowerBone]) {
@@ -1404,7 +1463,7 @@ function MannequinInstance({
             solverRef.current.zeroBoneVelocity(boneName);
           }
         }
-        if (record.groundSnapEnabled) {
+        if (record.groundSnapEnabled && !ikLockBodyRef.current) {
           recomputeGroundOffset(0);
         } else {
           syncHitboxPositions();
@@ -1412,12 +1471,13 @@ function MannequinInstance({
         }
       }
 
-      const endBone = instance.bonesByName.get(handleId);
-      if (endBone) {
-        instance.rootGroup.updateMatrixWorld(true);
-        endBone.getWorldPosition(ikProxyRef.current.position);
-        ikProxyRef.current.updateMatrixWorld(true);
-      }
+      instance.rootGroup.updateMatrixWorld(true);
+      getIKHandleWorldAnchor(
+        handleId,
+        instance.bonesByName,
+        ikProxyRef.current.position
+      );
+      ikProxyRef.current.updateMatrixWorld(true);
 
       invalidate();
       const snap = captureSnapshot();
@@ -1479,7 +1539,7 @@ function MannequinInstance({
       solverRef.current.zeroBoneVelocity(res.upperBoneName);
       solverRef.current.zeroBoneVelocity(res.lowerBoneName);
 
-      if (record.groundSnapEnabled) {
+      if (record.groundSnapEnabled && !ikLockBodyRef.current) {
         recomputeGroundOffset(0);
       } else {
         syncHitboxPositions();
@@ -2198,10 +2258,13 @@ function MannequinInstance({
     } else if (controlMode === 'ik' && selectedIKHandle) {
       kind = 'ik';
       id = selectedIKHandle;
-      const handleBone = instance.bonesByName.get(selectedIKHandle);
-      if (handleBone) {
-        handleBone.getWorldPosition(anchorWorldVecRef.current);
-      } else {
+      if (
+        !getIKHandleWorldAnchor(
+          selectedIKHandle,
+          instance.bonesByName,
+          anchorWorldVecRef.current
+        )
+      ) {
         anchorWorldVecRef.current.copy(ikProxyRef.current.position);
       }
       worldTarget = anchorWorldVecRef.current;
@@ -2835,14 +2898,20 @@ function MannequinInstance({
 
   const handleIKSelect = useCallback(
     (handleId: IKHandleId) => {
-      const bone = instance.bonesByName.get(handleId);
-      if (!bone) return;
       onClearPropSelection();
       onMoveBodyChange(false);
       setSelectedBoneName(null);
       onSelectBoneChangeRef.current(null, ZERO_JOINT_ANGLES);
       instance.rootGroup.updateMatrixWorld(true);
-      bone.getWorldPosition(ikProxyRef.current.position);
+      if (
+        !getIKHandleWorldAnchor(
+          handleId,
+          instance.bonesByName,
+          ikProxyRef.current.position
+        )
+      ) {
+        return;
+      }
       ikProxyRef.current.updateMatrixWorld(true);
       setSelectedIKHandle(handleId);
       onSelectIKHandleChangeRef.current(handleId);
@@ -2854,6 +2923,10 @@ function MannequinInstance({
   const handleIKDragStart = useCallback(
     (handleId: IKHandleId, startWorldPos: THREE.Vector3) => {
       if (lockedRef.current) return;
+      if (handleId === 'pelvis' && ikLockBodyRef.current) {
+        onPelvisLockedAttemptRef.current?.();
+        return;
+      }
       instance.rootGroup.updateMatrixWorld(true);
       ikDragStartWorldRef.current = startWorldPos.clone();
       ikDragStartRootRef.current = instance.rootGroup.position.clone();
@@ -2869,13 +2942,21 @@ function MannequinInstance({
         ? footRBone.getWorldPosition(new THREE.Vector3())
         : null;
       ikDragPoleRef.current = null;
+      ikChestHeadBasisRef.current =
+        handleId === 'chest' || handleId === 'head'
+          ? captureTorsoOrNeckDragBasis(
+              handleId,
+              instance.bonesByName,
+              instance.rigAdapter,
+              instance.rootGroup
+            )
+          : null;
 
       ikDraggingRef.current = true;
       localDraggingRef.current = true;
       dragGuardRef.current.isDragging = true;
       setIsDraggingIK(true);
       onDraggingChange(true);
-      void handleId;
       invalidate();
     },
     [instance, dragGuardRef, onDraggingChange, invalidate]
@@ -2890,10 +2971,21 @@ function MannequinInstance({
 
       const startPos = ikDragStartWorldRef.current ?? nextWorldPos;
       const deltaVec = nextWorldPos.clone().sub(startPos);
-      const shortName = getIKHandleLabel(handleId).replace(' IK', '').replace(' / Hips', '');
+      const shortName = getIKHandleLabel(handleId)
+        .replace(' IK', '')
+        .replace(' / Hips', '')
+        .replace(' / Chest', '');
       const fmtCm = (m: number) => `${m >= 0 ? '+' : ''}${Math.round(m * 100)}cm`;
 
       if (handleId === 'pelvis') {
+        if (ikLockBodyRef.current) {
+          if (ikDragStartRootRef.current) {
+            instance.rootGroup.position.copy(ikDragStartRootRef.current);
+            instance.rootGroup.updateMatrixWorld(true);
+          }
+          syncHitboxPositions();
+          return;
+        }
         const startRoot =
           ikDragStartRootRef.current ?? instance.rootGroup.position.clone();
         const isSquat =
@@ -2946,8 +3038,104 @@ function MannequinInstance({
         return;
       }
 
+      if (handleId === 'chest' || handleId === 'head') {
+        const basis =
+          ikChestHeadBasisRef.current ??
+          captureTorsoOrNeckDragBasis(
+            handleId,
+            instance.bonesByName,
+            instance.rigAdapter,
+            instance.rootGroup
+          );
+        if (!basis) {
+          syncHitboxPositions();
+          return;
+        }
+        ikChestHeadBasisRef.current = basis;
+
+        if (ikLockBodyRef.current && ikDragStartRootRef.current) {
+          instance.rootGroup.position.copy(ikDragStartRootRef.current);
+          instance.rootGroup.updateMatrixWorld(true);
+        }
+
+        const target = nextWorldPos.clone();
+        ikProxyRef.current.position.copy(target);
+        ikProxyRef.current.updateMatrixWorld(true);
+
+        const res =
+          handleId === 'chest'
+            ? solveChestIK({
+                targetWorldPos: target,
+                basis,
+                rootGroup: instance.rootGroup,
+                bonesByName: instance.bonesByName,
+                rigAdapter: instance.rigAdapter,
+                jointLimitsEnabled,
+              })
+            : solveHeadIK({
+                targetWorldPos: target,
+                basis,
+                rootGroup: instance.rootGroup,
+                bonesByName: instance.bonesByName,
+                rigAdapter: instance.rigAdapter,
+                jointLimitsEnabled,
+              });
+
+        if (res) {
+          const bonesToZero =
+            handleId === 'chest'
+              ? ['spine_01', 'spine_02', 'spine_03']
+              : ['neck_01', 'Head'];
+          for (const bName of bonesToZero) {
+            solverRef.current.zeroBoneVelocity(bName);
+          }
+
+          let minY = computeSkinnedMinY();
+          if (!ikLockBodyRef.current && groundEnabled && minY < 0) {
+            instance.rootGroup.position.y += -minY;
+            instance.rootGroup.updateMatrixWorld(true);
+            minY = 0;
+          }
+
+          syncHitboxPositions();
+          onElevationSyncRef.current(record.id, round2(minY));
+
+          const label =
+            mode === 'x' || mode === 'y' || mode === 'z'
+              ? `${shortName} · ${mode.toUpperCase()} ${fmtCm(deltaVec[mode])}`
+              : mode === 'xz'
+                ? `${shortName} · Floor ${Math.round(Math.hypot(deltaVec.x, deltaVec.z) * 100)}cm`
+                : `${shortName} · Δ${Math.round(deltaVec.length() * 100)}cm`;
+
+          setIkDragFeedback({
+            active: true,
+            mode,
+            label,
+            deltaVec,
+            chainPoints: res.chainPoints,
+            targetPos: target.clone(),
+            achievedPos: res.achievedPos.clone(),
+            isMaxReach: res.isClamped,
+          });
+          invalidate();
+        } else {
+          syncHitboxPositions();
+        }
+        return;
+      }
+
+      if (!isLimbIKHandle(handleId)) {
+        syncHitboxPositions();
+        return;
+      }
+
+      if (ikLockBodyRef.current && ikDragStartRootRef.current) {
+        instance.rootGroup.position.copy(ikDragStartRootRef.current);
+        instance.rootGroup.updateMatrixWorld(true);
+      }
+
       const target = nextWorldPos.clone();
-      if (groundEnabled && !record.groundSnapEnabled && target.y < 0.03) {
+      if (groundEnabled && (!record.groundSnapEnabled || ikLockBodyRef.current) && target.y < 0.03) {
         target.y = 0.03;
       }
       ikProxyRef.current.position.copy(target);
@@ -2971,9 +3159,9 @@ function MannequinInstance({
         solverRef.current.zeroBoneVelocity(res.upperBoneName);
         solverRef.current.zeroBoneVelocity(res.lowerBoneName);
 
-        // Guard only floor penetration mid-drag to prevent foot/hip bouncing
+        // Guard floor penetration mid-drag unless Body is strictly locked in space
         let minY = computeSkinnedMinY();
-        if (groundEnabled && minY < 0) {
+        if (!ikLockBodyRef.current && groundEnabled && minY < 0) {
           instance.rootGroup.position.y += -minY;
           instance.rootGroup.updateMatrixWorld(true);
           minY = 0;
@@ -3044,23 +3232,25 @@ function MannequinInstance({
       ikDragAnchoredFootLRef.current = null;
       ikDragAnchoredFootRRef.current = null;
       ikDragPoleRef.current = null;
+      ikChestHeadBasisRef.current = null;
 
       setIsDraggingIK(false);
       setIkDragFeedback(null);
 
-      if (record.groundSnapEnabled && handleId !== 'pelvis') {
+      if (record.groundSnapEnabled && handleId !== 'pelvis' && !ikLockBodyRef.current) {
         recomputeGroundOffset(0);
       } else {
         syncHitboxPositions();
         onElevationSyncRef.current(record.id, round2(computeSkinnedMinY()));
       }
 
-      const bone = instance.bonesByName.get(handleId);
-      if (bone) {
-        instance.rootGroup.updateMatrixWorld(true);
-        bone.getWorldPosition(ikProxyRef.current.position);
-        ikProxyRef.current.updateMatrixWorld(true);
-      }
+      instance.rootGroup.updateMatrixWorld(true);
+      getIKHandleWorldAnchor(
+        handleId,
+        instance.bonesByName,
+        ikProxyRef.current.position
+      );
+      ikProxyRef.current.updateMatrixWorld(true);
 
       if (wasDragging) {
         onCommitPoseSnapshotRef.current(record.id, captureSnapshot());
@@ -3196,6 +3386,7 @@ function MannequinInstance({
               moveBodyEnabled={moveBodyEnabled}
               isDraggingIK={isDraggingIK}
               isCoarsePointer={isCoarsePointer}
+              ikLockBody={ikLockBody}
               hitboxColors={hitboxColors}
               activePreset={activePreset}
               lensCurvature={lensCurvature}
@@ -3204,6 +3395,7 @@ function MannequinInstance({
               setIKHandleRef={setIKHandleRef}
               onHoverChange={setHoveredIKHandle}
               onSelectHandle={handleIKSelect}
+              onPelvisLockedAttempt={onPelvisLockedAttempt}
               onDirectDragStart={handleIKDragStart}
               onDirectDragMove={handleIKDragMove}
               onDirectDragEnd={handleIKDragEnd}
@@ -3227,6 +3419,7 @@ function MannequinInstance({
                 key={`ik-move-gizmo-${record.id}-${selectedIKHandle}`}
                 handleId={selectedIKHandle}
                 anchorObj={ikProxyRef.current}
+                disabled={selectedIKHandle === 'pelvis' && ikLockBody}
                 studioTheme={studioTheme}
                 activePreset={activePreset}
                 lensCurvature={lensCurvature}
@@ -3290,6 +3483,7 @@ export function AnatomyModel({
   lensCurvature,
   cameraRestSeq,
   ikPinFeet,
+  ikLockBody,
   ikSwivelByHandle,
   notanEnabled,
   notanSplit,
@@ -3300,6 +3494,7 @@ export function AnatomyModel({
   selectedMuscleId = null,
   onSelectMuscle,
   onUpdateSelectedMuscleState,
+  onPelvisLockedAttempt,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -3481,6 +3676,7 @@ export function AnatomyModel({
             lensCurvature={lensCurvature}
             cameraRestSeq={cameraRestSeq}
             ikPinFeet={ikPinFeet}
+            ikLockBody={ikLockBody}
             ikSwivelByHandle={ikSwivelByHandle}
             notanEnabled={notanEnabled}
             notanSplit={notanSplit}
@@ -3491,6 +3687,7 @@ export function AnatomyModel({
             selectedMuscleId={selectedMuscleId}
             onSelectMuscle={onSelectMuscle}
             onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
+            onPelvisLockedAttempt={onPelvisLockedAttempt}
             onSelectMannequin={onSelectMannequin}
             onDraggingChange={onDraggingChange}
             onSelectBoneChange={onSelectBoneChange}

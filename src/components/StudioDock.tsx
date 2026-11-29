@@ -39,6 +39,9 @@ interface StudioDockProps {
   onCloseJointsPopover: () => void;
   controlMode: PoseControlMode;
   onChangeControlMode: (mode: PoseControlMode) => void;
+  ikLockBody?: boolean;
+  onToggleIKLockBody?: () => void;
+  showIKQuickBar?: boolean;
   moveBodyEnabled: boolean;
   onSetMoveBody: (enabled: boolean) => void;
   activeMannequinLocked: boolean;
@@ -110,6 +113,9 @@ export function StudioDock({
   onCloseJointsPopover,
   controlMode,
   onChangeControlMode,
+  ikLockBody = false,
+  onToggleIKLockBody,
+  showIKQuickBar = false,
   moveBodyEnabled,
   onSetMoveBody,
   activeMannequinLocked,
@@ -351,6 +357,39 @@ export function StudioDock({
               </button>
             </>
           )}
+        </div>
+      )}
+
+      {/* Contextual IK Quick Bar when in IK mode without an open handle popover */}
+      {showIKQuickBar && onToggleIKLockBody && !isHudMinimized && (
+        <div
+          onPointerDown={(event) => event.stopPropagation()}
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-full px-2 py-1 backdrop-blur-xl ${ui.panel}`}
+        >
+          <span className={`text-[9.5px] font-mono uppercase tracking-[0.08em] px-1 ${ui.textMuted}`}>
+            7-Pt IK
+          </span>
+          <button
+            type="button"
+            data-testid="ik-lock-body-toggle"
+            aria-pressed={ikLockBody}
+            title={
+              ikLockBody
+                ? 'Body Locked (click to unlock pelvis & root)'
+                : 'Lock Body (anchor core/pelvis while posing limbs & head)'
+            }
+            onClick={onToggleIKLockBody}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+              ikLockBody ? ui.pillButtonActive : ui.pillButton
+            }`}
+          >
+            {ikLockBody ? (
+              <LockIcon className="h-3 w-3 shrink-0" />
+            ) : (
+              <UnlockIcon className="h-3 w-3 shrink-0" />
+            )}
+            <span>{ikLockBody ? 'Body Locked' : 'Lock Body'}</span>
+          </button>
         </div>
       )}
 

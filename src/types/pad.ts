@@ -1,4 +1,4 @@
-export type WorkspaceTier = 'studio' | 'pad' | 'school';
+export type WorkspaceTier = 'studio' | 'pad' | 'school' | 'codex';
 
 export type PadLayoutMode = 'split' | 'vellum' | 'stacked';
 
@@ -48,14 +48,28 @@ export const PAD_LAYER_META: Record<
 
 export type PadPaperTone = 'white' | 'warm-newsprint' | 'atelier-gray' | 'dark-slate';
 
+export type PadPaperGrid = 'off' | 'ruled' | 'blueprint';
+
+export const PAD_PAPER_GRID_ORDER: readonly PadPaperGrid[] = [
+  'off',
+  'ruled',
+  'blueprint',
+];
+
+export const PAD_PAPER_GRID_LABELS: Record<PadPaperGrid, string> = {
+  off: 'Grid Off',
+  ruled: 'Ruled',
+  blueprint: 'Blueprint',
+};
+
 export const PAD_PAPER_META: Record<
   PadPaperTone,
   { label: string; hex: string; inkDefault: string }
 > = {
   white: { label: 'Bristol', hex: '#FAF9F5', inkDefault: '#111317' },
-  'warm-newsprint': { label: 'Newsprint', hex: '#F1E8D6', inkDefault: '#18181B' },
-  'atelier-gray': { label: 'Gray', hex: '#707680', inkDefault: '#111317' },
-  'dark-slate': { label: 'Chalkboard', hex: '#1F2229', inkDefault: '#F3F4F6' },
+  'warm-newsprint': { label: 'Warm Cream', hex: '#F3EAD8', inkDefault: '#18181B' },
+  'atelier-gray': { label: 'Cool Gray', hex: '#707680', inkDefault: '#111317' },
+  'dark-slate': { label: 'Dark Slate', hex: '#1F2229', inkDefault: '#F3F4F6' },
 };
 
 export const PAD_PAPER_ORDER: readonly PadPaperTone[] = [
@@ -65,16 +79,28 @@ export const PAD_PAPER_ORDER: readonly PadPaperTone[] = [
   'dark-slate',
 ];
 
-export const PENCIL_SWATCHES: ReadonlyArray<{ label: string; hex: string }> = [
+export const FUNCTIONAL_ANATOMY_SWATCHES: ReadonlyArray<{
+  label: string;
+  hex: string;
+}> = [
   { label: 'Col-Erase Blue', hex: '#2E73B8' },
-  { label: 'Terracotta Red', hex: '#C94A38' },
+  { label: 'Vermilion Bone', hex: '#C94A38' },
+  { label: 'Terracotta Flexor', hex: '#C85A3A' },
+  { label: 'Slate Cobalt', hex: '#3E6085' },
+  { label: 'Sage Emerald', hex: '#4D7C5D' },
+  { label: 'Ochre Amber', hex: '#C48B28' },
+  { label: 'Warm Apricot', hex: '#E3A773' },
   { label: 'Graphite', hex: '#2B2F36' },
 ];
+
+export const PENCIL_SWATCHES: ReadonlyArray<{ label: string; hex: string }> =
+  FUNCTIONAL_ANATOMY_SWATCHES;
 
 export const CHARCOAL_SWATCHES: ReadonlyArray<{ label: string; hex: string }> = [
   { label: 'Willow Charcoal', hex: '#1B1D22' },
   { label: 'Warm Sepia', hex: '#4B362A' },
   { label: 'Chalk Highlight', hex: '#F8FAFC' },
+  ...FUNCTIONAL_ANATOMY_SWATCHES,
 ];
 
 export const INK_SWATCHES: ReadonlyArray<{ label: string; hex: string }> = [
@@ -83,6 +109,19 @@ export const INK_SWATCHES: ReadonlyArray<{ label: string; hex: string }> = [
   { label: 'Cobalt Ink', hex: '#1E3A5F' },
   { label: 'Vermilion Ink', hex: '#7F1D1D' },
 ];
+
+export type PadLassoTransformAction =
+  | { type: 'move'; strokeIds: string[]; dx: number; dy: number }
+  | { type: 'scale'; strokeIds: string[]; factor: number; cx: number; cy: number }
+  | { type: 'flipH'; strokeIds: string[]; cx: number }
+  | {
+      type: 'duplicate';
+      strokeIds: string[];
+      dx: number;
+      dy: number;
+      idMap: Record<string, string>;
+    }
+  | { type: 'delete'; strokeIds: string[] };
 
 /** [normX (0..1), normY (0..1), pressure (0..1), tiltX (-90..90), tiltY (-90..90)] */
 export type PadStrokePoint = [number, number, number, number, number];
@@ -107,17 +146,20 @@ export interface PadDocumentV1 {
   version: 1;
   updatedAt: number;
   paperTone: PadPaperTone;
+  paperGrid?: PadPaperGrid;
   layers: Record<PadLayerId, PadLayerState>;
   strokes: PadStroke[];
 }
 
 export function createEmptyPadDocument(
-  paperTone: PadPaperTone = 'white'
+  paperTone: PadPaperTone = 'white',
+  paperGrid: PadPaperGrid = 'off'
 ): PadDocumentV1 {
   return {
     version: 1,
     updatedAt: Date.now(),
     paperTone,
+    paperGrid,
     layers: {
       construction: { visible: true, opacity: 1 },
       ink: { visible: true, opacity: 1 },

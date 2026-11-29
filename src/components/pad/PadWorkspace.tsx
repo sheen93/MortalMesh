@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { PadCanvas } from '@/components/pad/PadCanvas';
+import { PadCanvas, clampPadPan, clampPadZoom } from '@/components/pad/PadCanvas';
 import { PadExportPopover } from '@/components/pad/PadExportPopover';
 import { WorkspaceModeBar } from '@/components/WorkspaceModeBar';
 import {
@@ -28,7 +28,6 @@ import {
   RedoIcon,
   RotateCcwIcon,
   ScanEyeIcon,
-  SlidersIcon,
   SplitPaneIcon,
   StylusIcon,
   TrashIcon,
@@ -50,13 +49,17 @@ import {
   PAD_LAYER_META,
   PAD_LAYER_ORDER,
   PAD_LAYER_UI_ORDER,
+  PAD_PAPER_GRID_LABELS,
+  PAD_PAPER_GRID_ORDER,
   PAD_PAPER_META,
   PAD_PAPER_ORDER,
   PENCIL_SWATCHES,
   type PadDocumentV1,
   type PadExportFormat,
+  type PadLassoTransformAction,
   type PadLayerId,
   type PadLayoutMode,
+  type PadPaperGrid,
   type PadPaperTone,
   type PadStroke,
   type PadStrokeTelemetry,
@@ -67,7 +70,11 @@ import {
   type SpatialEyeStats,
   type WorkspaceTier,
 } from '@/types/pad';
-import type { PadBridge, PadPinPlacedCallback } from '@/types/padBridge';
+import type {
+  PadBridge,
+  PadLabTemplateConfig,
+  PadPinPlacedCallback,
+} from '@/types/padBridge';
 import { buildPadTimelapseBlob } from '@/utils/padExporter';
 import { computeStrokeTelemetry, renderLayerToCanvas } from '@/utils/padRenderer';
 import { loadPadAutosave, savePadAutosave } from '@/utils/padStorage';
@@ -114,16 +121,34 @@ interface PadWorkspaceProps {
   canvasOverlayNode?: ReactNode;
   onExportCompleted?: (format: PadExportFormat) => void;
   onXRayTriggered?: (source: PadXRaySource) => void;
+  onZoomStateChange?: (zoom: number) => void;
+  onLassoTransformApplied?: () => void;
+  onVellumZoomChange?: (sync: {
+    zoom: number;
+    panX: number;
+    panY: number;
+    padOriginX: number;
+    padOriginY: number;
+    padWidth: number;
+    padHeight: number;
+  }) => void;
   onGetSpatialEyeMetrics?: (
     flipHorizontal?: boolean
   ) => ProjectedSpatialEyeMetrics | null;
 }
+
+const LAYER_DOT_COLORS: Record<PadLayerId, string> = {
+  construction: '#2E73B8',
+  ink: '#10B981',
+  value: '#C48B28',
+};
 
 function cloneDoc(doc: PadDocumentV1): PadDocumentV1 {
   return {
     version: 1,
     updatedAt: doc.updatedAt,
     paperTone: doc.paperTone,
+    paperGrid: doc.paperGrid ?? 'off',
     layers: {
       construction: { ...doc.layers.construction },
       ink: { ...doc.layers.ink },
@@ -170,6 +195,9 @@ export function PadWorkspace({
   canvasOverlayNode,
   onExportCompleted,
   onXRayTriggered,
+  onZoomStateChange,
+  onLassoTransformApplied,
+  onVellumZoomChange,
   onGetSpatialEyeMetrics,
 }: PadWorkspaceProps) {
   const [doc, setDoc] = useState<PadDocumentV1>(() =>
@@ -181,6 +209,10 @@ export function PadWorkspace({
 
   const [tool, setTool] = useState<PadToolId>('pencil');
   const [activeLayer, setActiveLayer] = useState<PadLayerId>('construction');
+  const [manualLayerOverride, setManualLayerOverride] = useState(false);
+  const [layerSwitchPulseSeq, setLayerSwitchPulseSeq] = useState(0);
+  const [isLayerSwitchingAnim, setIsLayerSwitchingAnim] = useState(false);
+
   const [toolColors, setToolColors] = useState<Record<PadToolId, string>>({
     pencil: PENCIL_SWATCHES[0].hex,
     charcoal: CHARCOAL_SWATCHES[0].hex,
@@ -196,7 +228,7 @@ export function PadWorkspace({
     lasso: 4,
   });
   const [toolOpacity, setToolOpacity] = useState<Record<PadToolId, number>>({
-    pencil: 0.72,
+    pencil: 0.78,
     charcoal: 0.42,
     ink: 0.96,
     eraser: 1,
@@ -207,6 +239,13 @@ export function PadWorkspace({
   const [isBrushPopoverOpen, setIsBrushPopoverOpen] = useState(false);
   const [isLayersPopoverOpen, setIsLayersPopoverOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+
+  const [padZoom, setPadZoom] = useState(1);
+  const [padPan, setPadPan] = useState({ x: 0, y: 0 });
+  const [labTemplate, setLabTemplate] = useState<PadLabTemplateConfig | null>(
+    null
+  );
+  const [blindCurtain, setBlindCurtain] = useState(false);
 
   const [xRayConfig, setXRayConfig] = useState<PadXRayConfig>(
     DEFAULT_PAD_XRAY_CONFIG
@@ -227,12 +266,22 @@ export function PadWorkspace({
   docRef.current = doc;
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  const activeLayerRef = useRef(activeLayer);
+  activeLayerRef.current = activeLayer;
+  const manualLayerOverrideRef = useRef(manualLayerOverride);
+  manualLayerOverrideRef.current = manualLayerOverride;
+  const layerPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const padZoomRef = useRef(padZoom);
+  padZoomRef.current = padZoom;
+  const padPanRef = useRef(padPan);
+  padPanRef.current = padPan;
   const pastRef = useRef(past);
   pastRef.current = past;
   const futureRef = useRef(future);
   futureRef.current = future;
   const canvasSizeRef = useRef(canvasSize);
   canvasSizeRef.current = canvasSize;
+  const padPaneRef = useRef<HTMLElement>(null);
   const canvasBoxRef = useRef<HTMLDivElement>(null);
   const telemetryListenersRef = useRef(
     new Set<(telemetry: PadStrokeTelemetry) => void>()
@@ -248,12 +297,84 @@ export function PadWorkspace({
   onToggleVellumXRayRef.current = onToggleVellumXRay;
   const onXRayTriggeredRef = useRef(onXRayTriggered);
   onXRayTriggeredRef.current = onXRayTriggered;
+  const onZoomStateChangeRef = useRef(onZoomStateChange);
+  onZoomStateChangeRef.current = onZoomStateChange;
+  const onLassoTransformAppliedRef = useRef(onLassoTransformApplied);
+  onLassoTransformAppliedRef.current = onLassoTransformApplied;
+  const onVellumZoomChangeRef = useRef(onVellumZoomChange);
+  onVellumZoomChangeRef.current = onVellumZoomChange;
   const onGetSpatialEyeMetricsRef = useRef(onGetSpatialEyeMetrics);
   onGetSpatialEyeMetricsRef.current = onGetSpatialEyeMetrics;
   const vellumXRayActiveRef = useRef(vellumXRayActive);
   vellumXRayActiveRef.current = vellumXRayActive;
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isResizingSplitRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (layerPulseTimerRef.current) clearTimeout(layerPulseTimerRef.current);
+    };
+  }, []);
+
+  const triggerLayerSwitchAnimation = useCallback(() => {
+    if (layerPulseTimerRef.current) clearTimeout(layerPulseTimerRef.current);
+    setLayerSwitchPulseSeq((prev) => prev + 1);
+    setIsLayerSwitchingAnim(true);
+    layerPulseTimerRef.current = setTimeout(() => {
+      setIsLayerSwitchingAnim(false);
+      layerPulseTimerRef.current = null;
+    }, 390);
+  }, []);
+
+  const emitZoomPan = useCallback((nextZ: number, nextPX: number, nextPY: number) => {
+    const z = clampPadZoom(nextZ);
+    const { width, height } = canvasSizeRef.current;
+    const clamped =
+      Math.abs(z - 1) < 0.01 && Math.abs(nextPX) < 4 && Math.abs(nextPY) < 4
+        ? { panX: 0, panY: 0 }
+        : clampPadPan(nextPX, nextPY, z, width, height);
+    setPadZoom(z);
+    setPadPan({ x: clamped.panX, y: clamped.panY });
+    onZoomStateChangeRef.current?.(z);
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    setPadZoom(1);
+    setPadPan({ x: 0, y: 0 });
+    onZoomStateChangeRef.current?.(1);
+  }, []);
+
+  // Report Vellum optical sync offsets cleanly only when layout/zoom/pan changes
+  useEffect(() => {
+    if (!isVisible) return;
+    const cb = onVellumZoomChangeRef.current;
+    if (!cb) return;
+    const paneRect = padPaneRef.current?.getBoundingClientRect();
+    const boxRect = canvasBoxRef.current?.getBoundingClientRect();
+    const originX =
+      paneRect && boxRect ? Math.round(boxRect.left - paneRect.left) : 0;
+    const originY =
+      paneRect && boxRect ? Math.round(boxRect.top - paneRect.top) : 0;
+    cb({
+      zoom: padZoom,
+      panX: padPan.x,
+      panY: padPan.y,
+      padOriginX: originX,
+      padOriginY: originY,
+      padWidth: boxRect ? Math.round(boxRect.width) : canvasSize.width,
+      padHeight: boxRect ? Math.round(boxRect.height) : canvasSize.height,
+    });
+  }, [
+    isVisible,
+    layoutMode,
+    padZoom,
+    padPan.x,
+    padPan.y,
+    xRayConfig.active,
+    vellumXRayActive,
+    canvasSize.width,
+    canvasSize.height,
+  ]);
 
   // Hydrate persisted IndexedDB sketch cleanly on mount
   useEffect(() => {
@@ -308,13 +429,56 @@ export function PadWorkspace({
     setDoc({ ...nextDoc, updatedAt: Date.now() });
   }, []);
 
-  const handleSelectTool = useCallback((nextTool: PadToolId) => {
-    toolRef.current = nextTool;
-    setTool(nextTool);
-    if (nextTool === 'pencil') setActiveLayer('construction');
-    else if (nextTool === 'charcoal') setActiveLayer('value');
-    else if (nextTool === 'ink') setActiveLayer('ink');
-  }, []);
+  const applyAutoLayerForTool = useCallback(
+    (nextTool: PadToolId) => {
+      if (manualLayerOverrideRef.current) return;
+      const mapped: PadLayerId | null =
+        nextTool === 'pencil'
+          ? 'construction'
+          : nextTool === 'charcoal'
+            ? 'value'
+            : nextTool === 'ink'
+              ? 'ink'
+              : null;
+      if (mapped && mapped !== activeLayerRef.current) {
+        activeLayerRef.current = mapped;
+        setActiveLayer(mapped);
+        triggerLayerSwitchAnimation();
+      }
+    },
+    [triggerLayerSwitchAnimation]
+  );
+
+  const handleSelectTool = useCallback(
+    (nextTool: PadToolId) => {
+      const wasSameTool = toolRef.current === nextTool;
+      setIsLayersPopoverOpen(false);
+      setIsExportOpen(false);
+
+      if (wasSameTool) {
+        if (nextTool !== 'lasso') {
+          setIsBrushPopoverOpen((prev) => !prev);
+        }
+        return;
+      }
+
+      setIsBrushPopoverOpen(false);
+      toolRef.current = nextTool;
+      setTool(nextTool);
+      applyAutoLayerForTool(nextTool);
+    },
+    [applyAutoLayerForTool]
+  );
+
+  const handleBridgeSetTool = useCallback(
+    (nextTool: PadToolId) => {
+      setIsBrushPopoverOpen(false);
+      toolRef.current = nextTool;
+      setTool(nextTool);
+      applyAutoLayerForTool(nextTool);
+    },
+    [applyAutoLayerForTool]
+  );
 
   const handleCommitStroke = useCallback(
     (stroke: PadStroke) => {
@@ -325,26 +489,80 @@ export function PadWorkspace({
     [commitNextDoc]
   );
 
-  const handleMoveLayerStrokes = useCallback(
-    (moves: Array<{ id: string; dx: number; dy: number }>) => {
-      if (moves.length === 0) return;
-      const moveMap = new Map(moves.map((m) => [m.id, m]));
+  const handleTransformLassoStrokes = useCallback(
+    (action: PadLassoTransformAction) => {
+      const idSet = new Set(action.strokeIds);
+      if (idSet.size === 0) return;
       const next = cloneDoc(docRef.current);
-      next.strokes = next.strokes.map((s) => {
-        const mv = moveMap.get(s.id);
-        if (!mv) return s;
-        return {
-          ...s,
-          points: s.points.map((pt) => [
-            pt[0] + mv.dx,
-            pt[1] + mv.dy,
-            pt[2],
-            pt[3],
-            pt[4],
-          ]),
-        };
-      });
+      const clamp01Local = (v: number) => Math.min(1, Math.max(0, v));
+
+      if (action.type === 'move') {
+        next.strokes = next.strokes.map((s) => {
+          if (!idSet.has(s.id)) return s;
+          return {
+            ...s,
+            points: s.points.map((pt) => [
+              clamp01Local(pt[0] + action.dx),
+              clamp01Local(pt[1] + action.dy),
+              pt[2],
+              pt[3],
+              pt[4],
+            ]),
+          };
+        });
+      } else if (action.type === 'scale') {
+        next.strokes = next.strokes.map((s) => {
+          if (!idSet.has(s.id)) return s;
+          return {
+            ...s,
+            points: s.points.map((pt) => [
+              clamp01Local(action.cx + (pt[0] - action.cx) * action.factor),
+              clamp01Local(action.cy + (pt[1] - action.cy) * action.factor),
+              pt[2],
+              pt[3],
+              pt[4],
+            ]),
+          };
+        });
+      } else if (action.type === 'flipH') {
+        next.strokes = next.strokes.map((s) => {
+          if (!idSet.has(s.id)) return s;
+          return {
+            ...s,
+            points: s.points.map((pt) => [
+              clamp01Local(action.cx - (pt[0] - action.cx)),
+              pt[1],
+              pt[2],
+              -pt[3],
+              pt[4],
+            ]),
+          };
+        });
+      } else if (action.type === 'duplicate') {
+        const copies: PadStroke[] = [];
+        for (const s of next.strokes) {
+          if (!idSet.has(s.id)) continue;
+          const newId = action.idMap[s.id];
+          if (!newId) continue;
+          copies.push({
+            ...s,
+            id: newId,
+            points: s.points.map((pt) => [
+              clamp01Local(pt[0] + action.dx),
+              clamp01Local(pt[1] + action.dy),
+              pt[2],
+              pt[3],
+              pt[4],
+            ]),
+          });
+        }
+        next.strokes.push(...copies);
+      } else if (action.type === 'delete') {
+        next.strokes = next.strokes.filter((s) => !idSet.has(s.id));
+      }
+
       commitNextDoc(next);
+      onLassoTransformAppliedRef.current?.();
     },
     [commitNextDoc]
   );
@@ -379,7 +597,10 @@ export function PadWorkspace({
         setPast([]);
         setFuture([]);
         setDoc({
-          ...createEmptyPadDocument(docRef.current.paperTone),
+          ...createEmptyPadDocument(
+            docRef.current.paperTone,
+            docRef.current.paperGrid ?? 'off'
+          ),
           layers: {
             construction: { ...docRef.current.layers.construction },
             ink: { ...docRef.current.layers.ink },
@@ -447,6 +668,17 @@ export function PadWorkspace({
     setEyeScoringBusy(true);
     try {
       const isVellumMode = layoutModeRef.current === 'vellum';
+      if (
+        isVellumMode &&
+        (Math.abs(padZoomRef.current - 1) > 0.01 ||
+          Math.abs(padPanRef.current.x) > 1 ||
+          Math.abs(padPanRef.current.y) > 1)
+      ) {
+        handleResetZoom();
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+      }
       const targetMetrics = onGetSpatialEyeMetricsRef.current?.(false) ?? null;
       let ghostDataUrl = !isVellumMode ? xRayConfigRef.current.dataUrl : null;
       if (!ghostDataUrl) {
@@ -493,13 +725,19 @@ export function PadWorkspace({
     }
   }, [eyeScoringBusy, onToast]);
 
-  // Register Phase 19 PadBridge imperatively + expose cleanly on window for QA
+  // Register Phase 19/21/22 PadBridge imperatively + expose cleanly on window for QA
   useEffect(() => {
     const bridge: PadBridge = {
-      setTool: handleSelectTool,
+      setTool: handleBridgeSetTool,
       setColor: (hex) =>
         setToolColors((prev) => ({ ...prev, [toolRef.current]: hex })),
-      setActiveLayer,
+      setActiveLayer: (layerId) => {
+        if (layerId !== activeLayerRef.current) {
+          activeLayerRef.current = layerId;
+          setActiveLayer(layerId);
+          triggerLayerSwitchAnimation();
+        }
+      },
       setLayerVisibility: (layerId, visible) => {
         setDoc((prev) => ({
           ...prev,
@@ -512,6 +750,20 @@ export function PadWorkspace({
       },
       setLayoutMode: onChangeLayoutMode,
       setVellumOpacity: onChangeVellumOpacity,
+      setZoom: (z, pX = 0, pY = 0) => emitZoomPan(z, pX, pY),
+      resetZoom: handleResetZoom,
+      getZoomState: () => ({
+        zoom: padZoomRef.current,
+        panX: padPanRef.current.x,
+        panY: padPanRef.current.y,
+      }),
+      setLabTemplate: (cfg) =>
+        setLabTemplate((prev) => ({
+          enabled: cfg.enabled ?? prev?.enabled ?? false,
+          ...prev,
+          ...cfg,
+        })),
+      setBlindCurtain: (enabled) => setBlindCurtain(enabled),
       setXRayCheck: (patch) => {
         const nextSource = patch.source ?? xRayConfigRef.current.source;
         const nextActive = patch.active ?? xRayConfigRef.current.active;
@@ -649,13 +901,16 @@ export function PadWorkspace({
         null;
     };
   }, [
-    handleSelectTool,
+    handleBridgeSetTool,
     onChangeLayoutMode,
     onChangeVellumOpacity,
     onSetFlipHorizontalDirect,
     handleClearPad,
     handleUndo,
     handleRedo,
+    handleResetZoom,
+    emitZoomPan,
+    triggerLayerSwitchAnimation,
     onPadBridgeReady,
     tool,
   ]);
@@ -724,12 +979,15 @@ export function PadWorkspace({
     label: string;
     icon: JSX.Element;
   }> = [
-    { id: 'pencil', label: 'Col-Erase Pencil', icon: <PencilIcon className="h-4 w-4" /> },
-    { id: 'charcoal', label: 'Charcoal / Value', icon: <BrushIcon className="h-4 w-4" /> },
-    { id: 'ink', label: 'Fineliner Ink', icon: <PenNibIcon className="h-4 w-4" /> },
-    { id: 'eraser', label: 'Smart Eraser', icon: <EraserIcon className="h-4 w-4" /> },
-    { id: 'lasso', label: 'Lasso Move', icon: <LassoIcon className="h-4 w-4" /> },
+    { id: 'pencil', label: 'Col-Erase Pencil (tap again for settings)', icon: <PencilIcon className="h-4 w-4" /> },
+    { id: 'charcoal', label: 'Charcoal / Value (tap again for settings)', icon: <BrushIcon className="h-4 w-4" /> },
+    { id: 'ink', label: 'Fineliner Ink (tap again for settings)', icon: <PenNibIcon className="h-4 w-4" /> },
+    { id: 'eraser', label: 'Smart Eraser (tap again for settings)', icon: <EraserIcon className="h-4 w-4" /> },
+    { id: 'lasso', label: 'Lasso Select & Transform', icon: <LassoIcon className="h-4 w-4" /> },
   ];
+
+  const barBtnClass =
+    'relative flex h-9 w-9 max-[400px]:h-8 max-[400px]:w-8 shrink-0 items-center justify-center rounded-xl transition-colors';
 
   const toolStripButtons = (
     <>
@@ -744,7 +1002,7 @@ export function PadWorkspace({
             aria-pressed={selected}
             title={t.label}
             onClick={() => handleSelectTool(t.id)}
-            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+            className={`${barBtnClass} ${
               selected ? ui.pillButtonActive : ui.pillButton
             }`}
           >
@@ -755,50 +1013,17 @@ export function PadWorkspace({
                 style={{ backgroundColor: toolColors[t.id] }}
               />
             )}
+            {selected && t.id !== 'lasso' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1 left-1/2 -translate-x-1/2 h-1 w-1 rounded-full bg-emerald-400"
+              />
+            )}
           </button>
         );
       })}
 
-      <span className={`h-px w-5 shrink-0 ${isPhone || viewport.isCompactLandscape ? 'h-5 w-px' : ''} bg-current opacity-15`} />
-
-      <button
-        type="button"
-        data-testid="pad-brush-settings-btn"
-        aria-label="Brush size, color & paper"
-        aria-expanded={isBrushPopoverOpen}
-        title="Brush, Swatches & Paper"
-        onClick={() => {
-          setIsLayersPopoverOpen(false);
-          setIsExportOpen(false);
-          setIsBrushPopoverOpen((p) => !p);
-        }}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-          isBrushPopoverOpen ? ui.pillButtonActive : ui.pillButton
-        }`}
-      >
-        <SlidersIcon className="h-4 w-4" />
-      </button>
-
-      <button
-        type="button"
-        data-testid="pad-layers-btn"
-        aria-label="3-Layer Stack"
-        aria-expanded={isLayersPopoverOpen}
-        title={`Layers (${PAD_LAYER_META[activeLayer].shortLabel})`}
-        onClick={() => {
-          setIsBrushPopoverOpen(false);
-          setIsExportOpen(false);
-          setIsLayersPopoverOpen((p) => !p);
-        }}
-        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-          isLayersPopoverOpen ? ui.pillButtonActive : ui.pillButton
-        }`}
-      >
-        <LayersIcon className="h-4 w-4" />
-        <span className="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 font-mono text-[8.5px] font-bold text-zinc-950">
-          {PAD_LAYER_META[activeLayer].number}
-        </span>
-      </button>
+      <span className="h-5 w-px shrink-0 bg-current opacity-15" />
 
       <button
         type="button"
@@ -807,9 +1032,7 @@ export function PadWorkspace({
         aria-pressed={stylusOnly}
         title={stylusOnly ? 'Stylus-Only ON (palm rejected)' : 'Stylus + Touch Draw'}
         onClick={() => setStylusOnly((p) => !p)}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-          stylusOnly ? ui.pillButtonActive : ui.pillButton
-        }`}
+        className={`${barBtnClass} ${stylusOnly ? ui.pillButtonActive : ui.pillButton}`}
       >
         <StylusIcon className="h-4 w-4" />
       </button>
@@ -821,7 +1044,7 @@ export function PadWorkspace({
         title="Undo"
         disabled={past.length === 0}
         onClick={handleUndo}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+        className={`${barBtnClass} ${
           past.length === 0 ? ui.pillButtonDisabled : ui.pillButton
         }`}
       >
@@ -835,31 +1058,43 @@ export function PadWorkspace({
         title="Redo"
         disabled={future.length === 0}
         onClick={handleRedo}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+        className={`${barBtnClass} ${
           future.length === 0 ? ui.pillButtonDisabled : ui.pillButton
         }`}
       >
         <RedoIcon className="h-4 w-4" />
-      </button>
-
-      <button
-        type="button"
-        data-testid="pad-clear-btn"
-        aria-label="Clear pad strokes"
-        title="Clear Canvas"
-        disabled={doc.strokes.length === 0}
-        onClick={() => handleClearPad(false)}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-          doc.strokes.length === 0 ? ui.pillButtonDisabled : ui.pillButton
-        }`}
-      >
-        <TrashIcon className="h-4 w-4" />
       </button>
     </>
   );
 
   const isPadVellum = layoutMode === 'vellum';
   const passThroughTo3D = isPadVellum && vellumInteraction === 'pose';
+  const layerCounts: Record<PadLayerId, number> = {
+    construction: 0,
+    ink: 0,
+    value: 0,
+  };
+  for (const s of doc.strokes) {
+    if (s.tool !== 'eraser') {
+      layerCounts[s.layerId] += 1;
+    }
+  }
+  const zoomPct = Math.round(padZoom * 100);
+  const paperGrid: PadPaperGrid = doc.paperGrid ?? 'off';
+
+  const stepZoom = (delta: number) => {
+    const nextZ = clampPadZoom(Math.round((padZoom + delta) * 4) / 4);
+    emitZoomPan(nextZ, padPan.x * (nextZ / padZoom), padPan.y * (nextZ / padZoom));
+  };
+
+  const handleClearSingleLayer = (layerId: PadLayerId) => {
+    const hasLayerStrokes = docRef.current.strokes.some((s) => s.layerId === layerId);
+    if (!hasLayerStrokes) return;
+    const next = cloneDoc(docRef.current);
+    next.strokes = next.strokes.filter((s) => s.layerId !== layerId);
+    commitNextDoc(next);
+    onToast(`Cleared ${PAD_LAYER_META[layerId].shortLabel} layer`, 'success');
+  };
 
   return (
     <>
@@ -873,13 +1108,81 @@ export function PadWorkspace({
       >
         {isPhone ? (
           <div className="space-y-1">
-            <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center justify-between gap-1.5">
               <WorkspaceModeBar
                 tier={workspaceTier}
                 onSelectTier={onSelectTier}
                 studioTheme={studioTheme}
                 inline
               />
+              <button
+                type="button"
+                data-testid="pad-export-btn"
+                aria-label="Export study"
+                aria-expanded={isExportOpen}
+                onClick={() => {
+                  setIsBrushPopoverOpen(false);
+                  setIsLayersPopoverOpen(false);
+                  setIsExportOpen((p) => !p);
+                }}
+                className={`flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[10px] font-semibold ${ui.pillButtonActive}`}
+              >
+                <DownloadIcon className="h-3.5 w-3.5" />
+                <span className="hidden min-[400px]:inline">Export</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="pad-stage-btn"
+                  onClick={() => onToggleSidebar(!isSidebarOpen)}
+                  className={`flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-medium whitespace-nowrap ${ui.pillButton}`}
+                >
+                  <PanelToggleIcon collapsed={!isSidebarOpen} className="h-3 w-3" />
+                  <span>Stage</span>
+                </button>
+                {isPadVellum && (
+                  <button
+                    type="button"
+                    data-testid="pad-vellum-interact-btn"
+                    onClick={() =>
+                      onChangeVellumInteraction(
+                        vellumInteraction === 'draw' ? 'pose' : 'draw'
+                      )
+                    }
+                    className={`flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap ${
+                      vellumInteraction === 'pose'
+                        ? ui.pillButtonActive
+                        : ui.pillButton
+                    }`}
+                  >
+                    <Move3dIcon className="h-3 w-3" />
+                    <span>{vellumInteraction === 'draw' ? 'Draw' : 'Pose 3D'}</span>
+                  </button>
+                )}
+              </div>
+
+              {isPadVellum && (
+                <div className="flex min-w-[44px] flex-1 max-w-[96px] items-center gap-1">
+                  <span className={`text-[9px] font-mono shrink-0 ${ui.textMuted}`}>
+                    {Math.round(vellumOpacity * 100)}%
+                  </span>
+                  <input
+                    type="range"
+                    aria-label="3D Vellum backdrop opacity"
+                    data-testid="pad-vellum-opacity-slider"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={vellumOpacity}
+                    onChange={(e) => onChangeVellumOpacity(Number(e.target.value))}
+                    className="studio-range"
+                  />
+                </div>
+              )}
+
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
@@ -904,90 +1207,24 @@ export function PadWorkspace({
                       : ui.pillButton
                   }`}
                 >
-                  <ScanEyeIcon className="h-3.5 w-3.5 shrink-0" />
+                  <ScanEyeIcon className="h-3 w-3 shrink-0" />
                   <span>X-Ray</span>
                 </button>
                 <button
                   type="button"
-                  data-testid="pad-export-btn"
-                  aria-label="Export study"
-                  aria-expanded={isExportOpen}
-                  onClick={() => {
-                    setIsBrushPopoverOpen(false);
-                    setIsLayersPopoverOpen(false);
-                    setIsExportOpen((p) => !p);
-                  }}
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg ${ui.pillButtonActive}`}
+                  data-testid="pad-flip-h-btn"
+                  aria-label="Flip Horizontal"
+                  aria-pressed={flipHorizontal}
+                  title="Diagnostic Horizontal Flip (H)"
+                  onClick={onToggleFlipHorizontal}
+                  className={`flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-medium whitespace-nowrap ${
+                    flipHorizontal ? ui.pillButtonActive : ui.pillButton
+                  }`}
                 >
-                  <DownloadIcon className="h-3.5 w-3.5" />
+                  <FlipHorizontalIcon className="h-3 w-3" />
+                  <span className="hidden min-[412px]:inline">Flip</span>
                 </button>
               </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-1.5">
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  data-testid="pad-stage-btn"
-                  onClick={() => onToggleSidebar(!isSidebarOpen)}
-                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium whitespace-nowrap ${ui.pillButton}`}
-                >
-                  <PanelToggleIcon collapsed={!isSidebarOpen} className="h-3 w-3" />
-                  <span>Stage</span>
-                </button>
-                {isPadVellum && (
-                  <button
-                    type="button"
-                    data-testid="pad-vellum-interact-btn"
-                    onClick={() =>
-                      onChangeVellumInteraction(
-                        vellumInteraction === 'draw' ? 'pose' : 'draw'
-                      )
-                    }
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold whitespace-nowrap ${
-                      vellumInteraction === 'pose'
-                        ? ui.pillButtonActive
-                        : ui.pillButton
-                    }`}
-                  >
-                    <Move3dIcon className="h-3 w-3" />
-                    <span>{vellumInteraction === 'draw' ? 'Draw' : 'Pose 3D'}</span>
-                  </button>
-                )}
-              </div>
-
-              {isPadVellum && (
-                <div className="flex min-w-0 flex-1 max-w-[140px] items-center gap-1.5">
-                  <span className={`text-[9.5px] font-mono shrink-0 ${ui.textMuted}`}>
-                    3D {Math.round(vellumOpacity * 100)}%
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="3D Vellum backdrop opacity"
-                    data-testid="pad-vellum-opacity-slider"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={vellumOpacity}
-                    onChange={(e) => onChangeVellumOpacity(Number(e.target.value))}
-                    className="studio-range"
-                  />
-                </div>
-              )}
-
-              <button
-                type="button"
-                data-testid="pad-flip-h-btn"
-                aria-pressed={flipHorizontal}
-                title="Diagnostic Horizontal Flip (H)"
-                onClick={onToggleFlipHorizontal}
-                className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium whitespace-nowrap ${
-                  flipHorizontal ? ui.pillButtonActive : ui.pillButton
-                }`}
-              >
-                <FlipHorizontalIcon className="h-3 w-3" />
-                <span>Flip H</span>
-              </button>
             </div>
           </div>
         ) : (
@@ -1177,12 +1414,13 @@ export function PadWorkspace({
 
       {/* Active Pad Container */}
       <section
+        ref={padPaneRef}
         aria-label="Atelier Study Pad"
         data-testid="pad-workspace-pane"
         style={padPaneStyle}
-        className={`fixed z-20 flex ${
-          isPhone || viewport.isCompactLandscape ? 'flex-col' : 'flex-row'
-        } ${passThroughTo3D ? 'pointer-events-none' : 'pointer-events-auto'}`}
+        className={`fixed z-20 flex flex-col ${
+          passThroughTo3D ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
       >
         {/* Main Column inside Pad Pane (X-Ray bar + pure Canvas 2D rect) */}
         <div className="relative flex flex-1 min-w-0 min-h-0 flex-col">
@@ -1328,7 +1566,7 @@ export function PadWorkspace({
             </div>
           )}
 
-          {/* Pure Drawing Canvas Rect (zero floating buttons inside canvas!) */}
+          {/* Pure Drawing Canvas Rect + Floating Layer Pill & Corner Zoom Pill */}
           <div ref={canvasBoxRef} className="relative flex-1 min-w-0 min-h-0">
             <PadCanvas
               document={doc}
@@ -1340,6 +1578,10 @@ export function PadWorkspace({
               layoutMode={layoutMode}
               flipHorizontal={flipHorizontal}
               stylusOnly={stylusOnly}
+              zoom={padZoom}
+              panX={padPan.x}
+              panY={padPan.y}
+              onChangeZoomPan={emitZoomPan}
               onAutoEnableStylusOnly={() => setStylusOnly(true)}
               xRayConfig={xRayConfig}
               xRayAlignMode={xRayAlignMode}
@@ -1347,22 +1589,270 @@ export function PadWorkspace({
                 setXRayConfig((p) => ({ ...p, offsetX, offsetY }))
               }
               landmarkPinMode={landmarkPinMode}
+              labTemplate={labTemplate}
+              blindCurtain={blindCurtain}
               onCommitStroke={handleCommitStroke}
-              onMoveLayerStrokes={handleMoveLayerStrokes}
+              onTransformLassoStrokes={handleTransformLassoStrokes}
               onUndo={handleUndo}
               onRedo={handleRedo}
               onCanvasSizeChange={setCanvasSize}
+              onCanvasInteractStart={() => {
+                setIsBrushPopoverOpen(false);
+                setIsLayersPopoverOpen(false);
+                setIsExportOpen(false);
+              }}
+              onToast={onToast}
               eyeVectors={eyeScoreResult?.vectors ?? null}
               showEyeVectors={eyeScoreResult !== null && showEyeVectors}
             />
             {canvasOverlayNode}
+
+            {/* Floating Collapsible Animated Layer Pill (Upper-Left inner Pad edge) */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto absolute top-2.5 left-2.5 z-30 flex flex-col items-start gap-1.5 select-none"
+            >
+              <button
+                type="button"
+                data-testid="pad-floating-layer-pill"
+                data-active-layer={activeLayer}
+                data-layer-switching={isLayerSwitchingAnim ? 'true' : 'false'}
+                aria-expanded={isLayersPopoverOpen}
+                aria-label="Toggle 3-Layer Stack"
+                onClick={() => {
+                  setIsBrushPopoverOpen(false);
+                  setIsExportOpen(false);
+                  setIsLayersPopoverOpen((p) => !p);
+                }}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-semibold shadow-lg backdrop-blur-xl transition-all duration-200 ${
+                  isLayersPopoverOpen ? ui.pillButtonActive : ui.panel
+                } ${isLayerSwitchingAnim ? 'pad-layer-pill-pulse ring-2 ring-emerald-400/70' : ''}`}
+              >
+                <LayersIcon className="h-3.5 w-3.5 shrink-0" />
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full border border-white/50 transition-colors duration-200"
+                  style={{ backgroundColor: LAYER_DOT_COLORS[activeLayer] }}
+                />
+                <span
+                  key={layerSwitchPulseSeq}
+                  className={`whitespace-nowrap ${layerSwitchPulseSeq > 0 ? 'pad-layer-text-slide' : ''} ${
+                    isLayersPopoverOpen ? '' : ui.textPrimary
+                  }`}
+                >
+                  L{PAD_LAYER_META[activeLayer].number} · {PAD_LAYER_META[activeLayer].shortLabel}
+                </span>
+                <span className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] tabular-nums ${ui.monoPill}`}>
+                  {layerCounts[activeLayer]}
+                </span>
+              </button>
+
+              {isLayersPopoverOpen && (
+                <div
+                  role="dialog"
+                  aria-label="3-Layer Sketch Stack"
+                  data-testid="pad-layers-popover"
+                  className={`w-[248px] max-w-[calc(100vw-24px)] max-h-[min(360px,calc(100dvh-190px))] overflow-y-auto studio-scroll rounded-2xl p-3 space-y-2 backdrop-blur-xl shadow-2xl ${ui.panel}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[10.5px] font-semibold uppercase tracking-[0.11em] ${ui.textPrimary}`}>
+                      3-Layer Stack
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {manualLayerOverride && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualLayerOverride(false);
+                            manualLayerOverrideRef.current = false;
+                            applyAutoLayerForTool(toolRef.current);
+                          }}
+                          className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold ${ui.pillButton}`}
+                        >
+                          Auto
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Collapse layers card"
+                        onClick={() => setIsLayersPopoverOpen(false)}
+                        className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
+                      >
+                        <XIcon className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {PAD_LAYER_UI_ORDER.map((layerId) => {
+                      const meta = PAD_LAYER_META[layerId];
+                      const cfg = doc.layers[layerId];
+                      const isAct = activeLayer === layerId;
+                      return (
+                        <div
+                          key={layerId}
+                          className={`rounded-xl p-2 space-y-1.5 border ${
+                            isAct ? 'border-emerald-400/60 ' : ''
+                          }${ui.card}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`pad-layer-select-${layerId}`}
+                              onClick={() => {
+                                setManualLayerOverride(true);
+                                manualLayerOverrideRef.current = true;
+                                if (layerId !== activeLayerRef.current) {
+                                  activeLayerRef.current = layerId;
+                                  setActiveLayer(layerId);
+                                  triggerLayerSwitchAnimation();
+                                }
+                              }}
+                              className={`flex items-center gap-1.5 text-left text-[11px] font-semibold flex-1 min-w-0 ${
+                                isAct ? 'text-emerald-400' : ui.textPrimary
+                              }`}
+                            >
+                              <span
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: LAYER_DOT_COLORS[layerId] }}
+                              />
+                              <span className="truncate">{meta.label}</span>
+                            </button>
+                            <span className={`font-mono text-[9px] shrink-0 ${ui.textMuted}`}>
+                              {layerCounts[layerId]}
+                            </span>
+                            <button
+                              type="button"
+                              data-testid={`pad-layer-vis-${layerId}`}
+                              aria-label={cfg.visible ? `Hide ${meta.label}` : `Show ${meta.label}`}
+                              onClick={() =>
+                                setDoc((prev) => ({
+                                  ...prev,
+                                  updatedAt: Date.now(),
+                                  layers: {
+                                    ...prev.layers,
+                                    [layerId]: { ...cfg, visible: !cfg.visible },
+                                  },
+                                }))
+                              }
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${ui.iconButton}`}
+                            >
+                              {cfg.visible ? (
+                                <EyeIcon className="h-3.5 w-3.5" />
+                              ) : (
+                                <EyeOffIcon className="h-3.5 w-3.5 opacity-55" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`pad-layer-clear-${layerId}`}
+                              aria-label={`Clear ${meta.label}`}
+                              title={`Clear ${meta.shortLabel} layer`}
+                              disabled={layerCounts[layerId] === 0}
+                              onClick={() => handleClearSingleLayer(layerId)}
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
+                                layerCounts[layerId] === 0 ? 'opacity-30 cursor-not-allowed' : ui.iconButton
+                              }`}
+                            >
+                              <TrashIcon className="h-3 w-3" />
+                            </button>
+                          </div>
+
+                          <PrecisionSlider
+                            id={`pad-layer-opacity-${layerId}`}
+                            label="Opacity"
+                            value={Math.round(cfg.opacity * 100)}
+                            min={10}
+                            max={100}
+                            step={5}
+                            displayValue={`${Math.round(cfg.opacity * 100)}%`}
+                            onChange={(v) =>
+                              setDoc((prev) => ({
+                                ...prev,
+                                updatedAt: Date.now(),
+                                layers: {
+                                  ...prev.layers,
+                                  [layerId]: { ...cfg, opacity: v / 100 },
+                                },
+                              }))
+                            }
+                            theme={STUDIO_THEMES[studioTheme]}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="pad-clear-btn"
+                    disabled={doc.strokes.length === 0}
+                    onClick={() => handleClearPad(false)}
+                    className={`w-full flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[10.5px] font-semibold ${
+                      doc.strokes.length === 0 ? ui.pillButtonDisabled : ui.pillButton
+                    }`}
+                  >
+                    <TrashIcon className="h-3 w-3 shrink-0" />
+                    <span>Clear Entire Pad</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Corner Pad Zoom Pill (75% - 300%, optical 1:1 synced in Vellum mode) */}
+            <div
+              role="group"
+              aria-label="Pad zoom controls"
+              data-testid="pad-zoom-pill"
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`pointer-events-auto absolute bottom-2.5 right-2.5 z-20 flex items-center gap-0.5 rounded-full p-0.5 shadow-lg backdrop-blur-xl select-none ${ui.panel}`}
+            >
+              <button
+                type="button"
+                data-testid="pad-zoom-out-btn"
+                aria-label="Zoom out Pad"
+                disabled={padZoom <= 0.75}
+                onClick={() => stepZoom(-0.25)}
+                className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                  padZoom <= 0.75 ? 'opacity-35 cursor-not-allowed' : ui.iconButton
+                }`}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                data-testid="pad-zoom-reset-btn"
+                aria-label="Reset Pad zoom to 100%"
+                title="Reset Zoom (100%)"
+                onClick={handleResetZoom}
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                  Math.abs(padZoom - 1) > 0.01 ? 'text-emerald-400' : ui.textPrimary
+                }`}
+              >
+                {zoomPct}%
+              </button>
+              <button
+                type="button"
+                data-testid="pad-zoom-in-btn"
+                aria-label="Zoom in Pad"
+                disabled={padZoom >= 3.0}
+                onClick={() => stepZoom(0.25)}
+                className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                  padZoom >= 3.0 ? 'opacity-35 cursor-not-allowed' : ui.iconButton
+                }`}
+              >
+                +
+              </button>
+            </div>
+
             {eyeScoreResult && (
               <div
                 role="region"
                 aria-label="Spatial Eye Score Report"
                 data-testid="spatial-eye-score-card"
                 onPointerDown={(e) => e.stopPropagation()}
-                className={`pointer-events-auto absolute top-2 right-2 z-30 w-[min(308px,calc(100%-16px))] max-h-[calc(100%-16px)] overflow-y-auto studio-scroll rounded-2xl p-3 space-y-2.5 backdrop-blur-xl shadow-2xl select-none ${ui.panel}`}
+                className={`pointer-events-auto absolute right-2 z-30 w-[min(308px,calc(100%-16px))] max-h-[calc(100%-96px)] overflow-y-auto studio-scroll rounded-2xl p-3 space-y-2.5 backdrop-blur-xl shadow-2xl select-none ${
+                  canvasSize.width < 520 ? 'top-12' : 'top-2'
+                } ${ui.panel}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1471,27 +1961,25 @@ export function PadWorkspace({
           </div>
         </div>
 
-        {/* Minimal Atelier 8 Toolstrip (strictly outside canvas rect!) */}
-        <aside
+        {/* Fixed Non-Scrolling Bottom Pad Toolbar */}
+        <footer
           aria-label="Atelier Drawing Toolstrip"
-          data-testid="pad-toolstrip"
           onPointerDown={(e) => e.stopPropagation()}
-          className={`pointer-events-auto studio-scroll flex shrink-0 items-center gap-1.5 backdrop-blur-xl ${ui.panel} ${
-            isPhone || viewport.isCompactLandscape
-              ? 'w-full overflow-x-auto border-t px-2.5 py-1.5'
-              : 'w-[54px] flex-col overflow-y-auto border-l py-2.5 px-1.5'
-          }`}
-          style={
-            isPhone || viewport.isCompactLandscape
-              ? { paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' }
-              : undefined
-          }
+          className="pointer-events-auto flex shrink-0 items-center justify-center border-t border-current/10 px-1.5 py-1.5 backdrop-blur-xl"
+          style={{
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)',
+            backgroundColor: studioTheme === 'light' ? 'rgba(244,244,245,0.88)' : 'rgba(20,22,27,0.86)',
+          }}
         >
-          {toolStripButtons}
-        </aside>
-      </section>
+          <div
+            data-testid="pad-toolstrip"
+            className={`flex max-w-full items-center justify-center gap-1 max-[380px]:gap-0.5 sm:gap-1.5 rounded-2xl px-1.5 sm:px-2 py-1 ${ui.dock}`}
+          >
+            {toolStripButtons}
+          </div>
+        </footer>
 
-      {/* Brush, Color Swatches & Paper Popover */}
+      {/* 2nd-Tap Active Tool Brush, Swatches & Paper Popover */}
       {isBrushPopoverOpen && (
         <div
           role="dialog"
@@ -1499,22 +1987,12 @@ export function PadWorkspace({
           data-testid="pad-brush-popover"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
-            bottom:
-              isPhone || viewport.isCompactLandscape
-                ? 'calc(env(safe-area-inset-bottom, 0px) + 62px)'
-                : undefined,
-            top:
-              isPhone || viewport.isCompactLandscape
-                ? undefined
-                : `${Math.max(headerHeightPx, topOffsetPx) + 12}px`,
-            right:
-              isPhone || viewport.isCompactLandscape ? '12px' : '64px',
-            maxHeight:
-              isPhone || viewport.isCompactLandscape
-                ? `calc(100dvh - ${Math.max(headerHeightPx, topOffsetPx) + 76}px)`
-                : `calc(100dvh - ${Math.max(headerHeightPx, topOffsetPx) + 24}px)`,
+            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxHeight: `calc(100% - 80px)`,
           }}
-          className={`fixed z-40 w-[248px] max-w-[calc(100vw-24px)] overflow-y-auto studio-scroll rounded-2xl p-3.5 space-y-3 backdrop-blur-xl select-none ${ui.panel}`}
+          className={`absolute z-40 w-[min(264px,calc(100%-16px))] overflow-y-auto studio-scroll rounded-2xl p-3.5 space-y-3 backdrop-blur-xl select-none ${ui.panel}`}
         >
           <div className="flex items-center justify-between">
             <span className={`text-[10.5px] font-semibold uppercase tracking-[0.12em] ${ui.textPrimary}`}>
@@ -1533,9 +2011,9 @@ export function PadWorkspace({
           {activeSwatches.length > 0 && (
             <div className="space-y-1">
               <span className={`block text-[10px] font-medium ${ui.textMuted}`}>
-                Color Swatches
+                Anatomy &amp; Ink Swatches
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-4 gap-1">
                 {activeSwatches.map((sw) => {
                   const active = activeColor.toLowerCase() === sw.hex.toLowerCase();
                   return (
@@ -1546,15 +2024,15 @@ export function PadWorkspace({
                       aria-label={sw.label}
                       aria-pressed={active}
                       onClick={() => handleSetColor(sw.hex)}
-                      className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium border ${
+                      className={`flex items-center gap-1 rounded-lg px-1.5 py-1 text-[9.5px] font-medium border truncate ${
                         active ? ui.pillButtonActive : ui.pillButton
                       }`}
                     >
                       <span
-                        className="h-3 w-3 rounded-full border border-white/50 shrink-0"
+                        className="h-2.5 w-2.5 rounded-full border border-white/50 shrink-0"
                         style={{ backgroundColor: sw.hex }}
                       />
-                      <span>{sw.label.split(' ')[0]}</span>
+                      <span className="truncate">{sw.label.split(' ')[0]}</span>
                     </button>
                   );
                 })}
@@ -1579,7 +2057,7 @@ export function PadWorkspace({
           {tool !== 'eraser' && tool !== 'lasso' && (
             <PrecisionSlider
               id="pad-brush-opacity"
-              label="Stroke Opacity"
+              label={tool === 'pencil' ? 'Graphite Pressure / Grain' : 'Stroke Opacity'}
               value={Math.round(activeOpacity * 100)}
               min={15}
               max={100}
@@ -1593,156 +2071,77 @@ export function PadWorkspace({
           )}
 
           {layoutMode !== 'vellum' && (
-            <div className="space-y-1.5 pt-1 border-t border-current/10">
-              <span className={`block text-[10px] font-medium ${ui.textMuted}`}>
-                Paper Tone
-              </span>
-              <div className="grid grid-cols-4 gap-1">
-                {PAD_PAPER_ORDER.map((tone: PadPaperTone) => {
-                  const meta = PAD_PAPER_META[tone];
-                  const active = doc.paperTone === tone;
-                  return (
-                    <button
-                      key={tone}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() =>
-                        setDoc((prev) => ({
-                          ...prev,
-                          updatedAt: Date.now(),
-                          paperTone: tone,
-                        }))
-                      }
-                      className={`rounded-lg px-1.5 py-1 text-[9.5px] font-medium ${
-                        active ? ui.pillButtonActive : ui.pillButton
-                      }`}
-                    >
-                      <span
-                        className="mx-auto mb-0.5 block h-2.5 w-full rounded border border-black/15"
-                        style={{ backgroundColor: meta.hex }}
-                      />
-                      {meta.label}
-                    </button>
-                  );
-                })}
+            <div className="space-y-2 pt-1.5 border-t border-current/10">
+              <div className="space-y-1">
+                <span className={`block text-[10px] font-medium ${ui.textMuted}`}>
+                  Paper Tone
+                </span>
+                <div className="grid grid-cols-4 gap-1">
+                  {PAD_PAPER_ORDER.map((tone: PadPaperTone) => {
+                    const meta = PAD_PAPER_META[tone];
+                    const active = doc.paperTone === tone;
+                    return (
+                      <button
+                        key={tone}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setDoc((prev) => ({
+                            ...prev,
+                            updatedAt: Date.now(),
+                            paperTone: tone,
+                          }))
+                        }
+                        className={`rounded-lg px-1 py-1 text-[9px] font-medium truncate ${
+                          active ? ui.pillButtonActive : ui.pillButton
+                        }`}
+                      >
+                        <span
+                          className="mx-auto mb-0.5 block h-2.5 w-full rounded border border-black/15"
+                          style={{ backgroundColor: meta.hex }}
+                        />
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span className={`block text-[10px] font-medium ${ui.textMuted}`}>
+                  Paper Grid
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {PAD_PAPER_GRID_ORDER.map((g) => {
+                    const active = paperGrid === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        data-testid={`pad-grid-${g}`}
+                        aria-pressed={active}
+                        onClick={() =>
+                          setDoc((prev) => ({
+                            ...prev,
+                            updatedAt: Date.now(),
+                            paperGrid: g,
+                          }))
+                        }
+                        className={`rounded-lg px-1.5 py-1 text-[9.5px] font-medium ${
+                          active ? ui.pillButtonActive : ui.pillButton
+                        }`}
+                      >
+                        {PAD_PAPER_GRID_LABELS[g]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
         </div>
       )}
-
-      {/* 3-Layer Stack Popover */}
-      {isLayersPopoverOpen && (
-        <div
-          role="dialog"
-          aria-label="3-Layer Sketch Stack"
-          data-testid="pad-layers-popover"
-          onPointerDown={(e) => e.stopPropagation()}
-          style={{
-            bottom:
-              isPhone || viewport.isCompactLandscape
-                ? 'calc(env(safe-area-inset-bottom, 0px) + 62px)'
-                : undefined,
-            top:
-              isPhone || viewport.isCompactLandscape
-                ? undefined
-                : `${Math.max(headerHeightPx, topOffsetPx) + 12}px`,
-            right:
-              isPhone || viewport.isCompactLandscape ? '12px' : '64px',
-            maxHeight:
-              isPhone || viewport.isCompactLandscape
-                ? `calc(100dvh - ${Math.max(headerHeightPx, topOffsetPx) + 76}px)`
-                : `calc(100dvh - ${Math.max(headerHeightPx, topOffsetPx) + 24}px)`,
-          }}
-          className={`fixed z-40 w-[256px] max-w-[calc(100vw-24px)] overflow-y-auto studio-scroll rounded-2xl p-3.5 space-y-2.5 backdrop-blur-xl select-none ${ui.panel}`}
-        >
-          <div className="flex items-center justify-between">
-            <span className={`text-[10.5px] font-semibold uppercase tracking-[0.12em] ${ui.textPrimary}`}>
-              3-Layer Stack
-            </span>
-            <button
-              type="button"
-              aria-label="Close layers popover"
-              onClick={() => setIsLayersPopoverOpen(false)}
-              className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
-            >
-              <XIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="space-y-1.5">
-            {PAD_LAYER_UI_ORDER.map((layerId) => {
-              const meta = PAD_LAYER_META[layerId];
-              const cfg = doc.layers[layerId];
-              const isAct = activeLayer === layerId;
-              return (
-                <div
-                  key={layerId}
-                  className={`rounded-xl p-2 space-y-1.5 border ${
-                    isAct ? 'border-emerald-400/60 ' : ''
-                  }${ui.card}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      data-testid={`pad-layer-select-${layerId}`}
-                      onClick={() => setActiveLayer(layerId)}
-                      className={`text-left text-[11px] font-semibold flex-1 truncate ${
-                        isAct ? 'text-emerald-400' : ui.textPrimary
-                      }`}
-                    >
-                      {meta.label}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`pad-layer-vis-${layerId}`}
-                      aria-label={cfg.visible ? `Hide ${meta.label}` : `Show ${meta.label}`}
-                      onClick={() =>
-                        setDoc((prev) => ({
-                          ...prev,
-                          updatedAt: Date.now(),
-                          layers: {
-                            ...prev.layers,
-                            [layerId]: { ...cfg, visible: !cfg.visible },
-                          },
-                        }))
-                      }
-                      className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
-                    >
-                      {cfg.visible ? (
-                        <EyeIcon className="h-3.5 w-3.5" />
-                      ) : (
-                        <EyeOffIcon className="h-3.5 w-3.5 opacity-55" />
-                      )}
-                    </button>
-                  </div>
-
-                  <PrecisionSlider
-                    id={`pad-layer-opacity-${layerId}`}
-                    label="Opacity"
-                    value={Math.round(cfg.opacity * 100)}
-                    min={10}
-                    max={100}
-                    step={5}
-                    displayValue={`${Math.round(cfg.opacity * 100)}%`}
-                    onChange={(v) =>
-                      setDoc((prev) => ({
-                        ...prev,
-                        updatedAt: Date.now(),
-                        layers: {
-                          ...prev.layers,
-                          [layerId]: { ...cfg, opacity: v / 100 },
-                        },
-                      }))
-                    }
-                    theme={STUDIO_THEMES[studioTheme]}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      </section>
 
       {/* Multi-Format Export Popover */}
       <PadExportPopover

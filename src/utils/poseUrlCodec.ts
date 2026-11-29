@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { HAND_GESTURE_BY_ID, buildHandGestureBones } from '@/data/handGestures';
 import { clampJointAngles, getJointSpec } from '@/data/jointLimits';
 import {
+  isTutorialDrillId,
+  type TutorialDrillId,
+} from '@/data/appTutorialCurriculum';
+import {
   isKineticModuleId,
   type KineticModuleId,
 } from '@/data/kineticCurriculum';
@@ -94,6 +98,10 @@ export type DecodedStudioDeepLink =
     }
   | {
       kind: 'school';
+      drillId: TutorialDrillId | null;
+    }
+  | {
+      kind: 'codex';
       lessonId: KineticModuleId | null;
     }
   | {
@@ -507,14 +515,43 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
     return { kind: 'gym', interval };
   }
 
-  if (mode === 'school') {
+  if (mode === 'codex') {
     const rawLesson = params.get('lesson');
     if (rawLesson !== null && !isKineticModuleId(rawLesson)) {
-      return { kind: 'invalid', error: `Unknown KINETIC-5 lesson "${rawLesson}"` };
+      return { kind: 'invalid', error: `Unknown Codex chapter "${rawLesson}"` };
     }
     return {
-      kind: 'school',
+      kind: 'codex',
       lessonId: rawLesson && isKineticModuleId(rawLesson) ? rawLesson : null,
+    };
+  }
+
+  if (mode === 'school') {
+    const rawLesson = params.get('lesson');
+    if (rawLesson !== null) {
+      if (!isKineticModuleId(rawLesson)) {
+        return { kind: 'invalid', error: `Unknown Codex chapter "${rawLesson}"` };
+      }
+      return {
+        kind: 'codex',
+        lessonId: rawLesson,
+      };
+    }
+
+    const rawDrill = params.get('drill');
+    if (rawDrill !== null) {
+      if (!isTutorialDrillId(rawDrill)) {
+        return { kind: 'invalid', error: `Unknown tutorial step "${rawDrill}"` };
+      }
+      return {
+        kind: 'school',
+        drillId: rawDrill,
+      };
+    }
+
+    return {
+      kind: 'school',
+      drillId: null,
     };
   }
 

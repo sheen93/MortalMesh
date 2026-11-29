@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { CodexWorkspaceSlot } from '@/components/CodexWorkspaceSlot';
 import { CompositionOverlay } from '@/components/CompositionOverlay';
 import { FloatingSidebar } from '@/components/FloatingSidebar';
 import { HeadUnitRuler } from '@/components/HeadUnitRuler';
@@ -31,18 +32,17 @@ import {
   type GymSessionConfig,
   type GymStepTransitionPayload,
 } from '@/components/school/GestureGym';
-import {
-  LandmarkPinOverlay,
-  type PlacedLandmarkPinMap,
-} from '@/components/school/LandmarkPinOverlay';
-import { LessonOverlayBar } from '@/components/school/LessonOverlayBar';
+import { TutorialOverlayBar } from '@/components/school/TutorialOverlayBar';
 import {
   SchoolWorkspace,
   type SchoolTabId,
 } from '@/components/school/SchoolWorkspace';
 import { StudyGalleryModal } from '@/components/school/StudyGalleryModal';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
-import { StudioCanvas } from '@/components/StudioCanvas';
+import {
+  StudioCanvas,
+  type VellumOpticalSync,
+} from '@/components/StudioCanvas';
 import { StudioDock } from '@/components/StudioDock';
 import type { MuscleLiveState } from '@/components/MuscleEnvelopesOverlay';
 import { MuscleInspectorCard } from '@/components/MuscleInspectorCard';
@@ -54,13 +54,14 @@ import { StudioToast, type StudioToastData } from '@/components/StudioToast';
 import { EyeIcon } from '@/components/StudioPrimitives';
 import { WorkspaceModeBar } from '@/components/WorkspaceModeBar';
 import {
-  KINETIC_MODULES,
-  LANDMARK_ORDER,
-  getKineticModule,
-  loadCompletedKineticModules,
-  saveCompletedKineticModules,
-  type KineticModuleId,
-} from '@/data/kineticCurriculum';
+  TUTORIAL_DRILLS,
+  getNextTutorialDrill,
+  getTutorialDrill,
+  loadCompletedTutorialDrills,
+  saveCompletedTutorialDrills,
+  type TutorialDrillId,
+  type TutorialTelemetry,
+} from '@/data/appTutorialCurriculum';
 import { HAND_GESTURE_BY_ID } from '@/data/handGestures';
 import {
   clampStudioLighting,
@@ -88,6 +89,7 @@ import { useViewportProfile } from '@/hooks/useViewportProfile';
 import {
   CAMERA_PRESETS,
   isCoreBoneName,
+  isLimbIKHandle,
   ZERO_JOINT_ANGLES,
   type AxisKey,
   type BodyMassMorphs,
@@ -106,12 +108,11 @@ import {
   type JointAngles,
   type JointsDisplayMode,
   type KeyLightSettings,
-  type LandmarkGroupId,
   type LayerVisibility,
   type LightingPresetId,
+  type LimbIKHandleId,
   type PoseControlMode,
   type PosePresetCommand,
-  type ProjectedLandmarkPin,
   type ReferenceOverlayState,
   type SnapshotBridge,
   type SnapshotOptions,
@@ -186,7 +187,7 @@ import {
   DEFAULT_LENS_CURVATURE,
 } from '@/utils/lensWarp';
 
-const ZERO_IK_SWIVEL: Record<Exclude<IKHandleId, 'pelvis'>, number> = {
+const ZERO_IK_SWIVEL: Record<LimbIKHandleId, number> = {
   hand_l: 0,
   hand_r: 0,
   foot_l: 0,
@@ -195,6 +196,46 @@ const ZERO_IK_SWIVEL: Record<Exclude<IKHandleId, 'pelvis'>, number> = {
 
 const TOAST_DURATION_MS = 2500;
 const AUTOSAVE_DEBOUNCE_MS = 600;
+
+interface TutorialInteractionSignals {
+  jointAdjusted: boolean;
+  handGestureApplied: boolean;
+  ikLockBodyUsed: boolean;
+  ikHandleInteracted: boolean;
+  fisheyeSwept: boolean;
+  cameraChanged: boolean;
+  lightingPresetChanged: boolean;
+  proportionOrMassChanged: boolean;
+  anatomyOrStyleChanged: boolean;
+  photoToPoseOrRefOpened: boolean;
+  padZoomUsed: boolean;
+  padLassoUsed: boolean;
+  padXRayUsed: boolean;
+  padEyeScored: boolean;
+  exportOrSnapshotUsed: boolean;
+  shareLinkUsed: boolean;
+  offlineChecked: boolean;
+}
+
+const DEFAULT_TUTORIAL_SIGNALS: TutorialInteractionSignals = {
+  jointAdjusted: false,
+  handGestureApplied: false,
+  ikLockBodyUsed: false,
+  ikHandleInteracted: false,
+  fisheyeSwept: false,
+  cameraChanged: false,
+  lightingPresetChanged: false,
+  proportionOrMassChanged: false,
+  anatomyOrStyleChanged: false,
+  photoToPoseOrRefOpened: false,
+  padZoomUsed: false,
+  padLassoUsed: false,
+  padXRayUsed: false,
+  padEyeScored: false,
+  exportOrSnapshotUsed: false,
+  shareLinkUsed: false,
+  offlineChecked: false,
+};
 
 function parseTrailingInt(id: string): number {
   const match = /(\d+)$/.exec(id);
@@ -226,8 +267,9 @@ export default function HomePage() {
     null
   );
   const [ikPinFeet, setIkPinFeet] = useState(true);
+  const [ikLockBody, setIkLockBody] = useState(false);
   const [ikSwivelByHandle, setIkSwivelByHandle] =
-    useState<Record<Exclude<IKHandleId, 'pelvis'>, number>>(ZERO_IK_SWIVEL);
+    useState<Record<LimbIKHandleId, number>>(ZERO_IK_SWIVEL);
   const [contextualAnchor, setContextualAnchor] =
     useState<ContextualAnchor | null>(null);
   const [cameraRestSeq, setCameraRestSeq] = useState(0);
@@ -293,41 +335,25 @@ export default function HomePage() {
   const [isPhotoToPoseOpen, setIsPhotoToPoseOpen] = useState(false);
   const [photoToPoseInitialFile, setPhotoToPoseInitialFile] =
     useState<File | null>(null);
-  const [activeKineticModuleId, setActiveKineticModuleId] =
-    useState<KineticModuleId | null>(null);
-  const [completedKineticIds, setCompletedKineticIds] = useState<
-    KineticModuleId[]
+  const [activeTutorialDrillId, setActiveTutorialDrillId] =
+    useState<TutorialDrillId | null>(null);
+  const [completedTutorialIds, setCompletedTutorialIds] = useState<
+    TutorialDrillId[]
   >([]);
   const [schoolInitialTab, setSchoolInitialTab] =
-    useState<SchoolTabId>('course');
-  const [highlightedModuleId, setHighlightedModuleId] =
-    useState<KineticModuleId | null>(null);
-  const [projectedLandmarkPins, setProjectedLandmarkPins] = useState<
-    ProjectedLandmarkPin[]
-  >([]);
-  const [placedLandmarkPins, setPlacedLandmarkPins] =
-    useState<PlacedLandmarkPinMap>({});
-  const [activeLandmarkTarget, setActiveLandmarkTarget] =
-    useState<LandmarkGroupId>('c7');
-  const [placedPinCount, setPlacedPinCount] = useState(0);
-  const [avgPinOffsetPx, setAvgPinOffsetPx] = useState<number | null>(null);
-  const [moduleSkeletonRevealed, setModuleSkeletonRevealed] = useState(false);
-  const [moduleXRayUsed, setModuleXRayUsed] = useState(false);
-  const [moduleSkeletonToggled, setModuleSkeletonToggled] = useState(false);
-  const [moduleSavedStudyCount, setModuleSavedStudyCount] = useState(0);
-  const [moduleExportedCount, setModuleExportedCount] = useState(0);
-  const [moduleHandRDeltaY, setModuleHandRDeltaY] = useState(0);
-  const [moduleVisitedHandGestures, setModuleVisitedHandGestures] = useState<
-    HandGestureId[]
-  >([]);
+    useState<SchoolTabId>('tutorial');
+  const [highlightedDrillId, setHighlightedDrillId] =
+    useState<TutorialDrillId | null>(null);
+  const [tutorialSignals, setTutorialSignals] =
+    useState<TutorialInteractionSignals>(DEFAULT_TUTORIAL_SIGNALS);
   const [activeGymSession, setActiveGymSession] =
     useState<GymSessionConfig | null>(null);
   const [gymInitialInterval, setGymInitialInterval] =
     useState<GymDurationOption | null>(null);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState(false);
   const [studyRefreshToken, setStudyRefreshToken] = useState(0);
-  const [pendingDeepLinkModuleId, setPendingDeepLinkModuleId] =
-    useState<KineticModuleId | null>(null);
+  const [pendingDeepLinkDrillId, setPendingDeepLinkDrillId] =
+    useState<TutorialDrillId | null>(null);
 
   const [workspaceTier, setWorkspaceTier] = useState<WorkspaceTier>('studio');
   const [padLayoutOverride, setPadLayoutOverride] =
@@ -340,6 +366,16 @@ export default function HomePage() {
     'draw'
   );
   const [vellumXRayActive, setVellumXRayActive] = useState(false);
+  const [vellumZoomSync, setVellumZoomSync] = useState({
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    padOriginX: 0,
+    padOriginY: 0,
+    padWidth: 0,
+    padHeight: 0,
+  });
+  const prevInPadVellumRef = useRef(false);
 
   const [historyById, setHistoryById] = useState<
     Record<string, PoseHistoryState>
@@ -370,16 +406,20 @@ export default function HomePage() {
   const sandboxSavedPadDocRef = useRef<PadDocumentV1 | null>(null);
   const sandboxSavedTierRef = useRef<WorkspaceTier>('studio');
   const isSandboxModeRef = useRef(false);
-  const moduleInitialHandRYRef = useRef<number | null>(null);
   const ignoreCameraRestUntilRef = useRef(0);
   const pendingCameraFocusBoneRef = useRef<{
     mannequinId: string;
     boneName: string;
   } | null>(null);
-  const activeKineticModuleIdRef = useRef<KineticModuleId | null>(null);
-  activeKineticModuleIdRef.current = activeKineticModuleId;
-  const activeLandmarkTargetRef = useRef<LandmarkGroupId>('c7');
-  activeLandmarkTargetRef.current = activeLandmarkTarget;
+  const activeTutorialDrillIdRef = useRef<TutorialDrillId | null>(null);
+  activeTutorialDrillIdRef.current = activeTutorialDrillId;
+  const markTutorialSignal = useCallback(
+    <K extends keyof TutorialInteractionSignals>(key: K) => {
+      if (activeTutorialDrillIdRef.current === null) return;
+      setTutorialSignals((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+    },
+    []
+  );
   const selectedIKHandleRef = useRef<IKHandleId | null>(null);
   selectedIKHandleRef.current = selectedIKHandle;
   const controlModeRef = useRef<PoseControlMode>('fk');
@@ -551,6 +591,7 @@ export default function HomePage() {
       setSelectedBoneName(null);
       setSelectedBoneAngles(ZERO_JOINT_ANGLES);
       setSelectedIKHandle(null);
+      setIkLockBody(false);
       setContextualAnchor(null);
       setActiveHandGestureId(null);
       setActiveRightRailTab(null);
@@ -571,9 +612,9 @@ export default function HomePage() {
     [showToast]
   );
 
-  // Restore URL deep link, saved session, or theme + KINETIC-5 progress on client mount
+  // Restore URL deep link, saved session, or theme + tutorial progress on client mount
   useEffect(() => {
-    setCompletedKineticIds(loadCompletedKineticModules());
+    setCompletedTutorialIds(loadCompletedTutorialDrills());
 
     try {
       const deepLink = decodeSharedPoseParams(window.location.search);
@@ -685,11 +726,16 @@ export default function HomePage() {
           setGymInitialInterval(deepLink.interval);
           setSchoolInitialTab('gym');
           setWorkspaceTier('school');
-        } else if (deepLink.kind === 'school') {
-          setSchoolInitialTab('course');
-          setHighlightedModuleId(deepLink.lessonId);
+        } else if (deepLink.kind === 'codex') {
+          setWorkspaceTier('codex');
           if (deepLink.lessonId) {
-            setPendingDeepLinkModuleId(deepLink.lessonId);
+            showToast('Anatomy lessons moved to Codex (Phase 22)', 'success');
+          }
+        } else if (deepLink.kind === 'school') {
+          setSchoolInitialTab('tutorial');
+          setHighlightedDrillId(deepLink.drillId);
+          if (deepLink.drillId) {
+            setPendingDeepLinkDrillId(deepLink.drillId);
           } else {
             setWorkspaceTier('school');
           }
@@ -821,11 +867,6 @@ export default function HomePage() {
       if (bridge) {
         bridgesRef.current.set(id, bridge);
         tryFocusPendingBone(id, bridge);
-        const modId = activeKineticModuleIdRef.current;
-        if (modId === 'muscle-envelopes' && id === 'figure-1') {
-          const p = bridge.getBoneWorldPosition('hand_r');
-          if (p) moduleInitialHandRYRef.current = p[1];
-        }
       } else {
         bridgesRef.current.delete(id);
       }
@@ -868,18 +909,6 @@ export default function HomePage() {
       }));
       const bridge = bridgesRef.current.get(id);
       tryFocusPendingBone(id, bridge);
-      const modId = activeKineticModuleIdRef.current;
-      if (modId === 'muscle-envelopes' && id === 'figure-1' && bridge) {
-        const p = bridge.getBoneWorldPosition('hand_r');
-        if (p) moduleInitialHandRYRef.current = p[1];
-      }
-      if (modId === 'hands-as-wedges' && id === 'figure-1' && bridge) {
-        const applied = bridge.applyHandGesture('r', 'fist');
-        if (applied) {
-          poseByIdRef.current.set(id, clonePoseSnapshot(applied));
-        }
-        setActiveHandGestureId('fist');
-      }
     },
     [tryFocusPendingBone]
   );
@@ -892,19 +921,9 @@ export default function HomePage() {
         [id]: pushPoseHistory(prev[id] ?? EMPTY_POSE_HISTORY, snapshot),
       }));
       setPoseCommitVersion((prev) => prev + 1);
-      if (
-        activeKineticModuleIdRef.current === 'muscle-envelopes' &&
-        id === 'figure-1' &&
-        moduleInitialHandRYRef.current !== null
-      ) {
-        const p = bridgesRef.current.get(id)?.getBoneWorldPosition('hand_r');
-        if (p) {
-          const dy = Math.max(0, p[1] - moduleInitialHandRYRef.current);
-          setModuleHandRDeltaY((prev) => Math.max(prev, dy));
-        }
-      }
+      markTutorialSignal('jointAdjusted');
     },
-    []
+    [markTutorialSignal]
   );
 
   const handleCommitSliderHistory = useCallback(() => {
@@ -1407,6 +1426,8 @@ export default function HomePage() {
     setSelectedBoneName(null);
     setSelectedBoneAngles(ZERO_JOINT_ANGLES);
     setSelectedIKHandle(null);
+    setIkPinFeet(true);
+    setIkLockBody(false);
     setIkSwivelByHandle(ZERO_IK_SWIVEL);
     setControlMode('fk');
     setGroundEnabled(true);
@@ -1591,8 +1612,11 @@ export default function HomePage() {
   const handleChangeKeyLight = useCallback(
     (patch: Partial<KeyLightSettings>) => {
       setKeyLight((prev) => clampStudioLighting({ ...prev, ...patch }));
+      if (patch.azimuth !== undefined || patch.elevation !== undefined || patch.intensity !== undefined || patch.presetId !== undefined) {
+        markTutorialSignal('lightingPresetChanged');
+      }
     },
-    []
+    [markTutorialSignal]
   );
 
   const handleSelectLightingPreset = useCallback(
@@ -1611,8 +1635,9 @@ export default function HomePage() {
           presetId,
         })
       );
+      markTutorialSignal('lightingPresetChanged');
     },
-    []
+    [markTutorialSignal]
   );
 
   const handleResetKeyLight = useCallback(() => {
@@ -1631,8 +1656,15 @@ export default function HomePage() {
         }
         return clampStudioDrawing(merged);
       });
+      if (
+        patch.drawingStyle !== undefined ||
+        patch.constructiveMode !== undefined ||
+        patch.showCrossContours !== undefined
+      ) {
+        markTutorialSignal('anatomyOrStyleChanged');
+      }
     },
-    []
+    [markTutorialSignal]
   );
 
   const handleResetDrawing = useCallback(() => {
@@ -1660,8 +1692,9 @@ export default function HomePage() {
             : m
         )
       );
+      markTutorialSignal('proportionOrMassChanged');
     },
-    [mannequins]
+    [mannequins, markTutorialSignal]
   );
 
   const handleApplyProportionPreset = useCallback(
@@ -1690,8 +1723,9 @@ export default function HomePage() {
             : m
         )
       );
+      markTutorialSignal('proportionOrMassChanged');
     },
-    [mannequins, showToast]
+    [mannequins, markTutorialSignal, showToast]
   );
 
   const handleChangeBodyMass = useCallback(
@@ -1736,8 +1770,9 @@ export default function HomePage() {
             : m
         )
       );
+      markTutorialSignal('proportionOrMassChanged');
     },
-    [mannequins, showToast]
+    [mannequins, markTutorialSignal, showToast]
   );
 
   const handleTogglePlanarHead = useCallback(() => {
@@ -1750,11 +1785,12 @@ export default function HomePage() {
           : m
       )
     );
+    markTutorialSignal('anatomyOrStyleChanged');
     showToast(
       nextEnabled ? 'Planar Head & Neck Bust enabled' : 'Planar Head hidden',
       'success'
     );
-  }, [activeMannequin, showToast]);
+  }, [activeMannequin, markTutorialSignal, showToast]);
 
   const handleFrameBust = useCallback(() => {
     if (!activeMannequin || !cameraBridgeRef.current) return;
@@ -1800,7 +1836,8 @@ export default function HomePage() {
       nextEnabled ? 'Écorché muscle layer active' : 'Écorché muscle layer hidden',
       'success'
     );
-  }, [activeMannequin, showToast]);
+    markTutorialSignal('anatomyOrStyleChanged');
+  }, [activeMannequin, markTutorialSignal, showToast]);
 
   const handleActivateSkeletonMuscles = useCallback(() => {
     if (!activeMannequin || activeMannequin.locked) return;
@@ -1819,8 +1856,9 @@ export default function HomePage() {
           : m
       )
     );
+    markTutorialSignal('anatomyOrStyleChanged');
     showToast('Skeleton + Écorché Muscles enabled', 'success');
-  }, [activeMannequin, handleChangeMannequinModel, showToast]);
+  }, [activeMannequin, handleChangeMannequinModel, markTutorialSignal, showToast]);
 
   const handleChangeMuscleOpacity = useCallback(
     (opacity: number) => {
@@ -1906,15 +1944,19 @@ export default function HomePage() {
     setReferenceImage(null);
   }, []);
 
-  const handleOpenPhotoToPose = useCallback((initialFile: File | null = null) => {
-    setActiveRightRailTab(null);
-    setIsJointsPopoverOpen(false);
-    setIsSnapshotOpen(false);
-    setIsShortcutsOpen(false);
-    setIsPoseLibraryOpen(false);
-    setPhotoToPoseInitialFile(initialFile);
-    setIsPhotoToPoseOpen(true);
-  }, []);
+  const handleOpenPhotoToPose = useCallback(
+    (initialFile: File | null = null) => {
+      setActiveRightRailTab(null);
+      setIsJointsPopoverOpen(false);
+      setIsSnapshotOpen(false);
+      setIsShortcutsOpen(false);
+      setIsPoseLibraryOpen(false);
+      setPhotoToPoseInitialFile(initialFile);
+      setIsPhotoToPoseOpen(true);
+      markTutorialSignal('photoToPoseOrRefOpened');
+    },
+    [markTutorialSignal]
+  );
 
   const handleApplyPhotoPose = useCallback(
     ({
@@ -2149,17 +2191,23 @@ export default function HomePage() {
     );
   }, []);
 
-  const handleToggleRightRailTab = useCallback((tab: RightRailTab) => {
-    setActiveRightRailTab((prev) => {
-      const next = prev === tab ? null : tab;
-      if (next !== null) {
-        setIsJointsPopoverOpen(false);
-        setIsSnapshotOpen(false);
-        setIsShortcutsOpen(false);
-      }
-      return next;
-    });
-  }, []);
+  const handleToggleRightRailTab = useCallback(
+    (tab: RightRailTab) => {
+      setActiveRightRailTab((prev) => {
+        const next = prev === tab ? null : tab;
+        if (next !== null) {
+          setIsJointsPopoverOpen(false);
+          setIsSnapshotOpen(false);
+          setIsShortcutsOpen(false);
+          if (next === 'guides') {
+            markTutorialSignal('photoToPoseOrRefOpened');
+          }
+        }
+        return next;
+      });
+    },
+    [markTutorialSignal]
+  );
 
   const handleToggleJointsPopover = useCallback(() => {
     if (!isJointsPopoverOpen) {
@@ -2201,6 +2249,7 @@ export default function HomePage() {
       const result = snapshotBridgeRef.current?.captureSnapshot(options);
       setIsSnapshotOpen(false);
       if (result) {
+        markTutorialSignal('exportOrSnapshotUsed');
         showToast(
           options.transparent
             ? 'Transparent PNG exported'
@@ -2211,7 +2260,7 @@ export default function HomePage() {
         showToast('Failed to export PNG snapshot', 'error');
       }
     },
-    [showToast]
+    [markTutorialSignal, showToast]
   );
 
   const handleExportBlueprintSvg = useCallback(
@@ -2219,12 +2268,13 @@ export default function HomePage() {
       const result = snapshotBridgeRef.current?.exportBlueprintSvg(options);
       setIsSnapshotOpen(false);
       if (result) {
+        markTutorialSignal('exportOrSnapshotUsed');
         showToast('Layered SVG blueprint exported', 'success');
       } else {
         showToast('Failed to export layered SVG', 'error');
       }
     },
-    [showToast]
+    [markTutorialSignal, showToast]
   );
 
   const handleChangeStudioTheme = useCallback((nextTheme: StudioThemeId) => {
@@ -2243,14 +2293,29 @@ export default function HomePage() {
     }));
   }, []);
 
-  const handleSelectCameraPreset = useCallback((preset: CameraPreset) => {
-    setActivePreset(preset);
-    setSnapTrigger((prev) => prev + 1);
-  }, []);
+  const handleSelectCameraPreset = useCallback(
+    (preset: CameraPreset) => {
+      setActivePreset(preset);
+      setSnapTrigger((prev) => prev + 1);
+      markTutorialSignal('cameraChanged');
+    },
+    [markTutorialSignal]
+  );
+
+  const handleChangeLensCurvature = useCallback(
+    (value: number) => {
+      setLensCurvature(value);
+      markTutorialSignal('fisheyeSwept');
+    },
+    [markTutorialSignal]
+  );
 
   const handleCameraRest = useCallback(() => {
     setCameraRestSeq((prev) => prev + 1);
-  }, []);
+    if (Date.now() > ignoreCameraRestUntilRef.current) {
+      markTutorialSignal('cameraChanged');
+    }
+  }, [markTutorialSignal]);
 
   const handleMannequinAnchorChange = useCallback(
     (anchor: ContextualAnchor | null) => {
@@ -2309,15 +2374,17 @@ export default function HomePage() {
         )
       );
       setActiveHandGestureId(gestureId);
-      if (activeKineticModuleIdRef.current !== null) {
-        setModuleVisitedHandGestures((prev) =>
-          prev.includes(gestureId) ? prev : [...prev, gestureId]
-        );
-      }
+      markTutorialSignal('handGestureApplied');
       handleCommitPoseSnapshot(targetId, updated);
       showToast(`${HAND_GESTURE_BY_ID[gestureId].label} applied`, 'success');
     },
-    [activeLocked, activeMannequin.id, handleCommitPoseSnapshot, showToast]
+    [
+      activeLocked,
+      activeMannequin.id,
+      handleCommitPoseSnapshot,
+      markTutorialSignal,
+      showToast,
+    ]
   );
 
   const handleMirrorHandGesture = useCallback(
@@ -2348,9 +2415,25 @@ export default function HomePage() {
     [activeLocked, activeMannequin.id, handleCommitPoseSnapshot, showToast]
   );
 
+  const handleToggleIKLockBody = useCallback(() => {
+    setIkLockBody((prev) => {
+      const next = !prev;
+      showToast(
+        next ? 'Body Locked — pelvis anchored' : 'Body Unlocked — pelvis free',
+        'success'
+      );
+      return next;
+    });
+    markTutorialSignal('ikLockBodyUsed');
+  }, [markTutorialSignal, showToast]);
+
+  const handlePelvisLockedAttempt = useCallback(() => {
+    showToast('Body Locked — unlock to move pelvis', 'error');
+  }, [showToast]);
+
   const handleChangeIKSwivel = useCallback(
     (deg: number) => {
-      if (activeLocked || !selectedIKHandle || selectedIKHandle === 'pelvis') {
+      if (activeLocked || !isLimbIKHandle(selectedIKHandle)) {
         return;
       }
       setIkSwivelByHandle((prev) => ({ ...prev, [selectedIKHandle]: deg }));
@@ -2362,12 +2445,13 @@ export default function HomePage() {
       bridgesRef.current
         .get(activeMannequin.id)
         ?.applyIKSwivel(selectedIKHandle, deg, false);
+      markTutorialSignal('ikHandleInteracted');
     },
-    [activeLocked, activeMannequin.id, selectedIKHandle]
+    [activeLocked, activeMannequin.id, markTutorialSignal, selectedIKHandle]
   );
 
   const handleCommitIKSwivel = useCallback(() => {
-    if (activeLocked || !selectedIKHandle || selectedIKHandle === 'pelvis') {
+    if (activeLocked || !isLimbIKHandle(selectedIKHandle)) {
       return;
     }
     const deg = ikSwivelByHandle[selectedIKHandle] ?? 0;
@@ -2378,7 +2462,11 @@ export default function HomePage() {
 
   const handleResetIKLimb = useCallback(() => {
     if (activeLocked || !selectedIKHandle) return;
-    if (selectedIKHandle !== 'pelvis') {
+    if (selectedIKHandle === 'pelvis' && ikLockBody) {
+      showToast('Body Locked — unlock to move pelvis', 'error');
+      return;
+    }
+    if (isLimbIKHandle(selectedIKHandle)) {
       setIkSwivelByHandle((prev) => ({ ...prev, [selectedIKHandle]: 0 }));
     }
     const updated = bridgesRef.current
@@ -2391,10 +2479,16 @@ export default function HomePage() {
       )
     );
     showToast(
-      selectedIKHandle === 'pelvis' ? 'Standing pose restored' : 'Limb reset',
+      selectedIKHandle === 'pelvis'
+        ? 'Standing pose restored'
+        : selectedIKHandle === 'chest'
+          ? 'Spine reset'
+          : selectedIKHandle === 'head'
+            ? 'Head & neck reset'
+            : 'Limb reset',
       'success'
     );
-  }, [activeLocked, activeMannequin.id, selectedIKHandle, showToast]);
+  }, [activeLocked, activeMannequin.id, selectedIKHandle, ikLockBody, showToast]);
 
   const handlePlantFootIK = useCallback(() => {
     if (
@@ -2445,9 +2539,10 @@ export default function HomePage() {
         setSelectedBoneName(null);
         setSelectedBoneAngles(ZERO_JOINT_ANGLES);
         setSelectedPropId(null);
+        markTutorialSignal('ikHandleInteracted');
       }
     },
-    []
+    [markTutorialSignal]
   );
 
   const handleBoneAnglesChange = useCallback(
@@ -2492,8 +2587,15 @@ export default function HomePage() {
         angles: nextAngles,
         seq: commandSeqRef.current,
       });
+      markTutorialSignal('jointAdjusted');
     },
-    [activeLocked, activeMannequin.id, selectedBoneName, selectedBoneAngles]
+    [
+      activeLocked,
+      activeMannequin.id,
+      markTutorialSignal,
+      selectedBoneName,
+      selectedBoneAngles,
+    ]
   );
 
   const handleResetSelectedJoint = useCallback(() => {
@@ -2641,6 +2743,7 @@ export default function HomePage() {
     if (activeLocked) return;
 
     setMoveBodyEnabled(false);
+    setIkLockBody(false);
     setIkSwivelByHandle(ZERO_IK_SWIVEL);
     setMannequins((prev) =>
       prev.map((m) =>
@@ -2717,23 +2820,13 @@ export default function HomePage() {
         autosaveTimerRef.current = null;
       }
       pendingCameraFocusBoneRef.current = null;
-      moduleInitialHandRYRef.current = null;
       padBridgeRef.current?.setLandmarkPinMode(false, null);
       padBridgeRef.current?.setXRayCheck({ active: false });
+      padBridgeRef.current?.resetZoom();
 
-      setActiveKineticModuleId(null);
-      setProjectedLandmarkPins([]);
-      setPlacedLandmarkPins({});
-      setActiveLandmarkTarget('c7');
-      setPlacedPinCount(0);
-      setAvgPinOffsetPx(null);
-      setModuleSkeletonRevealed(false);
-      setModuleXRayUsed(false);
-      setModuleSkeletonToggled(false);
-      setModuleSavedStudyCount(0);
-      setModuleExportedCount(0);
-      setModuleHandRDeltaY(0);
-      setModuleVisitedHandGestures([]);
+      setActiveTutorialDrillId(null);
+      setTutorialSignals(DEFAULT_TUTORIAL_SIGNALS);
+      setPadLayoutOverride(null);
       setActiveGymSession(null);
       setIsHudMinimized(false);
       isSandboxModeRef.current = false;
@@ -2765,29 +2858,11 @@ export default function HomePage() {
     [applyParsedScene, shouldAutoCollapseSidebar, showToast]
   );
 
-  const handleKineticPinPlaced = useCallback((normX: number, normY: number) => {
-    const targetGroup = activeLandmarkTargetRef.current;
-    setPlacedLandmarkPins((prev) => {
-      const next: PlacedLandmarkPinMap = {
-        ...prev,
-        [targetGroup]: { normX, normY },
-      };
-      const nextTarget = LANDMARK_ORDER.find((id) => !next[id]);
-      if (nextTarget) {
-        activeLandmarkTargetRef.current = nextTarget;
-        setActiveLandmarkTarget(nextTarget);
-      }
-      return next;
-    });
-  }, []);
-
-  const launchKineticModule = useCallback(
-    (moduleId: KineticModuleId) => {
+  const launchTutorialDrill = useCallback(
+    (drillId: TutorialDrillId) => {
       enterSandboxIfNeeded();
-      const mod = getKineticModule(moduleId);
-      const setup = mod.studioSetup;
-      const padCfg = mod.padSetup;
-      const preset = getPosePreset(setup.poseId);
+      const drill = getTutorialDrill(drillId);
+      const preset = getPosePreset(drill.poseId);
 
       setActiveGymSession(null);
       setIsStudiesModalOpen(false);
@@ -2801,53 +2876,19 @@ export default function HomePage() {
       setIsHudMinimized(false);
       setToast(null);
       handleCloseContextualPopover();
-
-      moduleInitialHandRYRef.current = null;
-      setProjectedLandmarkPins([]);
-      setPlacedLandmarkPins({});
-      activeLandmarkTargetRef.current = 'c7';
-      setActiveLandmarkTarget('c7');
-      setPlacedPinCount(0);
-      setAvgPinOffsetPx(null);
-      setModuleSkeletonRevealed(false);
-      setModuleXRayUsed(false);
-      setModuleSkeletonToggled(false);
-      setModuleSavedStudyCount(0);
-      setModuleExportedCount(0);
-      setModuleHandRDeltaY(0);
-      setModuleVisitedHandGestures(
-        setup.initialHandGesture ? [setup.initialHandGesture] : []
-      );
-      setHighlightedModuleId(moduleId);
+      setTutorialSignals(DEFAULT_TUTORIAL_SIGNALS);
+      setHighlightedDrillId(drillId);
 
       const primaryFig: MannequinRecord = {
-        ...createInitialMannequin(setup.modelId),
-        activePosePresetId: preset ? preset.id : setup.poseId,
+        ...createInitialMannequin('female'),
+        activePosePresetId: preset ? preset.id : drill.poseId,
         groundSnapEnabled: preset ? preset.groundSnap : true,
         elevationY: preset && !preset.groundSnap ? preset.elevationY : 0,
       };
-      const figs: MannequinRecord[] = [primaryFig];
-
-      if (setup.secondaryFigure) {
-        const secPreset = getPosePreset(setup.secondaryFigure.poseId);
-        figs.push({
-          ...createInitialMannequin(setup.secondaryFigure.modelId),
-          id: 'figure-2',
-          name: 'Figure 2',
-          finish: 'slate',
-          spawnOffset: [...setup.secondaryFigure.spawnOffset],
-          activePosePresetId: secPreset
-            ? secPreset.id
-            : setup.secondaryFigure.poseId,
-          groundSnapEnabled: secPreset ? secPreset.groundSnap : true,
-          elevationY:
-            secPreset && !secPreset.groundSnap ? secPreset.elevationY : 0,
-        });
-      }
 
       bridgesRef.current.clear();
       poseByIdRef.current.clear();
-      setMannequins(figs);
+      setMannequins([primaryFig]);
       setActiveMannequinId('figure-1');
       setHistoryById({});
       setStudioProps([]);
@@ -2855,121 +2896,117 @@ export default function HomePage() {
 
       const lit = clampStudioLighting({
         ...DEFAULT_STUDIO_LIGHTING,
-        ...LIGHTING_PRESETS[setup.lightingPreset],
-        presetId: setup.lightingPreset,
-        notanEnabled: setup.notanEnabled,
-        notanSplit: setup.notanSplit,
+        ...LIGHTING_PRESETS.rembrandt,
+        presetId: 'rembrandt',
+        notanEnabled: false,
       });
       setKeyLight(lit);
 
-      setControlMode(setup.controlMode);
-      setIkPinFeet(setup.ikPinFeet);
-      setJointsDisplay(setup.jointsDisplay);
+      setControlMode(drillId === 'ik-chest-head-lock' ? 'ik' : 'fk');
+      setIkPinFeet(true);
+      setIkLockBody(false);
+      setJointsDisplay('core');
       setGroundEnabled(true);
       setGravityEnabled(false);
-      setActivePreset(setup.perspectiveMode);
-      setLensCurvature(setup.lensCurvature);
+      setActivePreset('1-point');
+      setLensCurvature(0);
       setShowPerspectiveGuides(false);
       setShowHeadRuler(false);
-      setCompositionCrop(setup.compositionCrop);
+      setCompositionCrop('off');
       setCompositionGrid('off');
       setDrawing(
         clampStudioDrawing({
           ...DEFAULT_STUDIO_DRAWING,
-          drawingStyle: setup.drawingStyle,
-          constructiveMode: setup.constructiveMode,
-          showLineOfAction: setup.showLineOfAction,
-          showPlumbLine: setup.showPlumbLine,
-          showCrossContours: setup.showCrossContours,
-          showLandmarks: setup.showLandmarks,
+          showLineOfAction: drillId === 'fk-arc-hands',
         })
       );
 
       ignoreCameraRestUntilRef.current = Date.now() + 300;
       const view: CameraViewState = {
-        position: [...setup.cameraLookAt.position],
-        target: [...setup.cameraLookAt.target],
+        position: [0.15, 1.12, 4.15],
+        target: [0, 0.94, 0],
       };
       if (cameraBridgeRef.current) {
         cameraBridgeRef.current.setView(view, false);
       } else {
         pendingCameraRestoreRef.current = view;
       }
-      pendingCameraFocusBoneRef.current = setup.focusBoneForCamera
-        ? { mannequinId: 'figure-1', boneName: setup.focusBoneForCamera }
-        : null;
 
-      // Setup synced Pad workspace state cleanly
-      const nextPadLayout: PadLayoutMode =
-        padCfg.layoutPreference === 'vellum'
-          ? 'vellum'
-          : viewport.isMobile
-            ? padCfg.phoneFallback
-            : 'split';
-      setPadLayoutOverride(nextPadLayout);
-      setSplitRatio(0.5);
-      setLeftHandedFlip(false);
-      setPadFlipHorizontal(false);
-      setVellumOpacity(padCfg.vellumOpacity);
-      setVellumInteraction('draw');
-      setVellumXRayActive(false);
+      if (drill.surface === 'pad') {
+        const nextPadLayout: PadLayoutMode =
+          drill.padLayout === 'vellum'
+            ? 'vellum'
+            : viewport.isMobile
+              ? 'vellum'
+              : 'split';
+        setPadLayoutOverride(nextPadLayout);
+        setSplitRatio(0.5);
+        setLeftHandedFlip(false);
+        setPadFlipHorizontal(false);
+        setVellumOpacity(0.35);
+        setVellumInteraction('draw');
+        setVellumXRayActive(false);
 
-      const padBridge = padBridgeRef.current;
-      if (padBridge) {
-        padBridge.clearPad(true);
-        padBridge.setTool(padCfg.tool);
-        padBridge.setColor(padCfg.color);
-        padBridge.setActiveLayer(padCfg.layer);
-        padBridge.setXRayCheck({ active: false });
-        padBridge.setLandmarkPinMode(
-          padCfg.landmarkPinMode,
-          padCfg.landmarkPinMode ? handleKineticPinPlaced : null
-        );
+        const padBridge = padBridgeRef.current;
+        if (padBridge) {
+          padBridge.clearPad(true);
+          padBridge.resetZoom();
+          padBridge.setTool('pencil');
+          padBridge.setActiveLayer('construction');
+          padBridge.setXRayCheck({ active: false });
+          padBridge.setLandmarkPinMode(false, null);
+        }
+        setWorkspaceTier('pad');
+      } else {
+        setPadLayoutOverride(null);
+        setWorkspaceTier('studio');
       }
 
       setSceneLoadId((prev) => prev + 1);
-      setWorkspaceTier('pad');
-      setActiveKineticModuleId(moduleId);
+      setActiveTutorialDrillId(drillId);
     },
-    [
-      enterSandboxIfNeeded,
-      handleCloseContextualPopover,
-      handleKineticPinPlaced,
-      viewport.isMobile,
-    ]
+    [enterSandboxIfNeeded, handleCloseContextualPopover, viewport.isMobile]
   );
 
-  // Auto-launch module requested via /?mode=school&lesson=<id>
+  // Auto-launch drill requested via /?mode=school&drill=<id>
   useEffect(() => {
-    if (!pendingDeepLinkModuleId) return;
-    const modId = pendingDeepLinkModuleId;
-    setPendingDeepLinkModuleId(null);
-    launchKineticModule(modId);
-  }, [pendingDeepLinkModuleId, launchKineticModule]);
+    if (!pendingDeepLinkDrillId) return;
+    const drillId = pendingDeepLinkDrillId;
+    setPendingDeepLinkDrillId(null);
+    launchTutorialDrill(drillId);
+  }, [pendingDeepLinkDrillId, launchTutorialDrill]);
 
-  const handleMarkKineticModuleCompleted = useCallback(() => {
-    const modId = activeKineticModuleIdRef.current;
-    if (!modId) return;
-    setCompletedKineticIds((prev) => {
-      if (prev.includes(modId)) return prev;
-      const next = [...prev, modId];
-      saveCompletedKineticModules(next);
-      const mod = getKineticModule(modId);
-      showToast(`Module ${mod.index} completed!`, 'success');
+  const handleMarkTutorialDrillCompleted = useCallback(() => {
+    const drillId = activeTutorialDrillIdRef.current;
+    if (!drillId) return;
+    setCompletedTutorialIds((prev) => {
+      if (prev.includes(drillId)) return prev;
+      const next = [...prev, drillId];
+      saveCompletedTutorialDrills(next);
+      const drill = getTutorialDrill(drillId);
+      showToast(`Step ${drill.index} complete!`, 'success');
       return next;
     });
   }, [showToast]);
 
   const handleGetSpatialEyeMetrics = useCallback(
-    (flipHorizontal?: boolean) =>
-      bridgesRef.current
-        .get(activeMannequin.id)
-        ?.getSpatialEyeMetrics(flipHorizontal) ?? null,
-    [activeMannequin.id]
+    (flipHorizontal?: boolean) => {
+      markTutorialSignal('padEyeScored');
+      return (
+        bridgesRef.current
+          .get(activeMannequin.id)
+          ?.getSpatialEyeMetrics(flipHorizontal) ?? null
+      );
+    },
+    [activeMannequin.id, markTutorialSignal]
   );
 
   const handleSaveCurrentStudy = useCallback(
-    async (title: string, sourceKind: 'pad' | 'school' | 'gym', moduleId?: string | null) => {
+    async (
+      title: string,
+      sourceKind: 'pad' | 'school' | 'gym',
+      moduleId?: string | null
+    ) => {
       const padBridge = padBridgeRef.current;
       if (!padBridge) return;
       const doc = padBridge.serializeDocument();
@@ -2989,76 +3026,25 @@ export default function HomePage() {
         document: doc,
       });
       setStudyRefreshToken((p) => p + 1);
-      if (activeKineticModuleIdRef.current !== null) {
-        setModuleSavedStudyCount((p) => p + 1);
-      }
-      showToast('Saved study to My Studies', 'success');
+      showToast('Saved study to Studies', 'success');
     },
     [activeMannequin.activePosePresetId, showToast]
   );
 
-  const handleRevealModuleSkeleton = useCallback(() => {
-    setModuleSkeletonRevealed(true);
-    setModuleSkeletonToggled(true);
-    padBridgeRef.current?.setLandmarkPinMode(false, null);
+  const handleResetTutorialDrill = useCallback(() => {
+    if (!activeTutorialDrillId) return;
+    launchTutorialDrill(activeTutorialDrillId);
+  }, [activeTutorialDrillId, launchTutorialDrill]);
 
-    const fig = mannequins[0];
-    if (!fig || fig.modelId === 'skeleton') return;
-    const snap = bridgesRef.current.get(fig.id)?.captureSnapshot() ?? null;
-    skipNextAutosaveRef.current = true;
-    bridgesRef.current.delete(fig.id);
-    setMannequins((prev) =>
-      prev.map((m) =>
-        m.id === fig.id
-          ? {
-              ...m,
-              modelId: 'skeleton',
-              initialSnapshot: snap ? clonePoseSnapshot(snap) : undefined,
-              preserveExactRootPosition: true,
-            }
-          : m
-      )
-    );
-  }, [mannequins]);
-
-  const handleToggleSkeletonInModule = useCallback(() => {
-    const fig = mannequins[0];
-    if (!fig) return;
-    setModuleSkeletonToggled(true);
-    const nextModel: MannequinModelId =
-      fig.modelId === 'skeleton' ? 'female' : 'skeleton';
-    const snap = bridgesRef.current.get(fig.id)?.captureSnapshot() ?? null;
-    skipNextAutosaveRef.current = true;
-    bridgesRef.current.delete(fig.id);
-    setMannequins((prev) =>
-      prev.map((m) =>
-        m.id === fig.id
-          ? {
-              ...m,
-              modelId: nextModel,
-              initialSnapshot: snap ? clonePoseSnapshot(snap) : undefined,
-              preserveExactRootPosition: true,
-            }
-          : m
-      )
-    );
-  }, [mannequins]);
-
-  const handleResetKineticDrill = useCallback(() => {
-    if (!activeKineticModuleId) return;
-    launchKineticModule(activeKineticModuleId);
-  }, [activeKineticModuleId, launchKineticModule]);
-
-  const handleNextKineticModule = useCallback(() => {
-    if (!activeKineticModuleId) return;
-    const idx = KINETIC_MODULES.findIndex((m) => m.id === activeKineticModuleId);
-    const nextMod = idx >= 0 ? KINETIC_MODULES[idx + 1] : undefined;
-    if (nextMod) {
-      launchKineticModule(nextMod.id);
+  const handleNextTutorialDrill = useCallback(() => {
+    if (!activeTutorialDrillId) return;
+    const nextDrill = getNextTutorialDrill(activeTutorialDrillId);
+    if (nextDrill) {
+      launchTutorialDrill(nextDrill.id);
     } else {
-      exitSandboxAndRestore('KINETIC-5 Course complete!', 'school');
+      exitSandboxAndRestore('App Tutorial complete!', 'school');
     }
-  }, [activeKineticModuleId, launchKineticModule, exitSandboxAndRestore]);
+  }, [activeTutorialDrillId, launchTutorialDrill, exitSandboxAndRestore]);
 
   const applyGymSlideToStudio = useCallback(
     (slide: GymStepTransitionPayload) => {
@@ -3184,8 +3170,7 @@ export default function HomePage() {
       const first = config.slides[0];
       if (!first) return;
       enterSandboxIfNeeded();
-      setActiveKineticModuleId(null);
-      setProjectedLandmarkPins([]);
+      setActiveTutorialDrillId(null);
       setActiveRightRailTab(null);
       setIsJointsPopoverOpen(false);
       setIsSnapshotOpen(false);
@@ -3266,6 +3251,7 @@ export default function HomePage() {
       drawing,
     });
     const shareUrl = `${window.location.origin}/?p=${token}`;
+    markTutorialSignal('shareLinkUsed');
 
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -3292,8 +3278,177 @@ export default function HomePage() {
     lensCurvature,
     keyLight,
     drawing,
+    markTutorialSignal,
     showToast,
   ]);
+
+  const handleTutorialHelperAction = useCallback(
+    (variant: 'primary' | 'secondary') => {
+      const drillId = activeTutorialDrillIdRef.current;
+      if (!drillId) return;
+
+      if (drillId === 'fk-arc-hands') {
+        if (variant === 'primary') {
+          handleApplyHandGesture('r', 'peace');
+        } else {
+          commandSeqRef.current += 1;
+          setJointAngleCommand({
+            boneName: 'upperarm_r',
+            angles: { x: 18, y: 12, z: -26 },
+            seq: commandSeqRef.current,
+          });
+          markTutorialSignal('jointAdjusted');
+          showToast('Rotated upper arm in FK', 'success');
+        }
+        return;
+      }
+
+      if (drillId === 'ik-chest-head-lock') {
+        setControlMode('ik');
+        if (variant === 'primary') {
+          setIkLockBody(true);
+          setSelectedIKHandle('chest');
+          markTutorialSignal('ikLockBodyUsed');
+          markTutorialSignal('ikHandleInteracted');
+          commandSeqRef.current += 1;
+          setJointAngleCommand({
+            boneName: 'spine_02',
+            angles: { x: 14, y: 8, z: 0 },
+            seq: commandSeqRef.current,
+          });
+          markTutorialSignal('jointAdjusted');
+          showToast('Body Locked + Chest reticle flexed', 'success');
+        } else {
+          setIkLockBody(false);
+          setSelectedIKHandle('pelvis');
+          markTutorialSignal('ikHandleInteracted');
+          commandSeqRef.current += 1;
+          setJointAngleCommand({
+            boneName: 'thigh_l',
+            angles: { x: -32, y: 0, z: 4 },
+            seq: commandSeqRef.current,
+          });
+          markTutorialSignal('jointAdjusted');
+          showToast('Pelvis IK crouch previewed', 'success');
+        }
+        return;
+      }
+
+      if (drillId === 'viewcube-fisheye') {
+        if (variant === 'primary') {
+          handleSelectCameraPreset('fisheye');
+          handleChangeLensCurvature(75);
+          showToast('Fisheye lens set to 75%', 'success');
+        } else {
+          cameraBridgeRef.current?.setView(
+            { position: [2.15, 0.58, 3.05], target: [0, 0.95, 0] },
+            true
+          );
+          markTutorialSignal('cameraChanged');
+          showToast('Snapped dynamic 3/4 low view', 'success');
+        }
+        return;
+      }
+
+      if (drillId === 'rembrandt-notan') {
+        if (variant === 'primary') {
+          handleSelectLightingPreset('chiaroscuro');
+          handleChangeKeyLight({ notanEnabled: true });
+          showToast('Chiaroscuro + 2-Value Notan enabled', 'success');
+        } else {
+          handleSelectLightingPreset('rembrandt');
+          setActiveRightRailTab('lighting');
+        }
+        return;
+      }
+
+      if (drillId === 'proportions-ecorche') {
+        if (variant === 'primary') {
+          handleApplyProportionPreset(activeMannequin.id, 'heroic');
+          handleApplyBodyMassPreset(activeMannequin.id, 'athletic');
+          showToast('Applied Heroic 8.5H + Athletic mass', 'success');
+        } else {
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === activeMannequin.id
+                ? {
+                    ...m,
+                    planarHeadEnabled: true,
+                    muscleLayerEnabled: true,
+                    muscleOpacity: 0.88,
+                  }
+                : m
+            )
+          );
+          handleChangeDrawing({ drawingStyle: 'comic-ink' });
+          handleFrameBust();
+          markTutorialSignal('anatomyOrStyleChanged');
+          showToast('Planar Head + Muscle Ecorche + Comic Ink active', 'success');
+        }
+        return;
+      }
+
+      if (drillId === 'photo-pose-ref') {
+        if (variant === 'primary') {
+          handleOpenPhotoToPose(null);
+        } else {
+          setActiveRightRailTab('guides');
+          markTutorialSignal('photoToPoseOrRefOpened');
+        }
+        return;
+      }
+
+      if (drillId === 'pad-vellum-layers-zoom') {
+        padBridgeRef.current?.setZoom(1.75);
+        markTutorialSignal('padZoomUsed');
+        showToast('Vellum zoomed 175% (3D + 2D locked 1:1)', 'success');
+        return;
+      }
+
+      if (drillId === 'pad-lasso-xray-eye') {
+        padBridgeRef.current?.setXRayCheck({ active: true, source: 'skeleton' });
+        markTutorialSignal('padXRayUsed');
+        return;
+      }
+
+      if (drillId === 'export-psd-svg-timelapse') {
+        handleExportBlueprintSvg({ transparent: false });
+        return;
+      }
+
+      if (drillId === 'share-link-offline') {
+        if (variant === 'primary') {
+          void handleSharePoseLink();
+        } else {
+          markTutorialSignal('offlineChecked');
+          showToast(
+            pwa.offlineReady
+              ? 'Offline PWA cache ready'
+              : 'Caching offline assets locally',
+            'success'
+          );
+        }
+      }
+    },
+    [
+      activeMannequin.id,
+      handleApplyBodyMassPreset,
+      handleApplyHandGesture,
+      handleApplyProportionPreset,
+      handleChangeDrawing,
+      handleChangeKeyLight,
+      handleChangeLensCurvature,
+      handleExportBlueprintSvg,
+      handleFrameBust,
+      handleOpenPhotoToPose,
+      handleSelectCameraPreset,
+      handleSelectLightingPreset,
+      handleSharePoseLink,
+      markTutorialSignal,
+      pwa.offlineReady,
+      showToast,
+    ]
+  );
 
   const handleEscape = useCallback(() => {
     if (isStudiesModalOpen) {
@@ -3352,7 +3507,7 @@ export default function HomePage() {
     if (
       activeGymSession !== null ||
       workspaceTier === 'pad' ||
-      activeKineticModuleId !== null
+      activeTutorialDrillId !== null
     ) {
       return;
     }
@@ -3376,7 +3531,7 @@ export default function HomePage() {
   }, [
     activeGymSession,
     workspaceTier,
-    activeKineticModuleId,
+    activeTutorialDrillId,
     isHudMinimized,
     viewport.isMobile,
     viewport.isCompactLandscape,
@@ -3443,7 +3598,7 @@ export default function HomePage() {
         );
       }
 
-      if (nextTier === 'school') {
+      if (nextTier === 'school' || nextTier === 'codex') {
         setIsPoseLibraryOpen(false);
         setIsPhotoToPoseOpen(false);
         setIsSnapshotOpen(false);
@@ -3466,13 +3621,26 @@ export default function HomePage() {
     ]
   );
 
-  const handleLandmarkMetricsChange = useCallback(
-    (count: number, avg: number | null) => {
-      setPlacedPinCount(count);
-      setAvgPinOffsetPx(avg);
+  const handlePadZoomStateChange = useCallback(
+    (z: number) => {
+      if (Math.abs(z - 1) > 0.03) {
+        markTutorialSignal('padZoomUsed');
+      }
     },
-    []
+    [markTutorialSignal]
   );
+
+  const handlePadLassoApplied = useCallback(() => {
+    markTutorialSignal('padLassoUsed');
+  }, [markTutorialSignal]);
+
+  const handlePadXRayTriggered = useCallback(() => {
+    markTutorialSignal('padXRayUsed');
+  }, [markTutorialSignal]);
+
+  const handlePadExportCompleted = useCallback(() => {
+    markTutorialSignal('exportOrSnapshotUsed');
+  }, [markTutorialSignal]);
 
   const captureXRaySnapshot = useCallback(
     async (source: PadXRaySource): Promise<string | null> => {
@@ -3716,7 +3884,7 @@ export default function HomePage() {
     },
     onResetCameraHome: () => handleSelectCameraPreset('1-point'),
     onEscape: () => {
-      if (workspaceTier === 'school') {
+      if (workspaceTier === 'school' || workspaceTier === 'codex') {
         handleSelectWorkspaceTier('studio');
         return;
       }
@@ -3727,44 +3895,69 @@ export default function HomePage() {
 
   const activeTheme = STUDIO_THEMES[studioTheme];
   const inPadTier = workspaceTier === 'pad';
-  const isKineticLessonActive = activeKineticModuleId !== null;
+  const activeTutorialDrill = activeTutorialDrillId
+    ? getTutorialDrill(activeTutorialDrillId)
+    : null;
+  const isStudioTutorialActive = activeTutorialDrill?.surface === 'studio';
+  const isPadTutorialActive = activeTutorialDrill?.surface === 'pad';
   const isGestureGymActive = activeGymSession !== null;
   const isGymPadActive =
     activeGymSession !== null && activeGymSession.sketchMode === 'pad';
-  const showPadWorkspace = inPadTier || isKineticLessonActive || isGymPadActive;
+  const showPadWorkspace = inPadTier || isPadTutorialActive || isGymPadActive;
   const inPadVellum = showPadWorkspace && effectivePadLayout === 'vellum';
-  const containStudioInPane = showPadWorkspace;
+  const containStudioInPane = showPadWorkspace || isStudioTutorialActive;
   const padHeaderHeightPx = viewport.isMobile ? 76 : 44;
-  const lessonBarHeightPx = viewport.isMobile ? 76 : 44;
+  const tutorialBarHeightPx = viewport.isMobile
+    ? isStudioTutorialActive
+      ? 52
+      : 48
+    : 44;
   const gymHudHeightPx = viewport.isMobile ? 96 : 58;
-  const activePadTopOffsetPx = isKineticLessonActive
-    ? padHeaderHeightPx + lessonBarHeightPx
+  const activePadTopOffsetPx = isPadTutorialActive
+    ? padHeaderHeightPx + tutorialBarHeightPx
     : isGymPadActive
       ? gymHudHeightPx
       : showPadWorkspace
         ? padHeaderHeightPx
-        : 0;
-  const studioModeBarOffsetPx =
-    isSidebarOpen &&
-    !viewport.isMobile &&
-    !viewport.isCompactLandscape &&
-    viewport.width < 1100
-      ? 80
-      : 0;
-  const vellumRightToolstripInsetPx =
-    inPadVellum && !viewport.isMobile && !viewport.isCompactLandscape ? 60 : 0;
-  const dockBottomOffsetPx =
-    inPadVellum && (viewport.isMobile || viewport.isCompactLandscape)
-      ? 62
-      : containStudioInPane && (viewport.isMobile || viewport.isCompactLandscape)
-        ? 6
-        : undefined;
+        : isStudioTutorialActive
+          ? tutorialBarHeightPx
+          : 0;
+  const studioModeBarOffsetPx = 0;
+  const vellumRightToolstripInsetPx = 0;
+  const dockBottomOffsetPx = inPadVellum
+    ? 64
+    : containStudioInPane && (viewport.isMobile || viewport.isCompactLandscape)
+      ? 6
+      : undefined;
+  const vellumOpticalSync = useMemo<VellumOpticalSync>(
+    () => ({
+      enabled: inPadVellum,
+      ...vellumZoomSync,
+    }),
+    [inPadVellum, vellumZoomSync]
+  );
+
+  const tutorialTelemetryBase = useMemo<
+    Omit<TutorialTelemetry, 'padTelemetry'>
+  >(
+    () => ({
+      ...tutorialSignals,
+      controlMode,
+      activePreset,
+      notanEnabled: keyLight.notanEnabled,
+    }),
+    [tutorialSignals, controlMode, activePreset, keyLight.notanEnabled]
+  );
+
+  useEffect(() => {
+    if (prevInPadVellumRef.current && !inPadVellum) {
+      padBridgeRef.current?.resetZoom();
+    }
+    prevInPadVellumRef.current = inPadVellum;
+  }, [inPadVellum]);
   const vellumDrawLocked3D = inPadVellum && vellumInteraction === 'draw';
   const effectiveHudMinimized =
     isHudMinimized || isGestureGymActive || vellumDrawLocked3D;
-  const activeModule = activeKineticModuleId
-    ? getKineticModule(activeKineticModuleId)
-    : null;
   const studioPaneWidth =
     showPadWorkspace && effectivePadLayout === 'split'
       ? Math.max(120, Math.round(viewport.width * splitRatio))
@@ -3772,11 +3965,11 @@ export default function HomePage() {
   const studioPaneHeight =
     showPadWorkspace && effectivePadLayout === 'stacked'
       ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
-      : showPadWorkspace
+      : containStudioInPane
         ? Math.max(120, viewport.height - activePadTopOffsetPx)
         : viewport.height;
 
-  // Recompute Three.js viewport camera cleanly on split/stacked/lesson resize
+  // Recompute Three.js viewport camera cleanly on split/stacked/tutorial resize
   useEffect(() => {
     const id1 = requestAnimationFrame(() => {
       cameraBridgeRef.current?.invalidateView();
@@ -3790,6 +3983,7 @@ export default function HomePage() {
     };
   }, [
     showPadWorkspace,
+    containStudioInPane,
     activePadTopOffsetPx,
     effectivePadLayout,
     splitRatio,
@@ -3797,13 +3991,13 @@ export default function HomePage() {
   ]);
 
   let studioPaneStyle: CSSProperties = { inset: 0 };
-  if (showPadWorkspace) {
-    if (effectivePadLayout === 'split') {
+  if (containStudioInPane) {
+    if (showPadWorkspace && effectivePadLayout === 'split') {
       const pct = `${(splitRatio * 100).toFixed(3)}%`;
       studioPaneStyle = leftHandedFlip
         ? { top: activePadTopOffsetPx, bottom: 0, right: 0, width: pct }
         : { top: activePadTopOffsetPx, bottom: 0, left: 0, width: pct };
-    } else if (effectivePadLayout === 'stacked') {
+    } else if (showPadWorkspace && effectivePadLayout === 'stacked') {
       studioPaneStyle = {
         top: activePadTopOffsetPx,
         left: 0,
@@ -3855,7 +4049,7 @@ export default function HomePage() {
           activePadTopOffsetPx > 0 ? activePadTopOffsetPx + 8 : undefined
         }
       />
-      {!showPadWorkspace && (
+      {!showPadWorkspace && !isStudioTutorialActive && (
         <WorkspaceModeBar
           tier={workspaceTier}
           onSelectTier={handleSelectWorkspaceTier}
@@ -3921,95 +4115,52 @@ export default function HomePage() {
         onClose={() => setIsShortcutsOpen(false)}
         studioTheme={studioTheme}
       />
-      {workspaceTier === 'school' && !activeKineticModuleId && !activeGymSession && (
+      {workspaceTier === 'school' && !activeTutorialDrillId && !activeGymSession && (
         <SchoolWorkspace
           studioTheme={studioTheme}
           initialTab={schoolInitialTab}
-          highlightedModuleId={highlightedModuleId}
+          highlightedDrillId={highlightedDrillId}
           gymInitialInterval={gymInitialInterval}
-          completedModuleIds={completedKineticIds}
+          completedDrillIds={completedTutorialIds}
           snapshotBridge={snapshotBridgeRef.current}
           studyRefreshToken={studyRefreshToken}
           onSelectTab={setSchoolInitialTab}
-          onStartModule={launchKineticModule}
+          onStartDrill={launchTutorialDrill}
           onStartGymSession={handleStartGymSession}
           onReopenStudyInPad={(doc) => {
             setWorkspaceTier('pad');
             padBridgeRef.current?.restoreDocument(doc);
             showToast('Loaded study onto Pad canvas', 'success');
           }}
+          onOpenCodex={() => handleSelectWorkspaceTier('codex')}
           onJumpToPad={() => handleSelectWorkspaceTier('pad')}
           onCloseToStudio={() => handleSelectWorkspaceTier('studio')}
           onToast={showToast}
         />
       )}
-      {activeModule && (
-        <LessonOverlayBar
-          module={activeModule}
+      {workspaceTier === 'codex' && !activeTutorialDrillId && !activeGymSession && (
+        <CodexWorkspaceSlot
           studioTheme={studioTheme}
-          topOffsetPx={padHeaderHeightPx}
-          barHeightPx={lessonBarHeightPx}
+          onJumpToPad={() => handleSelectWorkspaceTier('pad')}
+          onCloseToStudio={() => handleSelectWorkspaceTier('studio')}
+        />
+      )}
+      {activeTutorialDrill && (
+        <TutorialOverlayBar
+          drill={activeTutorialDrill}
+          studioTheme={studioTheme}
+          topOffsetPx={isPadTutorialActive ? padHeaderHeightPx : 0}
+          barHeightPx={tutorialBarHeightPx}
           isCompact={viewport.isMobile}
           padBridge={padBridgeRef.current}
-          modelId={activeMannequin.modelId}
-          showLineOfAction={drawing.showLineOfAction}
-          showPlumbLine={drawing.showPlumbLine}
-          showCrossContours={drawing.showCrossContours}
-          constructiveMode={drawing.constructiveMode}
-          notanEnabled={keyLight.notanEnabled}
-          padFlipHorizontal={padFlipHorizontal}
-          xRayUsed={moduleXRayUsed}
-          skeletonToggled={moduleSkeletonToggled}
-          skeletonRevealed={moduleSkeletonRevealed}
-          placedPinCount={placedPinCount}
-          avgPinOffsetPx={avgPinOffsetPx}
-          handRDeltaY={moduleHandRDeltaY}
-          visitedHandGestures={moduleVisitedHandGestures}
-          activeHandGestureId={activeHandGestureId ?? 'fist'}
-          savedStudyCount={moduleSavedStudyCount}
-          exportedInModule={moduleExportedCount > 0}
-          onRevealForceGuides={() =>
-            setDrawing((prev) => ({
-              ...prev,
-              constructiveMode: prev.constructiveMode === 'off' ? 'overlay' : prev.constructiveMode,
-              showLineOfAction: true,
-              showPlumbLine: true,
-            }))
-          }
-          onTriggerXRay={(src) => {
-            setModuleXRayUsed(true);
-            padBridgeRef.current?.setXRayCheck({ active: true, source: src });
-          }}
-          onRevealSkeleton={handleRevealModuleSkeleton}
-          onRevealCrossContours={() =>
-            setDrawing((prev) => ({
-              ...prev,
-              constructiveMode: 'overlay',
-              showCrossContours: true,
-            }))
-          }
-          onToggleSkeleton={handleToggleSkeletonInModule}
-          onCycleHandGesture={(g) => handleApplyHandGesture('r', g)}
-          onToggleNotan={() =>
-            setKeyLight((prev) => ({
-              ...prev,
-              notanEnabled: !prev.notanEnabled,
-            }))
-          }
-          onToggleFlipH={() => setPadFlipHorizontal((p) => !p)}
-          onSaveStudy={() =>
-            void handleSaveCurrentStudy(
-              `KINETIC-${activeModule.index}: ${activeModule.title}`,
-              'school',
-              activeModule.id
-            )
-          }
-          onResetDrill={handleResetKineticDrill}
-          onNextModule={handleNextKineticModule}
-          onExitLesson={() =>
+          telemetryBase={tutorialTelemetryBase}
+          onTriggerHelper={handleTutorialHelperAction}
+          onResetDrill={handleResetTutorialDrill}
+          onNextDrill={handleNextTutorialDrill}
+          onExitTutorial={() =>
             exitSandboxAndRestore('Returned to your workspace')
           }
-          onModuleCompleted={handleMarkKineticModuleCompleted}
+          onDrillCompleted={handleMarkTutorialDrillCompleted}
         />
       )}
       {activeGymSession && (
@@ -4022,7 +4173,6 @@ export default function HomePage() {
           onApplySlide={applyGymSlideToStudio}
           onEnterInspectPhase={() => setVellumInteraction('pose')}
           onTriggerXRayCheck={() => {
-            setModuleXRayUsed(true);
             padBridgeRef.current?.setXRayCheck({ active: true, source: 'skeleton' });
           }}
           onSaveStudy={(poseName, poseId) =>
@@ -4065,8 +4215,9 @@ export default function HomePage() {
         selectedProp={selectedProp}
         propTransformMode={propTransformMode}
         ikPinFeet={ikPinFeet}
+        ikLockBody={ikLockBody}
         ikSwivelDeg={
-          selectedIKHandle && selectedIKHandle !== 'pelvis'
+          isLimbIKHandle(selectedIKHandle)
             ? ikSwivelByHandle[selectedIKHandle]
             : 0
         }
@@ -4079,6 +4230,7 @@ export default function HomePage() {
         onApplyHandGesture={handleApplyHandGesture}
         onMirrorHandGesture={handleMirrorHandGesture}
         onToggleIKPinFeet={() => setIkPinFeet((prev) => !prev)}
+        onToggleIKLockBody={handleToggleIKLockBody}
         onChangeIKSwivel={handleChangeIKSwivel}
         onCommitIKSwivel={handleCommitIKSwivel}
         onResetIKLimb={handleResetIKLimb}
@@ -4122,7 +4274,7 @@ export default function HomePage() {
             showPerspectiveGuides={showPerspectiveGuides}
             snapTrigger={snapTrigger}
             onSelectCameraPreset={handleSelectCameraPreset}
-            onChangeLensCurvature={setLensCurvature}
+            onChangeLensCurvature={handleChangeLensCurvature}
             onTogglePerspectiveGuides={setShowPerspectiveGuides}
             isDragging={isDragging}
             onDraggingChange={setIsDragging}
@@ -4153,17 +4305,19 @@ export default function HomePage() {
             rightInsetPx={vellumRightToolstripInsetPx}
             canvasOpacity={inPadVellum ? vellumOpacity : 1}
             flipHorizontal={showPadWorkspace && padFlipHorizontal}
+            vellumOpticalSync={vellumOpticalSync}
             onCanvasBackgroundTap={handleCanvasBackgroundTap}
             cameraRestSeq={cameraRestSeq}
             ikPinFeet={ikPinFeet}
+            ikLockBody={ikLockBody}
             ikSwivelByHandle={ikSwivelByHandle}
             drawing={drawing}
             showHeadRuler={showHeadRuler}
-            showLandmarkPins={activeModule?.studioSetup.showLandmarkPins ?? false}
             muscleInspectEnabled={muscleInspectEnabled && workspaceTier === 'studio'}
             selectedMuscleId={selectedMuscle?.id ?? null}
             onSelectMuscle={setSelectedMuscle}
             onUpdateSelectedMuscleState={setSelectedMuscle}
+            onPelvisLockedAttempt={handlePelvisLockedAttempt}
             onSelectMannequin={handleSelectMannequin}
             onSelectBoneChange={handleSelectBoneChange}
             onSelectIKHandleChange={handleSelectIKHandleChange}
@@ -4181,7 +4335,6 @@ export default function HomePage() {
             onMannequinAnchorChange={handleMannequinAnchorChange}
             onPropAnchorChange={handlePropAnchorChange}
             onHeadRulerMetricsChange={setHeadRulerMetrics}
-            onLandmarkPinsChange={setProjectedLandmarkPins}
             onCameraRest={handleCameraRest}
             onSnapshotBridgeReady={handleSnapshotBridgeReady}
             onCameraBridgeReady={handleCameraBridgeReady}
@@ -4218,6 +4371,7 @@ export default function HomePage() {
           isHudMinimized={effectiveHudMinimized}
           containInPane={containStudioInPane}
           paneTopOffsetPx={activePadTopOffsetPx}
+          hideCollapsedTrigger={showPadWorkspace}
           isOpen={isSidebarOpen}
           onToggleOpen={setIsSidebarOpen}
           mannequins={mannequins}
@@ -4340,6 +4494,15 @@ export default function HomePage() {
           onCloseJointsPopover={() => setIsJointsPopoverOpen(false)}
           controlMode={controlMode}
           onChangeControlMode={handleChangeControlMode}
+          ikLockBody={ikLockBody}
+          onToggleIKLockBody={handleToggleIKLockBody}
+          showIKQuickBar={
+            controlMode === 'ik' &&
+            !contextualAnchor &&
+            !isJointsPopoverOpen &&
+            !isSnapshotOpen &&
+            !activeLocked
+          }
           moveBodyEnabled={moveBodyEnabled}
           onSetMoveBody={handleSetMoveBody}
           activeMannequinLocked={activeLocked}
@@ -4370,7 +4533,7 @@ export default function HomePage() {
         isVisible={showPadWorkspace}
         studioTheme={studioTheme}
         viewport={viewport}
-        workspaceTier={isKineticLessonActive ? 'school' : workspaceTier}
+        workspaceTier={isPadTutorialActive ? 'school' : workspaceTier}
         onSelectTier={handleSelectWorkspaceTier}
         layoutMode={effectivePadLayout}
         onChangeLayoutMode={(m) => setPadLayoutOverride(m)}
@@ -4392,39 +4555,18 @@ export default function HomePage() {
         snapshotBridge={snapshotBridgeRef.current}
         onCaptureXRaySnapshot={captureXRaySnapshot}
         onGetSpatialEyeMetrics={handleGetSpatialEyeMetrics}
+        onZoomStateChange={handlePadZoomStateChange}
+        onLassoTransformApplied={handlePadLassoApplied}
+        onVellumZoomChange={setVellumZoomSync}
         onPadBridgeReady={handlePadBridgeReady}
         onToast={showToast}
         headerHeightPx={padHeaderHeightPx}
         topOffsetPx={activePadTopOffsetPx}
         hideTopHeader={isGymPadActive}
-        pauseAutosave={isKineticLessonActive || isGymPadActive}
-        canvasOverlayNode={
-          activeModule?.id === 'eight-anchor-bones' ? (
-            <LandmarkPinOverlay
-              studioTheme={studioTheme}
-              placedPins={placedLandmarkPins}
-              activeTargetGroupId={activeLandmarkTarget}
-              onSelectTargetGroup={(g) => {
-                activeLandmarkTargetRef.current = g;
-                setActiveLandmarkTarget(g);
-              }}
-              revealed={moduleSkeletonRevealed}
-              projectedLandmarkPins={projectedLandmarkPins}
-              padBridge={padBridgeRef.current}
-              onMetricsChange={handleLandmarkMetricsChange}
-            />
-          ) : null
-        }
-        onExportCompleted={() => {
-          if (activeKineticModuleIdRef.current !== null) {
-            setModuleExportedCount((p) => p + 1);
-          }
-        }}
-        onXRayTriggered={() => {
-          if (activeKineticModuleIdRef.current !== null) {
-            setModuleXRayUsed(true);
-          }
-        }}
+        pauseAutosave={isPadTutorialActive || isGymPadActive}
+        canvasOverlayNode={null}
+        onExportCompleted={handlePadExportCompleted}
+        onXRayTriggered={handlePadXRayTriggered}
       />
     </main>
   );

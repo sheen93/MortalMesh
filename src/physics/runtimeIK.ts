@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clampJointAngles, getJointSpec } from '@/data/jointLimits';
 import type { RigAdapter } from '@/rig/rigAdapter';
-import type { IKHandleId, JointAngles } from '@/types/anatomy';
+import type { IKHandleId, JointAngles, LimbIKHandleId } from '@/types/anatomy';
 
 export interface IKChainSpec {
   upperBone: string;
@@ -11,7 +11,7 @@ export interface IKChainSpec {
   limb: 'arm' | 'leg';
 }
 
-export const IK_CHAINS: Record<Exclude<IKHandleId, 'pelvis'>, IKChainSpec> = {
+export const IK_CHAINS: Record<LimbIKHandleId, IKChainSpec> = {
   hand_l: {
     upperBone: 'upperarm_l',
     lowerBone: 'lowerarm_l',
@@ -43,7 +43,14 @@ export const IK_CHAINS: Record<Exclude<IKHandleId, 'pelvis'>, IKChainSpec> = {
 };
 
 export function getIKHandleBoneName(id: IKHandleId): string {
-  return id;
+  switch (id) {
+    case 'chest':
+      return 'spine_03';
+    case 'head':
+      return 'Head';
+    default:
+      return id;
+  }
 }
 
 export function getIKHandleLabel(id: IKHandleId): string {
@@ -58,11 +65,60 @@ export function getIKHandleLabel(id: IKHandleId): string {
       return 'Right Foot IK';
     case 'pelvis':
       return 'Pelvis / Hips IK';
+    case 'chest':
+      return 'Upper Back / Chest IK';
+    case 'head':
+      return 'Head IK';
   }
 }
 
+export function getIKHandleWorldAnchor(
+  handleId: IKHandleId,
+  bonesByName: Map<string, THREE.Bone>,
+  out = new THREE.Vector3()
+): THREE.Vector3 | null {
+  const boneName = getIKHandleBoneName(handleId);
+  const bone = bonesByName.get(boneName);
+  if (!bone) return null;
+
+  bone.getWorldPosition(out);
+
+  if (handleId === 'chest') {
+    const neck = bonesByName.get('neck_01');
+    const sp1 = bonesByName.get('spine_01');
+    const upDir = neck
+      ? safeNorm(getBoneWorldPos(neck).sub(out), new THREE.Vector3(0, 1, 0))
+      : sp1
+        ? safeNorm(out.clone().sub(getBoneWorldPos(sp1)), new THREE.Vector3(0, 1, 0))
+        : new THREE.Vector3(0, 1, 0);
+
+    const uL = bonesByName.get('upperarm_l') ?? bonesByName.get('clavicle_l');
+    const uR = bonesByName.get('upperarm_r') ?? bonesByName.get('clavicle_r');
+    const leftDir =
+      uL && uR
+        ? safeNorm(
+            getBoneWorldPos(uL).sub(getBoneWorldPos(uR)),
+            new THREE.Vector3(1, 0, 0)
+          )
+        : new THREE.Vector3(1, 0, 0);
+    const frontDir = safeNorm(
+      new THREE.Vector3().crossVectors(leftDir, upDir),
+      new THREE.Vector3(0, 0, 1)
+    );
+    out.addScaledVector(upDir, 0.045).addScaledVector(frontDir, -0.065);
+  } else if (handleId === 'head') {
+    const neck = bonesByName.get('neck_01');
+    const upDir = neck
+      ? safeNorm(out.clone().sub(getBoneWorldPos(neck)), new THREE.Vector3(0, 1, 0))
+      : new THREE.Vector3(0, 1, 0);
+    out.addScaledVector(upDir, 0.085);
+  }
+
+  return out;
+}
+
 export interface SolveLimbIKParams {
-  handleId: Exclude<IKHandleId, 'pelvis'>;
+  handleId: LimbIKHandleId;
   targetWorldPos: THREE.Vector3;
   rootGroup: THREE.Group;
   bonesByName: Map<string, THREE.Bone>;
@@ -716,5 +772,252 @@ export function solvePelvisSquatIK({
     pelvisPos,
     footLResult,
     footRResult,
+  };
+}
+
+export interface TorsoOrNeckDragBasis {
+  handleId: 'chest' | 'head';
+  startAnchorPos: THREE.Vector3;
+  frameQuatInv: THREE.Quaternion;
+  leverLength: number;
+  initialAngles: Record<string, JointAngles>;
+}
+
+export interface SolveSpineOrHeadIKResult {
+  achievedPos: THREE.Vector3;
+  chainPoints: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  isClamped: boolean;
+}
+
+export function captureTorsoOrNeckDragBasis(
+  handleId: 'chest' | 'head',
+  bonesByName: Map<string, THREE.Bone>,
+  rigAdapter: RigAdapter,
+  rootGroup: THREE.Group
+): TorsoOrNeckDragBasis | null {
+  rootGroup.updateMatrixWorld(true);
+  const startAnchorPos = getIKHandleWorldAnchor(handleId, bonesByName);
+  if (!startAnchorPos) return null;
+
+  const baseBoneName = handleId === 'chest' ? 'spine_01' : 'neck_01';
+  const baseBone = bonesByName.get(baseBoneName);
+  const pivotPos = baseBone ? getBoneWorldPos(baseBone) : startAnchorPos.clone();
+  const frameQuat = rigAdapter.getCanonicalRestWorldQuat(
+    baseBoneName,
+    new THREE.Quaternion()
+  );
+
+  const jointNames =
+    handleId === 'chest'
+      ? (['spine_01', 'spine_02', 'spine_03'] as const)
+      : (['neck_01', 'Head'] as const);
+  const initialAngles: Record<string, JointAngles> = {};
+  for (const name of jointNames) {
+    if (rigAdapter.hasJoint(name)) {
+      initialAngles[name] = rigAdapter.readCanonicalAngles(
+        name,
+        getJointSpec(name),
+        false
+      );
+    }
+  }
+
+  const rawDist = startAnchorPos.distanceTo(pivotPos);
+  const leverLength =
+    handleId === 'chest' ? Math.max(0.26, rawDist) : Math.max(0.15, rawDist);
+
+  return {
+    handleId,
+    startAnchorPos,
+    frameQuatInv: frameQuat.clone().invert(),
+    leverLength,
+    initialAngles,
+  };
+}
+
+function clampAndCompareSegment(
+  angles: JointAngles,
+  boneName: string,
+  jointLimitsEnabled: boolean
+): { clamped: JointAngles; didClamp: boolean } {
+  const spec = getJointSpec(boneName);
+  const clamped = clampJointAngles(angles, spec, jointLimitsEnabled);
+  const didClamp =
+    Math.abs(clamped.x - angles.x) > 0.5 ||
+    Math.abs(clamped.y - angles.y) > 0.5 ||
+    Math.abs(clamped.z - angles.z) > 0.5;
+  return { clamped, didClamp };
+}
+
+/**
+ * Analytical Spine IK for dragging `chest`: distributes natural flexion/arch (X),
+ * lateral side-bend (Z), and subtle thoracic rotation (Y) across available spine segments.
+ */
+export function solveChestIK({
+  targetWorldPos,
+  basis,
+  rootGroup,
+  bonesByName,
+  rigAdapter,
+  jointLimitsEnabled,
+}: {
+  targetWorldPos: THREE.Vector3;
+  basis: TorsoOrNeckDragBasis;
+  rootGroup: THREE.Group;
+  bonesByName: Map<string, THREE.Bone>;
+  rigAdapter: RigAdapter;
+  jointLimitsEnabled: boolean;
+}): SolveSpineOrHeadIKResult | null {
+  const deltaLocal = targetWorldPos
+    .clone()
+    .sub(basis.startAnchorPos)
+    .applyQuaternion(basis.frameQuatInv);
+
+  const pitchDrive = deltaLocal.z - deltaLocal.y * 0.85;
+  const totalPitchDelta =
+    THREE.MathUtils.radToDeg(
+      Math.asin(THREE.MathUtils.clamp(pitchDrive / basis.leverLength, -0.96, 0.96))
+    ) * 1.25;
+  const totalRollDelta =
+    -THREE.MathUtils.radToDeg(
+      Math.asin(
+        THREE.MathUtils.clamp(deltaLocal.x / basis.leverLength, -0.96, 0.96)
+      )
+    ) * 1.1;
+  const totalYawDelta = THREE.MathUtils.clamp(
+    (deltaLocal.x / basis.leverLength) * 16,
+    -24,
+    24
+  );
+
+  const hasMidSpine = rigAdapter.hasJoint('spine_02');
+  const weights: Array<{ name: string; w: number }> = hasMidSpine
+    ? [
+        { name: 'spine_01', w: 0.3 },
+        { name: 'spine_02', w: 0.35 },
+        { name: 'spine_03', w: 0.35 },
+      ]
+    : [
+        { name: 'spine_01', w: 0.46 },
+        { name: 'spine_03', w: 0.54 },
+      ];
+
+  let anyClamped = false;
+  for (const seg of weights) {
+    if (!rigAdapter.hasJoint(seg.name)) continue;
+    const base = basis.initialAngles[seg.name] ?? { x: 0, y: 0, z: 0 };
+    const raw: JointAngles = {
+      x: base.x + totalPitchDelta * seg.w,
+      y: base.y + totalYawDelta * seg.w,
+      z: base.z + totalRollDelta * seg.w,
+    };
+    const { clamped, didClamp } = clampAndCompareSegment(
+      raw,
+      seg.name,
+      jointLimitsEnabled
+    );
+    if (didClamp) anyClamped = true;
+    rigAdapter.applyCanonicalAngles(seg.name, clamped, getJointSpec(seg.name).order);
+  }
+
+  if (rigAdapter.needsProportionSync) {
+    rigAdapter.syncProportionScales();
+  }
+  rootGroup.updateMatrixWorld(true);
+
+  const achievedPos =
+    getIKHandleWorldAnchor('chest', bonesByName) ?? targetWorldPos.clone();
+  const sp1Bone = bonesByName.get('spine_01');
+  const sp2Bone = bonesByName.get('spine_02') ?? bonesByName.get('spine_03');
+  const p0 = sp1Bone ? getBoneWorldPos(sp1Bone) : achievedPos.clone();
+  const p1 = sp2Bone ? getBoneWorldPos(sp2Bone) : achievedPos.clone();
+
+  return {
+    achievedPos,
+    chainPoints: [p0, p1, achievedPos.clone()],
+    isClamped: anyClamped,
+  };
+}
+
+/**
+ * Analytical Cervical Head-Neck IK for dragging `head`: distributes organic head tilt,
+ * chin tuck, look-up, and lateral turn cleanly across `neck_01` and `Head`.
+ */
+export function solveHeadIK({
+  targetWorldPos,
+  basis,
+  rootGroup,
+  bonesByName,
+  rigAdapter,
+  jointLimitsEnabled,
+}: {
+  targetWorldPos: THREE.Vector3;
+  basis: TorsoOrNeckDragBasis;
+  rootGroup: THREE.Group;
+  bonesByName: Map<string, THREE.Bone>;
+  rigAdapter: RigAdapter;
+  jointLimitsEnabled: boolean;
+}): SolveSpineOrHeadIKResult | null {
+  const deltaLocal = targetWorldPos
+    .clone()
+    .sub(basis.startAnchorPos)
+    .applyQuaternion(basis.frameQuatInv);
+
+  const pitchDrive = deltaLocal.z - deltaLocal.y * 0.78;
+  const totalPitchDelta =
+    THREE.MathUtils.radToDeg(
+      Math.asin(THREE.MathUtils.clamp(pitchDrive / basis.leverLength, -0.96, 0.96))
+    ) * 1.15;
+  const totalRollDelta =
+    -THREE.MathUtils.radToDeg(
+      Math.asin(
+        THREE.MathUtils.clamp(deltaLocal.x / basis.leverLength, -0.96, 0.96)
+      )
+    ) * 0.95;
+  const totalYawDelta = THREE.MathUtils.clamp(
+    (deltaLocal.x / basis.leverLength) * 34,
+    -55,
+    55
+  );
+
+  const segments: Array<{ name: 'neck_01' | 'Head'; wPR: number; wYaw: number }> = [
+    { name: 'neck_01', wPR: 0.45, wYaw: 0.4 },
+    { name: 'Head', wPR: 0.55, wYaw: 0.6 },
+  ];
+
+  let anyClamped = false;
+  for (const seg of segments) {
+    if (!rigAdapter.hasJoint(seg.name)) continue;
+    const base = basis.initialAngles[seg.name] ?? { x: 0, y: 0, z: 0 };
+    const raw: JointAngles = {
+      x: base.x + totalPitchDelta * seg.wPR,
+      y: base.y + totalYawDelta * seg.wYaw,
+      z: base.z + totalRollDelta * seg.wPR,
+    };
+    const { clamped, didClamp } = clampAndCompareSegment(
+      raw,
+      seg.name,
+      jointLimitsEnabled
+    );
+    if (didClamp) anyClamped = true;
+    rigAdapter.applyCanonicalAngles(seg.name, clamped, getJointSpec(seg.name).order);
+  }
+
+  if (rigAdapter.needsProportionSync) {
+    rigAdapter.syncProportionScales();
+  }
+  rootGroup.updateMatrixWorld(true);
+
+  const achievedPos =
+    getIKHandleWorldAnchor('head', bonesByName) ?? targetWorldPos.clone();
+  const neckBone = bonesByName.get('neck_01');
+  const headBone = bonesByName.get('Head');
+  const p0 = neckBone ? getBoneWorldPos(neckBone) : achievedPos.clone();
+  const p1 = headBone ? getBoneWorldPos(headBone) : achievedPos.clone();
+
+  return {
+    achievedPos,
+    chainPoints: [p0, p1, achievedPos.clone()],
+    isClamped: anyClamped,
   };
 }

@@ -10,9 +10,17 @@ import type {
 
 export type PadPinPlacedCallback = (normX: number, normY: number) => void;
 
+export interface PadLabTemplateConfig {
+  enabled: boolean;
+  title?: string;
+  guideType?: 'loomis-head' | 'ribcage-pelvis' | 'axis-cross' | 'proportion-grid' | 'custom';
+  opacity?: number;
+  imageDataUrl?: string | null;
+}
+
 /**
- * Imperative Phase 19 contract uniting KINETIC-5 lessons, Gesture Gym sessions,
- * and X-Ray Sight landmark pins cleanly with the Canvas 2D Atelier Study Pad.
+ * Imperative Phase 19/21/22 contract uniting guided labs, Gesture Gym sessions,
+ * X-Ray Sight landmark pins, and synced optical zoom cleanly with the Canvas 2D Atelier Study Pad.
  */
 export interface PadBridge {
   setTool: (tool: PadToolId) => void;
@@ -21,6 +29,11 @@ export interface PadBridge {
   setLayerVisibility: (layerId: PadLayerId, visible: boolean) => void;
   setLayoutMode: (mode: PadLayoutMode) => void;
   setVellumOpacity: (opacity: number) => void;
+  setZoom: (zoom: number, panX?: number, panY?: number) => void;
+  resetZoom: () => void;
+  getZoomState: () => { zoom: number; panX: number; panY: number };
+  setLabTemplate: (config: Partial<PadLabTemplateConfig>) => void;
+  setBlindCurtain: (enabled: boolean) => void;
   setXRayCheck: (config: Partial<PadXRayConfig>) => void;
   setFlipHorizontal: (flipped: boolean) => void;
   clearPad: (silent?: boolean) => void;

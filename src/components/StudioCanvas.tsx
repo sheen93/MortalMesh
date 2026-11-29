@@ -41,6 +41,7 @@ import {
   type JointAngles,
   type JointsDisplayMode,
   type KeyLightSettings,
+  type LimbIKHandleId,
   type PoseControlMode,
   type PosePresetCommand,
   type ProjectedLandmarkPin,
@@ -77,6 +78,17 @@ import type {
   CameraViewState,
 } from '@/types/sceneIO';
 import { formatPoseTimestamp } from '@/utils/poseSerialization';
+
+export interface VellumOpticalSync {
+  enabled: boolean;
+  zoom: number;
+  panX: number;
+  panY: number;
+  padOriginX: number;
+  padOriginY: number;
+  padWidth: number;
+  padHeight: number;
+}
 
 interface StudioCanvasProps {
   mannequins: readonly MannequinRecord[];
@@ -117,6 +129,7 @@ interface StudioCanvasProps {
   rightInsetPx?: number;
   canvasOpacity?: number;
   flipHorizontal?: boolean;
+  vellumOpticalSync?: VellumOpticalSync;
   onCanvasBackgroundTap?: () => void;
   onSelectMannequin: (id: string) => void;
   onSelectBoneChange: (boneName: string | null, angles: JointAngles) => void;
@@ -138,7 +151,8 @@ interface StudioCanvasProps {
   onDeleteBookmark: (id: string) => void;
   cameraRestSeq: number;
   ikPinFeet: boolean;
-  ikSwivelByHandle: Record<Exclude<IKHandleId, 'pelvis'>, number>;
+  ikLockBody: boolean;
+  ikSwivelByHandle: Record<LimbIKHandleId, number>;
   drawing: StudioDrawingConfig;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
@@ -146,6 +160,7 @@ interface StudioCanvasProps {
   selectedMuscleId?: string | null;
   onSelectMuscle?: (state: MuscleLiveState) => void;
   onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
+  onPelvisLockedAttempt?: () => void;
   onMannequinBridgeChange: (id: string, bridge: PoseBridge | null) => void;
   onInitialPoseSnapshot: (id: string, snapshot: PoseSnapshot) => void;
   onCommitPoseSnapshot: (id: string, snapshot: PoseSnapshot) => void;
@@ -543,6 +558,8 @@ interface CameraRigProps {
   lensCurvature: number;
   snapTrigger: number;
   isDragging: boolean;
+  flipHorizontal: boolean;
+  vellumOpticalSync?: VellumOpticalSync;
   onCameraRest: () => void;
   onCameraBridgeReady: (bridge: CameraBridge | null) => void;
 }
@@ -555,10 +572,13 @@ function CameraRig({
   lensCurvature,
   snapTrigger,
   isDragging,
+  flipHorizontal,
+  vellumOpticalSync,
   onCameraRest,
   onCameraBridgeReady,
 }: CameraRigProps) {
-  const { camera, invalidate } = useThree();
+  const { camera, invalidate, size } = useThree();
+  const lastViewOffsetKeyRef = useRef<string>('none');
   const hasMountedRef = useRef(false);
   const lastTransformRef = useRef('');
   const activePresetRef = useRef<CameraPreset>(activePreset);
@@ -769,6 +789,55 @@ function CameraRig({
     invalidate();
   }, [snapTrigger, camera, controlsRef, invalidate, syncViewCube]);
 
+  // 1:1 perspective-invariant optical sync for Pad Vellum zoom & pan
+  useEffect(() => {
+    const persp = camera as THREE.PerspectiveCamera;
+    if (
+      typeof persp.setViewOffset !== 'function' ||
+      typeof persp.clearViewOffset !== 'function'
+    ) {
+      return;
+    }
+
+    const sync = vellumOpticalSync;
+    const isZoomedOrPanned = Boolean(
+      sync?.enabled &&
+        size.width > 0 &&
+        size.height > 0 &&
+        (Math.abs(sync.zoom - 1) > 0.001 ||
+          Math.abs(sync.panX) > 0.5 ||
+          Math.abs(sync.panY) > 0.5)
+    );
+
+    if (!isZoomedOrPanned || !sync) {
+      if (lastViewOffsetKeyRef.current !== 'none') {
+        lastViewOffsetKeyRef.current = 'none';
+        persp.clearViewOffset();
+        invalidate();
+      }
+      return;
+    }
+
+    const z = Math.max(0.5, sync.zoom);
+    const cx3D =
+      sync.padWidth > 0 ? sync.padOriginX + sync.padWidth * 0.5 : size.width * 0.5;
+    const cy3D =
+      sync.padHeight > 0 ? sync.padOriginY + sync.padHeight * 0.5 : size.height * 0.5;
+    const cxCam = flipHorizontal ? size.width - cx3D : cx3D;
+    const panXCam = flipHorizontal ? -sync.panX : sync.panX;
+    const offX = cxCam - (cxCam + panXCam) / z;
+    const offY = cy3D - (cy3D + sync.panY) / z;
+    const subW = size.width / z;
+    const subH = size.height / z;
+    const nextKey = `${size.width.toFixed(1)}:${size.height.toFixed(1)}:${offX.toFixed(2)}:${offY.toFixed(2)}:${subW.toFixed(2)}:${subH.toFixed(2)}`;
+
+    if (lastViewOffsetKeyRef.current !== nextKey) {
+      lastViewOffsetKeyRef.current = nextKey;
+      persp.setViewOffset(size.width, size.height, offX, offY, subW, subH);
+      invalidate();
+    }
+  }, [camera, invalidate, size.width, size.height, flipHorizontal, vellumOpticalSync]);
+
   useFrame(() => {
     syncViewCube();
   });
@@ -899,7 +968,8 @@ interface StageReferenceProps {
   lensCurvature: number;
   cameraRestSeq: number;
   ikPinFeet: boolean;
-  ikSwivelByHandle: Record<Exclude<IKHandleId, 'pelvis'>, number>;
+  ikLockBody: boolean;
+  ikSwivelByHandle: Record<LimbIKHandleId, number>;
   notanEnabled: boolean;
   notanSplit: number;
   drawing: StudioDrawingConfig;
@@ -932,6 +1002,7 @@ interface StageReferenceProps {
   selectedMuscleId?: string | null;
   onSelectMuscle?: (state: MuscleLiveState) => void;
   onUpdateSelectedMuscleState?: (state: MuscleLiveState) => void;
+  onPelvisLockedAttempt?: () => void;
 }
 
 const StageReference = memo(function StageReference({
@@ -964,6 +1035,7 @@ const StageReference = memo(function StageReference({
   lensCurvature,
   cameraRestSeq,
   ikPinFeet,
+  ikLockBody,
   ikSwivelByHandle,
   notanEnabled,
   notanSplit,
@@ -974,6 +1046,7 @@ const StageReference = memo(function StageReference({
   selectedMuscleId,
   onSelectMuscle,
   onUpdateSelectedMuscleState,
+  onPelvisLockedAttempt,
   onSelectMannequin,
   onDraggingChange,
   onSelectBoneChange,
@@ -1026,6 +1099,7 @@ const StageReference = memo(function StageReference({
         lensCurvature={lensCurvature}
         cameraRestSeq={cameraRestSeq}
         ikPinFeet={ikPinFeet}
+        ikLockBody={ikLockBody}
         ikSwivelByHandle={ikSwivelByHandle}
         notanEnabled={notanEnabled}
         notanSplit={notanSplit}
@@ -1036,6 +1110,7 @@ const StageReference = memo(function StageReference({
         selectedMuscleId={selectedMuscleId}
         onSelectMuscle={onSelectMuscle}
         onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
+        onPelvisLockedAttempt={onPelvisLockedAttempt}
         onSelectMannequin={onSelectMannequin}
         onDraggingChange={onDraggingChange}
         onSelectBoneChange={onSelectBoneChange}
@@ -1119,6 +1194,7 @@ export function StudioCanvas({
   rightInsetPx = 0,
   canvasOpacity = 1,
   flipHorizontal = false,
+  vellumOpticalSync,
   onCanvasBackgroundTap,
   onSelectMannequin,
   onSelectBoneChange,
@@ -1133,6 +1209,7 @@ export function StudioCanvas({
   onDeleteBookmark,
   cameraRestSeq,
   ikPinFeet,
+  ikLockBody,
   ikSwivelByHandle,
   drawing,
   showHeadRuler,
@@ -1141,6 +1218,7 @@ export function StudioCanvas({
   selectedMuscleId = null,
   onSelectMuscle,
   onUpdateSelectedMuscleState,
+  onPelvisLockedAttempt,
   onMannequinBridgeChange,
   onInitialPoseSnapshot,
   onCommitPoseSnapshot,
@@ -1312,6 +1390,8 @@ export function StudioCanvas({
             lensCurvature={lensCurvature}
             snapTrigger={snapTrigger}
             isDragging={isDragging}
+            flipHorizontal={flipHorizontal}
+            vellumOpticalSync={vellumOpticalSync}
             onCameraRest={onCameraRest}
             onCameraBridgeReady={onCameraBridgeReady}
           />
@@ -1345,6 +1425,7 @@ export function StudioCanvas({
             lensCurvature={lensCurvature}
             cameraRestSeq={cameraRestSeq}
             ikPinFeet={ikPinFeet}
+            ikLockBody={ikLockBody}
             ikSwivelByHandle={ikSwivelByHandle}
             notanEnabled={keyLight.notanEnabled}
             notanSplit={keyLight.notanSplit}
@@ -1355,6 +1436,7 @@ export function StudioCanvas({
             selectedMuscleId={selectedMuscleId}
             onSelectMuscle={onSelectMuscle}
             onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
+            onPelvisLockedAttempt={onPelvisLockedAttempt}
             onSelectMannequin={onSelectMannequin}
             onDraggingChange={onDraggingChange}
             onSelectBoneChange={onSelectBoneChange}

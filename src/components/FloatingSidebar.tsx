@@ -85,6 +85,7 @@ interface FloatingSidebarProps {
   isHudMinimized?: boolean;
   containInPane?: boolean;
   paneTopOffsetPx?: number;
+  hideCollapsedTrigger?: boolean;
   isOpen: boolean;
   onToggleOpen: (open: boolean) => void;
   mannequins: readonly MannequinRecord[];
@@ -143,6 +144,7 @@ export function FloatingSidebar({
   isHudMinimized = false,
   containInPane = false,
   paneTopOffsetPx = 0,
+  hideCollapsedTrigger,
   isOpen,
   onToggleOpen,
   mannequins,
@@ -235,10 +237,14 @@ export function FloatingSidebar({
   const safeLeftStyle = 'calc(env(safe-area-inset-left, 0px) + 12px)';
   const compactSafeLeftStyle = 'calc(env(safe-area-inset-left, 0px) + 10px)';
   const useOverlayDrawer = isDrawerOverlay || containInPane;
+  const clearTopModeBar =
+    !containInPane && (useOverlayDrawer || viewport.width < 1100);
+
+  const suppressCollapsedTrigger = hideCollapsedTrigger ?? containInPane;
 
   if (!isOpen) {
     // PadWorkspace's unified top header already includes the Stage drawer trigger.
-    if (containInPane) return null;
+    if (suppressCollapsedTrigger) return null;
 
     return (
       <aside
@@ -246,7 +252,10 @@ export function FloatingSidebar({
         aria-hidden={isHudMinimized}
         onPointerDown={(event) => event.stopPropagation()}
         style={{
-          top: safeTopStyle,
+          top:
+            paneTopOffsetPx > 0
+              ? `${paneTopOffsetPx + 8}px`
+              : safeTopStyle,
           left: isDrawerOverlay ? compactSafeLeftStyle : safeLeftStyle,
         }}
         className={`fixed z-20 flex select-none transition-all duration-200 ${ui.panel} ${
@@ -293,7 +302,7 @@ export function FloatingSidebar({
           aria-hidden="true"
           onClick={() => onToggleOpen(false)}
           onPointerDown={(event) => event.stopPropagation()}
-          className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[1px]"
+          className="fixed inset-0 z-[25] bg-black/25 backdrop-blur-[1px]"
         />
       )}
       <aside
@@ -304,13 +313,15 @@ export function FloatingSidebar({
           top:
             containInPane && paneTopOffsetPx > 0
               ? `${paneTopOffsetPx + 8}px`
-              : safeTopStyle,
+              : clearTopModeBar
+                ? 'calc(env(safe-area-inset-top, 0px) + 56px)'
+                : safeTopStyle,
           left: safeLeftStyle,
           maxHeight:
             containInPane && paneTopOffsetPx > 0
               ? `calc(100dvh - ${paneTopOffsetPx + 20}px)`
-              : useOverlayDrawer
-                ? 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px)'
+              : clearTopModeBar
+                ? 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 132px)'
                 : 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 5.75rem)',
         }}
         className={`fixed flex flex-col overflow-hidden rounded-2xl select-none transition-all duration-200 ${ui.panel} ${

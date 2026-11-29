@@ -10,6 +10,7 @@ import {
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { StudioThemeHitboxColors } from '@/data/studioThemes';
+import { getIKHandleWorldAnchor } from '@/physics/runtimeIK';
 import {
   IK_HANDLE_ORDER,
   isCurvilinearPreset,
@@ -37,6 +38,7 @@ interface IKHandleMarkersProps {
   moveBodyEnabled: boolean;
   isDraggingIK: boolean;
   isCoarsePointer: boolean;
+  ikLockBody?: boolean;
   hitboxColors: StudioThemeHitboxColors;
   activePreset: CameraPreset;
   lensCurvature: number;
@@ -45,6 +47,7 @@ interface IKHandleMarkersProps {
   setIKHandleRef: (handleId: IKHandleId, group: THREE.Group | null) => void;
   onHoverChange: (handleId: IKHandleId | null) => void;
   onSelectHandle: (handleId: IKHandleId) => void;
+  onPelvisLockedAttempt?: () => void;
   onDirectDragStart: (handleId: IKHandleId, startWorldPos: THREE.Vector3) => void;
   onDirectDragMove: (
     handleId: IKHandleId,
@@ -74,7 +77,7 @@ const RETICLE_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uColor;
   uniform vec3 uContrastColor;
   uniform float uOpacity;
-  uniform float uShape; // 0 = limb reticle circle+ticks, 1 = pelvis diamond ring
+  uniform float uShape; // 0 = limb circle+ticks, 1 = pelvis diamond, 2 = chest chamfered-box, 3 = head circle+crosshair
   uniform float uState; // 0 = idle, 1 = hovered, 2 = selected
   varying vec2 vUv;
 
@@ -91,7 +94,36 @@ const RETICLE_FRAGMENT_SHADER = /* glsl */ `
     float haloMask = 0.0;
     float accentMask = 0.0;
 
-    if (uShape > 0.5) {
+    if (uShape > 2.5) {
+      // Head reticle: hollow circle + delicate interior crosshair
+      float r = length(p);
+      float innerEdge = uState > 1.5 ? 0.50 : 0.56;
+      float outerEdge = 0.74;
+      float ring = bandMask(r, innerEdge, outerEdge, feather);
+      float barW = 0.065;
+      float crossH = (1.0 - smoothstep(barW - 0.02, barW + 0.02, abs(p.y))) *
+        (1.0 - smoothstep(0.46, 0.52, abs(p.x))) *
+        smoothstep(0.14, 0.20, abs(p.x));
+      float crossV = (1.0 - smoothstep(barW - 0.02, barW + 0.02, abs(p.x))) *
+        (1.0 - smoothstep(0.46, 0.52, abs(p.y))) *
+        smoothstep(0.14, 0.20, abs(p.y));
+      mainMask = clamp(ring + max(crossH, crossV) * 0.85, 0.0, 1.0);
+      haloMask = bandMask(r, outerEdge - 0.02, 0.90, feather) * 0.46;
+      if (uState > 1.5) {
+        accentMask = 1.0 - smoothstep(0.12, 0.18, r);
+      }
+    } else if (uShape > 1.5) {
+      // Chest / Upper Back reticle: hollow chamfered square / hexagon
+      vec2 ap = abs(p);
+      float d = max(max(ap.x, ap.y), (ap.x + ap.y) * 0.72);
+      float innerEdge = uState > 1.5 ? 0.46 : 0.52;
+      float outerEdge = 0.72;
+      mainMask = bandMask(d, innerEdge, outerEdge, feather);
+      haloMask = bandMask(d, outerEdge - 0.02, 0.87, feather) * 0.46;
+      if (uState > 1.5) {
+        accentMask = 1.0 - smoothstep(0.15, 0.21, length(p));
+      }
+    } else if (uShape > 0.5) {
       // Pelvis L1-norm diamond ring
       float d = abs(p.x) + abs(p.y);
       float innerEdge = uState > 1.5 ? 0.52 : 0.58;
@@ -154,6 +186,13 @@ interface SingleIKReticleProps {
   onPointerDown: (handleId: IKHandleId, event: ThreeEvent<PointerEvent>) => void;
 }
 
+function getHandleShapeCode(handleId: IKHandleId): number {
+  if (handleId === 'pelvis') return 1;
+  if (handleId === 'chest') return 2;
+  if (handleId === 'head') return 3;
+  return 0;
+}
+
 function SingleIKReticle({
   handleId,
   isSelected,
@@ -169,6 +208,7 @@ function SingleIKReticle({
   onPointerDown,
 }: SingleIKReticleProps) {
   const isPelvis = handleId === 'pelvis';
+  const shapeCode = getHandleShapeCode(handleId);
   const colliderRadius = isCoarsePointer ? 0.095 : 0.062;
   const reticleState = isSelected ? 2 : isHovered ? 1 : 0;
   const colorHex = isSelected
@@ -193,7 +233,7 @@ function SingleIKReticle({
             value: new THREE.Color(hitboxColors.ringContrastColor),
           },
           uOpacity: { value: 0.72 },
-          uShape: { value: isPelvis ? 1 : 0 },
+          uShape: { value: shapeCode },
           uState: { value: 0 },
         },
         vertexShader: RETICLE_VERTEX_SHADER,
@@ -205,7 +245,7 @@ function SingleIKReticle({
       }),
     // Recreated only on handle shape mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isPelvis]
+    [shapeCode]
   );
 
   useEffect(() => {
@@ -277,6 +317,7 @@ export function IKHandleMarkers({
   moveBodyEnabled,
   isDraggingIK,
   isCoarsePointer,
+  ikLockBody = false,
   hitboxColors,
   activePreset,
   lensCurvature,
@@ -285,6 +326,7 @@ export function IKHandleMarkers({
   setIKHandleRef,
   onHoverChange,
   onSelectHandle,
+  onPelvisLockedAttempt,
   onDirectDragStart,
   onDirectDragMove,
   onDirectDragEnd,
@@ -311,8 +353,10 @@ export function IKHandleMarkers({
     activePreset,
     lensCurvature,
     bonesByName,
+    ikLockBody,
     onHoverChange,
     onSelectHandle,
+    onPelvisLockedAttempt,
     onDirectDragStart,
     onDirectDragMove,
     onDirectDragEnd,
@@ -321,8 +365,10 @@ export function IKHandleMarkers({
     activePreset,
     lensCurvature,
     bonesByName,
+    ikLockBody,
     onHoverChange,
     onSelectHandle,
+    onPelvisLockedAttempt,
     onDirectDragStart,
     onDirectDragMove,
     onDirectDragEnd,
@@ -415,13 +461,12 @@ export function IKHandleMarkers({
       event.stopPropagation();
       event.nativeEvent?.stopPropagation?.();
 
-      const bone = latestRef.current.bonesByName.get(handleId);
-      const startWorldPos = new THREE.Vector3();
-      if (bone) {
-        bone.getWorldPosition(startWorldPos);
-      } else {
-        startWorldPos.copy(event.point);
-      }
+      const startWorldPos =
+        getIKHandleWorldAnchor(
+          handleId,
+          latestRef.current.bonesByName,
+          new THREE.Vector3()
+        ) ?? event.point.clone();
 
       const planeNormal = new THREE.Vector3();
       camera.getWorldDirection(planeNormal).normalize();
@@ -476,6 +521,18 @@ export function IKHandleMarkers({
           ev.clientY - drag.startClientY
         );
         if (travel < 4) return;
+        if (drag.handleId === 'pelvis' && latestRef.current.ikLockBody) {
+          latestRef.current.onSelectHandle(drag.handleId);
+          latestRef.current.onPelvisLockedAttempt?.();
+          activeDirectDragRef.current = null;
+          if (controlsRef.current) {
+            controlsRef.current.enabled = true;
+          }
+          dragGuardRef.current.isDragging = false;
+          dragGuardRef.current.lastDragEndTime = performance.now();
+          invalidate();
+          return;
+        }
         drag.didDrag = true;
         latestRef.current.onSelectHandle(drag.handleId);
         latestRef.current.onDirectDragStart(

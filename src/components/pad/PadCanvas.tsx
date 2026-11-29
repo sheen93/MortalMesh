@@ -11,6 +11,7 @@ import {
   PAD_LAYER_ORDER,
   PAD_PAPER_META,
   type PadDocumentV1,
+  type PadLassoTransformAction,
   type PadLayerId,
   type PadLayoutMode,
   type PadStroke,
@@ -19,8 +20,9 @@ import {
   type PadXRayConfig,
   type SpatialEyeAxisVectors,
 } from '@/types/pad';
-import type { PadPinPlacedCallback } from '@/types/padBridge';
+import type { PadLabTemplateConfig, PadPinPlacedCallback } from '@/types/padBridge';
 import {
+  drawPaperGridToContext,
   drawStrokeToContext,
   pointInPolygon,
   renderLayerToCanvas,
@@ -36,6 +38,10 @@ interface PadCanvasProps {
   layoutMode: PadLayoutMode;
   flipHorizontal: boolean;
   stylusOnly: boolean;
+  zoom: number;
+  panX: number;
+  panY: number;
+  onChangeZoomPan: (zoom: number, panX: number, panY: number) => void;
   onAutoEnableStylusOnly: () => void;
   xRayConfig: PadXRayConfig;
   xRayAlignMode: boolean;
@@ -44,11 +50,15 @@ interface PadCanvasProps {
     enabled: boolean;
     onPinPlaced: PadPinPlacedCallback | null;
   };
+  labTemplate?: PadLabTemplateConfig | null;
+  blindCurtain?: boolean;
   onCommitStroke: (stroke: PadStroke) => void;
-  onMoveLayerStrokes: (moves: Array<{ id: string; dx: number; dy: number }>) => void;
+  onTransformLassoStrokes: (action: PadLassoTransformAction) => void;
   onUndo: () => void;
   onRedo: () => void;
   onCanvasSizeChange?: (size: { width: number; height: number }) => void;
+  onCanvasInteractStart?: () => void;
+  onToast: (message: string, tone?: 'success' | 'error') => void;
   eyeVectors?: SpatialEyeAxisVectors | null;
   showEyeVectors?: boolean;
 }
@@ -61,7 +71,56 @@ interface LassoSelection {
 interface TouchTrackEntry {
   startX: number;
   startY: number;
+  currX: number;
+  currY: number;
   maxMove: number;
+}
+
+export const PAD_MIN_ZOOM = 0.75;
+export const PAD_MAX_ZOOM = 3.0;
+
+export function clampPadZoom(z: number): number {
+  if (!Number.isFinite(z)) return 1;
+  return Math.min(PAD_MAX_ZOOM, Math.max(PAD_MIN_ZOOM, Math.round(z * 100) / 100));
+}
+
+export function clampPadPan(
+  panX: number,
+  panY: number,
+  zoom: number,
+  cssW: number,
+  cssH: number
+): { panX: number; panY: number } {
+  if (Math.abs(zoom - 1) < 1e-4 && Math.abs(panX) < 1 && Math.abs(panY) < 1) {
+    return { panX: 0, panY: 0 };
+  }
+  const maxX = Math.max(120, cssW * Math.max(0.35, zoom * 0.65));
+  const maxY = Math.max(120, cssH * Math.max(0.35, zoom * 0.65));
+  return {
+    panX: Math.min(maxX, Math.max(-maxX, Math.round(panX * 10) / 10)),
+    panY: Math.min(maxY, Math.max(-maxY, Math.round(panY * 10) / 10)),
+  };
+}
+
+function computeBBoxForStrokeIds(
+  strokes: readonly PadStroke[],
+  ids: Set<string>
+): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const s of strokes) {
+    if (!ids.has(s.id) || s.points.length === 0) continue;
+    for (const pt of s.points) {
+      if (pt[0] < minX) minX = pt[0];
+      if (pt[1] < minY) minY = pt[1];
+      if (pt[0] > maxX) maxX = pt[0];
+      if (pt[1] > maxY) maxY = pt[1];
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY };
 }
 
 function makeStrokeId(): string {
@@ -82,16 +141,24 @@ export function PadCanvas({
   layoutMode,
   flipHorizontal,
   stylusOnly,
+  zoom,
+  panX,
+  panY,
+  onChangeZoomPan,
   onAutoEnableStylusOnly,
   xRayConfig,
   xRayAlignMode,
   onUpdateXRayOffset,
   landmarkPinMode,
+  labTemplate = null,
+  blindCurtain = false,
   onCommitStroke,
-  onMoveLayerStrokes,
+  onTransformLassoStrokes,
   onUndo,
   onRedo,
   onCanvasSizeChange,
+  onCanvasInteractStart,
+  onToast,
   eyeVectors = null,
   showEyeVectors = false,
 }: PadCanvasProps) {
@@ -110,6 +177,8 @@ export function PadCanvas({
 
   const [snapBanner, setSnapBanner] = useState(false);
   const snapBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [lassoSelection, setLassoSelection] = useState<LassoSelection | null>(null);
+  const preserveLassoIdsRef = useRef<Set<string> | null>(null);
 
   // Latest props in refs for zero-stale high-frequency pointer handlers
   const docRef = useRef(doc);
@@ -120,6 +189,20 @@ export function PadCanvas({
   layoutModeRef.current = layoutMode;
   const flipRef = useRef(flipHorizontal);
   flipRef.current = flipHorizontal;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panXRef = useRef(panX);
+  panXRef.current = panX;
+  const panYRef = useRef(panY);
+  panYRef.current = panY;
+  const onChangeZoomPanRef = useRef(onChangeZoomPan);
+  onChangeZoomPanRef.current = onChangeZoomPan;
+  const onCanvasInteractStartRef = useRef(onCanvasInteractStart);
+  onCanvasInteractStartRef.current = onCanvasInteractStart;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const labTemplateRef = useRef(labTemplate);
+  labTemplateRef.current = labTemplate;
   const xRayRef = useRef(xRayConfig);
   xRayRef.current = xRayConfig;
   const eyeVectorsRef = useRef<{
@@ -157,19 +240,36 @@ export function PadCanvas({
     initOffsetY: number;
   }>({ active: false, startX: 0, startY: 0, initOffsetX: 0, initOffsetY: 0 });
 
-  // Multi-finger touch gestures (2-finger tap Undo, 3-finger tap Redo)
+  // Multi-finger touch gestures (2-finger tap Undo, 3-finger tap Redo, 2-finger pinch-zoom + pan)
   const touchTrackRef = useRef<{
     active: Map<number, TouchTrackEntry>;
     maxFingers: number;
     startTime: number;
+    pinchStartDist: number;
+    pinchStartMidX: number;
+    pinchStartMidY: number;
+    pinchInitZoom: number;
+    pinchInitPanX: number;
+    pinchInitPanY: number;
+    didPinch: boolean;
   }>({
     active: new Map(),
     maxFingers: 0,
     startTime: 0,
+    pinchStartDist: 0,
+    pinchStartMidX: 0,
+    pinchStartMidY: 0,
+    pinchInitZoom: 1,
+    pinchInitPanX: 0,
+    pinchInitPanY: 0,
+    didPinch: false,
   });
 
-  // Loaded X-Ray image element
+  // Loaded X-Ray & Lab template image elements
   const xRayImageRef = useRef<{ src: string; img: HTMLImageElement } | null>(
+    null
+  );
+  const labImageRef = useRef<{ src: string; img: HTMLImageElement } | null>(
     null
   );
 
@@ -230,9 +330,79 @@ export function PadCanvas({
 
     ctx.scale(dpr, dpr);
 
+    // Apply Pad 2.0 centered zoom & pan transform
+    const curZoom = zoomRef.current;
+    const curPanX = panXRef.current;
+    const curPanY = panYRef.current;
+    const cx = cssW * 0.5;
+    const cy = cssH * 0.5;
+    ctx.translate(cx + curPanX, cy + curPanY);
+    ctx.scale(curZoom, curZoom);
+    ctx.translate(-cx, -cy);
+
     if (flipRef.current) {
       ctx.translate(cssW, 0);
       ctx.scale(-1, 1);
+    }
+
+    // Optional ruled/blueprint paper grid in Split/Stacked mode
+    if (isOpaque && curDoc.paperGrid && curDoc.paperGrid !== 'off') {
+      drawPaperGridToContext(ctx, curDoc.paperGrid, curDoc.paperTone, cssW, cssH);
+    }
+
+    // Optional Phase 22 lab guide template
+    const curLab = labTemplateRef.current;
+    if (curLab?.enabled) {
+      const labOp = Math.min(0.65, Math.max(0.08, curLab.opacity ?? 0.28));
+      if (
+        curLab.imageDataUrl &&
+        labImageRef.current?.src === curLab.imageDataUrl &&
+        labImageRef.current.img.complete &&
+        labImageRef.current.img.naturalWidth > 0
+      ) {
+        const img = labImageRef.current.img;
+        const fit = Math.min(cssW / img.naturalWidth, cssH / img.naturalHeight);
+        const dw = img.naturalWidth * fit * 0.85;
+        const dh = img.naturalHeight * fit * 0.85;
+        ctx.save();
+        ctx.globalAlpha = labOp;
+        ctx.drawImage(img, (cssW - dw) * 0.5, (cssH - dh) * 0.5, dw, dh);
+        ctx.restore();
+      } else if (curLab.guideType && curLab.guideType !== 'custom') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(46, 115, 184, 0.32)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        if (curLab.guideType === 'loomis-head') {
+          const r = Math.min(cssW, cssH) * 0.16;
+          ctx.beginPath();
+          ctx.arc(cx, cy - r * 0.1, r, 0, Math.PI * 2);
+          ctx.moveTo(cx - r, cy - r * 0.1);
+          ctx.lineTo(cx + r, cy - r * 0.1);
+          ctx.moveTo(cx, cy - r * 1.1);
+          ctx.lineTo(cx, cy + r * 1.4);
+          ctx.stroke();
+        } else if (curLab.guideType === 'axis-cross') {
+          ctx.beginPath();
+          ctx.moveTo(cx, cssH * 0.12);
+          ctx.lineTo(cx, cssH * 0.88);
+          ctx.moveTo(cssW * 0.25, cy);
+          ctx.lineTo(cssW * 0.75, cy);
+          ctx.stroke();
+        } else if (curLab.guideType === 'ribcage-pelvis') {
+          ctx.strokeRect(cx - cssW * 0.08, cy - cssH * 0.2, cssW * 0.16, cssH * 0.18);
+          ctx.strokeRect(cx - cssW * 0.075, cy + cssH * 0.04, cssW * 0.15, cssH * 0.12);
+        } else if (curLab.guideType === 'proportion-grid') {
+          for (let h = 1; h <= 7; h += 1) {
+            const y = (cssH * h) / 8;
+            ctx.beginPath();
+            ctx.moveTo(cssW * 0.2, y);
+            ctx.lineTo(cssW * 0.8, y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
     }
 
     // 1. Optional X-Ray 3D ghost beneath sketch strokes (Split/Stacked paper modes only; Vellum reveals live 3D directly)
@@ -410,13 +580,16 @@ export function PadCanvas({
     (excludeIds?: Set<string>) => {
       const { width: cssW, height: cssH } = sizeRef.current;
       if (cssW <= 0 || cssH <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const zoomBoost = Math.max(1, zoomRef.current);
+      const maxDimCap = 2048 / Math.max(cssW, cssH);
+      const effectiveDpr = Math.max(1, Math.min(2.6, Math.min(baseDpr * zoomBoost, maxDimCap)));
       const strokes = excludeIds
         ? docRef.current.strokes.filter((s) => !excludeIds.has(s.id))
         : docRef.current.strokes;
       for (const layerId of PAD_LAYER_ORDER) {
         const off = ensureLayerCanvas(layerId);
-        renderLayerToCanvas(off, strokes, layerId, cssW, cssH, dpr);
+        renderLayerToCanvas(off, strokes, layerId, cssW, cssH, effectiveDpr);
       }
       scheduleComposite();
     },
@@ -451,15 +624,85 @@ export function PadCanvas({
     if (tool !== 'lasso' && lassoSelectionRef.current) {
       lassoSelectionRef.current = null;
       lassoPolyRef.current = [];
+      preserveLassoIdsRef.current = null;
+      setLassoSelection(null);
       rebuildAllLayerCaches();
     }
   }, [tool, rebuildAllLayerCaches]);
 
   useEffect(() => {
-    lassoSelectionRef.current = null;
-    lassoPolyRef.current = [];
+    const keepIds = preserveLassoIdsRef.current;
+    preserveLassoIdsRef.current = null;
+    if (tool === 'lasso' && keepIds && keepIds.size > 0) {
+      const existingIds = new Set(
+        doc.strokes
+          .filter((s) => keepIds.has(s.id) && s.layerId === activeLayer)
+          .map((s) => s.id)
+      );
+      const bbox = computeBBoxForStrokeIds(doc.strokes, existingIds);
+      if (existingIds.size > 0 && bbox) {
+        const nextSel: LassoSelection = { strokeIds: existingIds, bbox };
+        lassoSelectionRef.current = nextSel;
+        setLassoSelection(nextSel);
+      } else {
+        lassoSelectionRef.current = null;
+        setLassoSelection(null);
+      }
+    } else {
+      lassoSelectionRef.current = null;
+      lassoPolyRef.current = [];
+      setLassoSelection(null);
+    }
     rebuildAllLayerCaches();
-  }, [doc, layoutMode, flipHorizontal, size.width, size.height, rebuildAllLayerCaches]);
+  }, [doc, activeLayer, tool, layoutMode, flipHorizontal, size.width, size.height, rebuildAllLayerCaches]);
+
+  useEffect(() => {
+    scheduleComposite();
+  }, [zoom, panX, panY, scheduleComposite]);
+
+  useEffect(() => {
+    const curZoom = Math.max(1, zoom);
+    const timer = window.setTimeout(() => {
+      if (curZoom > 1.05) {
+        rebuildAllLayerCaches();
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [zoom, rebuildAllLayerCaches]);
+
+  // Escape key cancels active lasso selection
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && lassoSelectionRef.current) {
+        lassoSelectionRef.current = null;
+        lassoPolyRef.current = [];
+        setLassoSelection(null);
+        rebuildAllLayerCaches();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rebuildAllLayerCaches]);
+
+  // Load labTemplate image cleanly when provided
+  useEffect(() => {
+    const src = labTemplate?.enabled ? labTemplate.imageDataUrl : null;
+    if (!src) {
+      labImageRef.current = null;
+      scheduleComposite();
+      return;
+    }
+    if (labImageRef.current?.src === src) {
+      scheduleComposite();
+      return;
+    }
+    const img = new window.Image();
+    img.onload = () => {
+      labImageRef.current = { src, img };
+      scheduleComposite();
+    };
+    img.src = src;
+  }, [labTemplate, scheduleComposite]);
 
   // Load X-Ray ghost image cleanly when dataUrl changes
   useEffect(() => {
@@ -492,6 +735,40 @@ export function PadCanvas({
     scheduleComposite();
   }, [eyeVectors, showEyeVectors, scheduleComposite]);
 
+  // Ctrl/Cmd + Wheel smooth Pad zoom (handles non-passive wheel listener)
+  useEffect(() => {
+    const canvas = displayCanvasRef.current;
+    if (!canvas) return;
+    const onWheel = (ev: WheelEvent) => {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width || sizeRef.current.width || 1;
+      const h = rect.height || sizeRef.current.height || 1;
+      const cursorX = ev.clientX - rect.left;
+      const cursorY = ev.clientY - rect.top;
+      const curZ = zoomRef.current;
+      const curPX = panXRef.current;
+      const curPY = panYRef.current;
+      const factor = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZ = clampPadZoom(curZ * factor);
+      if (Math.abs(nextZ - curZ) < 1e-4) return;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const rawPanX = cursorX - cx - (cursorX - curPX - cx) * (nextZ / curZ);
+      const rawPanY = cursorY - cy - (cursorY - curPY - cy) * (nextZ / curZ);
+      const clamped = clampPadPan(rawPanX, rawPanY, nextZ, w, h);
+      onChangeZoomPanRef.current(
+        nextZ,
+        Math.abs(nextZ - 1) < 0.01 ? 0 : clamped.panX,
+        Math.abs(nextZ - 1) < 0.01 ? 0 : clamped.panY
+      );
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [layoutMode]);
+
   // Cancel any pending rAF/timers on unmount
   useEffect(() => {
     return () => {
@@ -514,9 +791,13 @@ export function PadCanvas({
     const h = rect?.height || sizeRef.current.height || 1;
     const cssX = clientX - (rect?.left ?? 0);
     const cssY = clientY - (rect?.top ?? 0);
-    const rawNormX = clamp01(cssX / w);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const ux = (cssX - panXRef.current - cx) / zoomRef.current + cx;
+    const uy = (cssY - panYRef.current - cy) / zoomRef.current + cy;
+    const rawNormX = clamp01(ux / w);
     const normX = flipRef.current ? 1 - rawNormX : rawNormX;
-    const normY = clamp01(cssY / h);
+    const normY = clamp01(uy / h);
     const p =
       Number.isFinite(pressure) && pressure > 0 ? Math.min(1, pressure) : 0.5;
     const tx = flipRef.current ? -(tiltX || 0) : tiltX || 0;
@@ -561,6 +842,7 @@ export function PadCanvas({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     event.stopPropagation();
+    onCanvasInteractStartRef.current?.();
 
     // Phase 19 landmark pin placement hook (supports mouse, pen, and single-finger touch)
     if (
@@ -582,19 +864,39 @@ export function PadCanvas({
       return;
     }
 
-    // Multi-finger touch tracking (for 2-finger Undo / 3-finger Redo & blocking palm strokes)
+    // Multi-finger touch tracking (for 2-finger pinch/pan + 2-finger Undo / 3-finger Redo & blocking palm strokes)
     if (event.pointerType === 'touch') {
       const tracker = touchTrackRef.current;
       if (tracker.active.size === 0) {
         tracker.maxFingers = 0;
         tracker.startTime = performance.now();
+        tracker.didPinch = false;
       }
       tracker.active.set(event.pointerId, {
         startX: event.clientX,
         startY: event.clientY,
+        currX: event.clientX,
+        currY: event.clientY,
         maxMove: 0,
       });
       tracker.maxFingers = Math.max(tracker.maxFingers, tracker.active.size);
+
+      if (tracker.active.size === 2) {
+        const pts = Array.from(tracker.active.values());
+        const rect = displayCanvasRef.current?.getBoundingClientRect();
+        const left = rect?.left ?? 0;
+        const top = rect?.top ?? 0;
+        tracker.pinchStartDist = Math.hypot(
+          pts[1].currX - pts[0].currX,
+          pts[1].currY - pts[0].currY
+        );
+        tracker.pinchStartMidX = (pts[0].currX + pts[1].currX) * 0.5 - left;
+        tracker.pinchStartMidY = (pts[0].currY + pts[1].currY) * 0.5 - top;
+        tracker.pinchInitZoom = zoomRef.current;
+        tracker.pinchInitPanX = panXRef.current;
+        tracker.pinchInitPanY = panYRef.current;
+        tracker.didPinch = false;
+      }
 
       if (stylusOnly) {
         return;
@@ -657,10 +959,10 @@ export function PadCanvas({
       if (
         sel &&
         sel.strokeIds.size > 0 &&
-        point[0] >= sel.bbox.minX - 0.02 &&
-        point[0] <= sel.bbox.maxX + 0.02 &&
-        point[1] >= sel.bbox.minY - 0.02 &&
-        point[1] <= sel.bbox.maxY + 0.02
+        point[0] >= sel.bbox.minX - 0.025 &&
+        point[0] <= sel.bbox.maxX + 0.025 &&
+        point[1] >= sel.bbox.minY - 0.025 &&
+        point[1] <= sel.bbox.maxY + 0.025
       ) {
         lassoDragRef.current = {
           active: true,
@@ -673,6 +975,7 @@ export function PadCanvas({
         return;
       }
       lassoSelectionRef.current = null;
+      setLassoSelection(null);
       lassoPolyRef.current = [[point[0], point[1]]];
       rebuildAllLayerCaches();
       return;
@@ -708,13 +1011,64 @@ export function PadCanvas({
     event.stopPropagation();
 
     if (event.pointerType === 'touch') {
-      const entry = touchTrackRef.current.active.get(event.pointerId);
+      const tracker = touchTrackRef.current;
+      const entry = tracker.active.get(event.pointerId);
       if (entry) {
+        entry.currX = event.clientX;
+        entry.currY = event.clientY;
         const d = Math.hypot(
           event.clientX - entry.startX,
           event.clientY - entry.startY
         );
         if (d > entry.maxMove) entry.maxMove = d;
+      }
+      if (tracker.active.size === 2) {
+        const pts = Array.from(tracker.active.values());
+        const rect = displayCanvasRef.current?.getBoundingClientRect();
+        const w = rect?.width || sizeRef.current.width || 1;
+        const h = rect?.height || sizeRef.current.height || 1;
+        const left = rect?.left ?? 0;
+        const top = rect?.top ?? 0;
+        const curDist = Math.hypot(
+          pts[1].currX - pts[0].currX,
+          pts[1].currY - pts[0].currY
+        );
+        const curMidX = (pts[0].currX + pts[1].currX) * 0.5 - left;
+        const curMidY = (pts[0].currY + pts[1].currY) * 0.5 - top;
+        const distDelta = Math.abs(curDist - tracker.pinchStartDist);
+        const midDelta = Math.hypot(
+          curMidX - tracker.pinchStartMidX,
+          curMidY - tracker.pinchStartMidY
+        );
+        if (tracker.didPinch || distDelta > 10 || midDelta > 10) {
+          tracker.didPinch = true;
+          const baseDist = Math.max(18, tracker.pinchStartDist);
+          const nextZ = clampPadZoom(
+            tracker.pinchInitZoom * (curDist / baseDist)
+          );
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+          const ratio = nextZ / Math.max(0.5, tracker.pinchInitZoom);
+          const rawPanX =
+            curMidX -
+            cx -
+            (tracker.pinchStartMidX - tracker.pinchInitPanX - cx) * ratio;
+          const rawPanY =
+            curMidY -
+            cy -
+            (tracker.pinchStartMidY - tracker.pinchInitPanY - cy) * ratio;
+          const clamped = clampPadPan(rawPanX, rawPanY, nextZ, w, h);
+          onChangeZoomPanRef.current(
+            nextZ,
+            Math.abs(nextZ - 1) < 0.01 && Math.abs(clamped.panX) < 4
+              ? 0
+              : clamped.panX,
+            Math.abs(nextZ - 1) < 0.01 && Math.abs(clamped.panY) < 4
+              ? 0
+              : clamped.panY
+          );
+        }
+        return;
       }
     }
 
@@ -816,12 +1170,15 @@ export function PadCanvas({
       tracker.active.delete(event.pointerId);
       if (tracker.active.size === 0 && !canceled) {
         const elapsed = performance.now() - tracker.startTime;
-        if (tracker.maxFingers === 2 && elapsed < 260) {
-          onUndo();
-        } else if (tracker.maxFingers === 3 && elapsed < 300) {
-          onRedo();
+        if (!tracker.didPinch) {
+          if (tracker.maxFingers === 2 && elapsed < 260) {
+            onUndo();
+          } else if (tracker.maxFingers === 3 && elapsed < 300) {
+            onRedo();
+          }
         }
         tracker.maxFingers = 0;
+        tracker.didPinch = false;
       }
     }
 
@@ -846,15 +1203,13 @@ export function PadCanvas({
         drag.dx = 0;
         drag.dy = 0;
         if (!canceled && (Math.abs(dx) > 0.002 || Math.abs(dy) > 0.002)) {
-          sel.bbox = {
-            minX: sel.bbox.minX + dx,
-            minY: sel.bbox.minY + dy,
-            maxX: sel.bbox.maxX + dx,
-            maxY: sel.bbox.maxY + dy,
-          };
-          onMoveLayerStrokes(
-            Array.from(sel.strokeIds).map((id) => ({ id, dx, dy }))
-          );
+          preserveLassoIdsRef.current = new Set(sel.strokeIds);
+          onTransformLassoStrokes({
+            type: 'move',
+            strokeIds: Array.from(sel.strokeIds),
+            dx,
+            dy,
+          });
         } else {
           rebuildAllLayerCaches();
         }
@@ -863,7 +1218,26 @@ export function PadCanvas({
 
       const poly = lassoPolyRef.current;
       lassoPolyRef.current = [];
-      if (!canceled && poly.length >= 3) {
+
+      let polyMinX = Infinity;
+      let polyMinY = Infinity;
+      let polyMaxX = -Infinity;
+      let polyMaxY = -Infinity;
+      for (const [px, py] of poly) {
+        if (px < polyMinX) polyMinX = px;
+        if (py < polyMinY) polyMinY = py;
+        if (px > polyMaxX) polyMaxX = px;
+        if (py > polyMaxY) polyMaxY = py;
+      }
+      const polySpanPx =
+        poly.length >= 2
+          ? Math.hypot(
+              (polyMaxX - polyMinX) * sizeRef.current.width,
+              (polyMaxY - polyMinY) * sizeRef.current.height
+            )
+          : 0;
+
+      if (!canceled && poly.length >= 3 && polySpanPx >= 16) {
         const matchedIds = new Set<string>();
         let minX = Infinity;
         let minY = Infinity;
@@ -901,13 +1275,21 @@ export function PadCanvas({
           }
         }
 
-        lassoSelectionRef.current =
-          matchedIds.size > 0
-            ? {
-                strokeIds: matchedIds,
-                bbox: { minX, minY, maxX, maxY },
-              }
-            : null;
+        if (matchedIds.size > 0) {
+          const nextSel: LassoSelection = {
+            strokeIds: matchedIds,
+            bbox: { minX, minY, maxX, maxY },
+          };
+          lassoSelectionRef.current = nextSel;
+          setLassoSelection(nextSel);
+        } else {
+          lassoSelectionRef.current = null;
+          setLassoSelection(null);
+          onToastRef.current('No strokes on active layer inside lasso', 'error');
+        }
+      } else {
+        lassoSelectionRef.current = null;
+        setLassoSelection(null);
       }
       scheduleComposite();
       return;
@@ -942,6 +1324,77 @@ export function PadCanvas({
 
   const isOpaque = layoutMode !== 'vellum';
 
+  const applyLassoAction = (action: 'scale-down' | 'scale-up' | 'flip-h' | 'duplicate' | 'delete' | 'done') => {
+    const sel = lassoSelection;
+    if (!sel || sel.strokeIds.size === 0) return;
+    const ids = Array.from(sel.strokeIds);
+    const cx = (sel.bbox.minX + sel.bbox.maxX) * 0.5;
+    const cy = (sel.bbox.minY + sel.bbox.maxY) * 0.5;
+
+    if (action === 'done') {
+      lassoSelectionRef.current = null;
+      lassoPolyRef.current = [];
+      setLassoSelection(null);
+      rebuildAllLayerCaches();
+      return;
+    }
+
+    if (action === 'delete') {
+      lassoSelectionRef.current = null;
+      setLassoSelection(null);
+      preserveLassoIdsRef.current = null;
+      onTransformLassoStrokes({ type: 'delete', strokeIds: ids });
+      return;
+    }
+
+    if (action === 'duplicate') {
+      const idMap: Record<string, string> = {};
+      for (const id of ids) {
+        idMap[id] = makeStrokeId();
+      }
+      preserveLassoIdsRef.current = new Set(Object.values(idMap));
+      onTransformLassoStrokes({
+        type: 'duplicate',
+        strokeIds: ids,
+        dx: 0.03,
+        dy: 0.03,
+        idMap,
+      });
+      return;
+    }
+
+    preserveLassoIdsRef.current = new Set(ids);
+    if (action === 'scale-down') {
+      onTransformLassoStrokes({ type: 'scale', strokeIds: ids, factor: 0.88, cx, cy });
+    } else if (action === 'scale-up') {
+      onTransformLassoStrokes({ type: 'scale', strokeIds: ids, factor: 1.14, cx, cy });
+    } else if (action === 'flip-h') {
+      onTransformLassoStrokes({ type: 'flipH', strokeIds: ids, cx });
+    }
+  };
+
+  let lassoPillLeft = 0;
+  let lassoPillTop = 0;
+  if (lassoSelection && lassoSelection.strokeIds.size > 0) {
+    const midNormX = (lassoSelection.bbox.minX + lassoSelection.bbox.maxX) * 0.5;
+    const effMidX = flipHorizontal ? 1 - midNormX : midNormX;
+    const rawCx = (effMidX * size.width - size.width * 0.5) * zoom + size.width * 0.5 + panX;
+    const rawTopY =
+      (lassoSelection.bbox.minY * size.height - size.height * 0.5) * zoom +
+      size.height * 0.5 +
+      panY;
+    const rawBotY =
+      (lassoSelection.bbox.maxY * size.height - size.height * 0.5) * zoom +
+      size.height * 0.5 +
+      panY;
+    lassoPillLeft = Math.round(Math.max(132, Math.min(size.width - 132, rawCx)));
+    lassoPillTop = Math.round(
+      rawTopY > 54
+        ? Math.max(10, rawTopY - 40)
+        : Math.min(size.height - 44, rawBotY + 14)
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -968,10 +1421,89 @@ export function PadCanvas({
             : xRayConfig.active && xRayAlignMode
               ? 'cursor-move'
               : tool === 'lasso'
-                ? 'cursor-crosshair'
+                ? lassoSelection
+                  ? 'cursor-grab'
+                  : 'cursor-crosshair'
                 : 'cursor-crosshair'
         }`}
       />
+      {blindCurtain && (
+        <div
+          data-testid="pad-blind-curtain-badge"
+          className="pointer-events-none absolute top-2.5 right-2.5 z-20 rounded-full border border-amber-400/40 bg-zinc-900/80 px-2.5 py-0.5 font-mono text-[9.5px] font-semibold text-amber-300 backdrop-blur-md"
+        >
+          Blind Contour Curtain
+        </div>
+      )}
+      {lassoSelection && lassoSelection.strokeIds.size > 0 && tool === 'lasso' && (
+        <div
+          role="toolbar"
+          aria-label="Lasso selection actions"
+          data-testid="pad-lasso-action-pill"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            left: lassoPillLeft,
+            top: lassoPillTop,
+            transform: 'translateX(-50%)',
+          }}
+          className="absolute z-30 flex items-center gap-0.5 rounded-full border border-emerald-400/35 bg-zinc-950/90 px-1.5 py-1 text-[10px] font-semibold text-zinc-100 shadow-xl backdrop-blur-md select-none"
+        >
+          <button
+            type="button"
+            data-testid="lasso-action-scale-down"
+            title="Scale selection smaller"
+            onClick={() => applyLassoAction('scale-down')}
+            className="rounded-full px-1.5 py-0.5 hover:bg-white/15 whitespace-nowrap"
+          >
+            Scale −
+          </button>
+          <button
+            type="button"
+            data-testid="lasso-action-scale-up"
+            title="Scale selection larger"
+            onClick={() => applyLassoAction('scale-up')}
+            className="rounded-full px-1.5 py-0.5 hover:bg-white/15 whitespace-nowrap"
+          >
+            Scale +
+          </button>
+          <button
+            type="button"
+            data-testid="lasso-action-flip-h"
+            title="Flip selection horizontally"
+            onClick={() => applyLassoAction('flip-h')}
+            className="rounded-full px-1.5 py-0.5 hover:bg-white/15 whitespace-nowrap"
+          >
+            Flip H
+          </button>
+          <button
+            type="button"
+            data-testid="lasso-action-duplicate"
+            title="Duplicate selected strokes"
+            onClick={() => applyLassoAction('duplicate')}
+            className="rounded-full px-1.5 py-0.5 hover:bg-white/15 whitespace-nowrap"
+          >
+            Dup
+          </button>
+          <button
+            type="button"
+            data-testid="lasso-action-delete"
+            title="Delete selected strokes"
+            onClick={() => applyLassoAction('delete')}
+            className="rounded-full px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/25 whitespace-nowrap"
+          >
+            Del
+          </button>
+          <button
+            type="button"
+            data-testid="lasso-action-done"
+            title="Finish selection"
+            onClick={() => applyLassoAction('done')}
+            className="rounded-full bg-emerald-500 px-2 py-0.5 text-zinc-950 hover:bg-emerald-400 whitespace-nowrap"
+          >
+            Done
+          </button>
+        </div>
+      )}
       {snapBanner && (
         <div
           data-testid="pad-straight-snap-badge"

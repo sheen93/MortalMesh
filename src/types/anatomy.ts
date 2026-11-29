@@ -47,7 +47,9 @@ export type JointsDisplayMode = 'core' | 'all' | 'hidden';
 
 export type PoseControlMode = 'fk' | 'ik';
 
-export type IKHandleId = 'hand_l' | 'hand_r' | 'foot_l' | 'foot_r' | 'pelvis';
+export type LimbIKHandleId = 'hand_l' | 'hand_r' | 'foot_l' | 'foot_r';
+
+export type IKHandleId = LimbIKHandleId | 'pelvis' | 'chest' | 'head';
 
 export const IK_HANDLE_ORDER: readonly IKHandleId[] = [
   'hand_l',
@@ -55,7 +57,15 @@ export const IK_HANDLE_ORDER: readonly IKHandleId[] = [
   'foot_l',
   'foot_r',
   'pelvis',
+  'chest',
+  'head',
 ];
+
+export function isLimbIKHandle(
+  id: IKHandleId | null | undefined
+): id is LimbIKHandleId {
+  return id === 'hand_l' || id === 'hand_r' || id === 'foot_l' || id === 'foot_r';
+}
 
 export type AxisKey = 'x' | 'y' | 'z';
 

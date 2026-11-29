@@ -41,12 +41,16 @@ function sanitizeDocument(raw: unknown): PadDocumentV1 | null {
   const obj = raw as Partial<PadDocumentV1>;
   if (obj.version !== 1 || !Array.isArray(obj.strokes)) return null;
 
-  const base = createEmptyPadDocument(obj.paperTone ?? 'white');
+  const base = createEmptyPadDocument(
+    obj.paperTone ?? 'white',
+    obj.paperGrid === 'ruled' || obj.paperGrid === 'blueprint' ? obj.paperGrid : 'off'
+  );
   return {
     version: 1,
     updatedAt:
       typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
     paperTone: obj.paperTone ?? base.paperTone,
+    paperGrid: base.paperGrid,
     layers: {
       construction: obj.layers?.construction ?? base.layers.construction,
       ink: obj.layers?.ink ?? base.layers.ink,

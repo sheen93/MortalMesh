@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BookOpenIcon,
   BoxIcon,
   GraduationCapIcon,
   PencilIcon,
@@ -25,13 +26,15 @@ const TIER_OPTIONS: ReadonlyArray<{
 }> = [
   { id: 'studio', label: 'Studio', title: '3D Figure & Posing Studio' },
   { id: 'pad', label: 'Pad', title: 'Atelier 2D Drawing Pad alongside 3D' },
-  { id: 'school', label: 'School', title: 'Anatomy School & Guided Drills' },
+  { id: 'school', label: 'School', title: 'Interactive App Tutorial, Gym & Studies' },
+  { id: 'codex', label: 'Codex', title: 'The Living Machine Anatomy Codex' },
 ];
 
 function TierIcon({ id }: { id: WorkspaceTier }) {
-  if (id === 'studio') return <BoxIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />;
-  if (id === 'pad') return <PencilIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />;
-  return <GraduationCapIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />;
+  if (id === 'studio') return <BoxIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
+  if (id === 'pad') return <PencilIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
+  if (id === 'codex') return <BookOpenIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
+  return <GraduationCapIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
 }
 
 export function WorkspaceModeBar({
@@ -66,7 +69,7 @@ export function WorkspaceModeBar({
             data-testid={`tier-btn-${opt.id}`}
             title={opt.title}
             onClick={() => onSelectTier(opt.id)}
-            className={`flex items-center gap-1 rounded-[9px] px-1.5 py-1 text-[10px] sm:px-2.5 sm:text-[11px] font-semibold transition-all duration-150 ${
+            className={`flex items-center gap-0.5 sm:gap-1 rounded-[9px] px-1.5 py-1 text-[9.5px] max-[380px]:px-1 max-[380px]:text-[9px] sm:px-2.5 sm:text-[11px] font-semibold whitespace-nowrap transition-all duration-150 ${
               active ? ui.segmentedItemActive : ui.segmentedItem
             }`}
           >
@@ -88,7 +91,7 @@ export function WorkspaceModeBar({
         top: 'calc(env(safe-area-inset-top, 0px) + 12px)',
         left: offsetLeftPx ? `calc(50% + ${offsetLeftPx}px)` : '50%',
       }}
-      className="fixed -translate-x-1/2 z-30 pointer-events-auto"
+      className="fixed -translate-x-1/2 z-[35] pointer-events-auto"
     >
       {segmented}
     </div>
