@@ -16,35 +16,43 @@ export const metadata: Metadata = {
 
 const PARTS_SUMMARY = [
   {
-    part: 'Part I · Spatial Blueprint (Chapters 1–3 · Free Preview)',
+    part: 'Part I · Spatial & Anatomical Foundations (Ch. 1–3 · Free 5-Step Lessons + Labs)',
     bullets: [
-      'Ch. 01 · Look, Lock & Redraw Blind (Zone A -> Zone B Blind Recall)',
-      'Ch. 02 · Turnaround Volume & Coin-Stack Foreshortening Rings (Crimson -> Amber -> Cobalt)',
-      'Ch. 03 · All 28 Bony GPS Pins & Femur/Tibia Red/Blue Skeleton Armor',
+      'Ch. 01 · Three-Edge Law — Hard Bone, Firm Muscle & Soft Fat Contours',
+      'Ch. 02 · Functional Joint Alphabet & Mechanical Synovial Dictionary',
+      'Ch. 03 · 28 Subcutaneous Skeletal Landmarks Map (Spine, Torso & Distal Steps)',
     ],
   },
   {
-    part: 'Part II · Axial Engine (Chapters 4–6)',
+    part: 'Part II · The Axial Skeleton & Head (Ch. 4–6)',
     bullets: [
-      'Ch. 04 · 3-Color S-Curve Spine (Cervical Ochre / Thoracic Cobalt / Lumbar Emerald)',
-      'Ch. 05 · Pelvic Bucket & Rib Twist 4-View Top-Down Turnaround',
-      'Ch. 06 · Neck Cylinder & Sternocleidomastoid V-Rope Tension',
+      'Ch. 04 · S-Curve Spine — Green Cervical / Red Thoracic / Blue Lumbar',
+      'Ch. 05 · Rib-Egg, Pelvic-Bucket & Bicycle Handlebar Clavicles',
+      'Ch. 06 · 22° Neck Cylinder, TMJ Hinge-Glide & Trailing SCM V-Strap',
     ],
   },
   {
-    part: 'Part III · Upper Limb Mechanics (Chapters 7–9)',
+    part: 'Part III · The Upper Extremity (Ch. 7–9)',
     bullets: [
-      'Ch. 07 · 2:1 Scapulohumeral Shoulder Engine (0 deg <-> 180 deg Clavicle Crane)',
-      'Ch. 08 · Red Radius Crossing Blue Ulna + Brachioradialis Spiral',
-      'Ch. 09 · Hand Palm Keystone & Wrist Styloid Steps',
+      'Ch. 07 · Floating Shoulder Rig & Live 2:1 Scapulohumeral Rhythm (0–180°)',
+      'Ch. 08 · Chain-Link Arms & Windshield-Wiper Forearm Crossover',
+      'Ch. 09 · Fearless Hands — Mitt-to-Grip 4-Step Method & Webbing Slope',
     ],
   },
   {
-    part: 'Part IV · Lower Limb Locomotion & Synthesis (Chapters 10–15)',
+    part: 'Part IV · The Lower Extremity (Ch. 10–12)',
     bullets: [
-      'Ch. 10 · Trochanter Lever & Abductor/Sartorius Guywires',
-      'Ch. 11 · Knee Stair-Step & Apricot Hoffa Fat Pad Compression',
-      'Ch. 12–15 · Ankle Diagonal Tripod, Mass Wrap, Dynamic Balance & Blind Capstone',
+      'Ch. 10 · Pelvis, Hip Gimbal & Red-Femur / Blue-Shin Q-Angle Sweep',
+      'Ch. 11 · Locking Knee & Secret Apricot Hoffa Fat Cushion Venting',
+      'Ch. 12 · Asymmetric Ankles & Grounded Plantar Foot Tripod',
+    ],
+  },
+  {
+    part: 'Part V · Living Integration & Synthesis (Ch. 13–15)',
+    bullets: [
+      'Ch. 13 · Dynamic Kinetic Chains — Crossed Anterior & Posterior Slings',
+      'Ch. 14 · Foreshortening — Stacked Coin Ellipses & T-Overlap Priority',
+      'Ch. 15 · Living Synthesis & Rule of 30 Two-Value Massing (Notan)',
     ],
   },
 ];
@@ -77,16 +85,16 @@ export default function AnatomySchoolCodexPage() {
             The Living Machine: 15-Chapter Interactive Anatomy Codex
           </h1>
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-            Study living human biomechanics directly inside the 3D Studio + 2D Study Pad. Scrub
-            real 2:1 clavicle lift, inspect 28 surface bony GPS pins, solve 5 procedural Pad labs,
-            and cement recall with 11 Studio Sheets & the offline Pocket Desk Deck.
+            Master artistic anatomy in 3D and 2D with <strong>5-Step Interactive Guided Lessons</strong>{' '}
+            (Concept → Live SVG Mechanics → Muscle Action States → Forensic 3D Trap vs. Fix → 30s Palpation → Practice Lab),
+            paired with live 2:1 shoulder coupling, 28 surface bony GPS pins, 11 Studio Sheets, and the offline Pocket Desk Deck.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Link
-              href="/?mode=codex"
+              href="/?mode=codex&chapter=ch-01"
               className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 transition-colors"
             >
-              Open Living Machine Codex (Ch. 1–3 Free)
+              Start Free 5-Step Codex (Ch. 1–3)
             </Link>
             <Link
               href="/?mode=school"
@@ -132,7 +140,7 @@ export default function AnatomySchoolCodexPage() {
             href="/?mode=codex&chapter=ch-01"
             className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 transition-colors"
           >
-            Start Free Ch. 1 Blind Recall →
+            Start Free 5-Step Guided Lesson →
           </Link>
         </section>
       </div>

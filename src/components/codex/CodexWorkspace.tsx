@@ -15,7 +15,7 @@ import {
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { StudioThemeId } from '@/types/anatomy';
 import type {
-  CodexChapterId,
+  CodexChapterMode,
   CodexChapterSpec,
   CodexEntitlementRecord,
   CodexPartId,
@@ -23,7 +23,10 @@ import type {
   CodexStudioSheetSpec,
 } from '@/types/codex';
 import { isChapterUnlocked } from '@/utils/codexEntitlement';
-import { getTodaysRecallDrill } from '@/utils/codexProgress';
+import {
+  getChapterProgressSummary,
+  getTodaysRecallDrill,
+} from '@/utils/codexProgress';
 
 export interface CodexWorkspaceProps {
   studioTheme: StudioThemeId;
@@ -33,7 +36,7 @@ export interface CodexWorkspaceProps {
   progress: CodexProgressState;
   onLaunchChapter: (
     chapter: CodexChapterSpec,
-    pocketSurface?: 'studio' | 'pad'
+    initialMode?: CodexChapterMode
   ) => void;
   onLaunchSheet: (
     sheet: CodexStudioSheetSpec,
@@ -46,10 +49,11 @@ export interface CodexWorkspaceProps {
 type CodexHubTab = 'chapters' | 'sheets' | 'deck';
 
 const PART_ORDER: ReadonlyArray<{ id: CodexPartId; label: string }> = [
-  { id: 'I', label: 'Part I · Spatial Blueprint (Free Preview)' },
-  { id: 'II', label: 'Part II · Axial Engine' },
-  { id: 'III', label: 'Part III · Upper Limb Mechanics' },
-  { id: 'IV', label: 'Part IV · Locomotion & Synthesis' },
+  { id: 'I', label: 'Part I · Spatial & Anatomical Foundations (Free Preview)' },
+  { id: 'II', label: 'Part II · The Axial Skeleton & Head' },
+  { id: 'III', label: 'Part III · The Upper Extremity' },
+  { id: 'IV', label: 'Part IV · The Lower Extremity' },
+  { id: 'V', label: 'Part V · Living Integration & Synthesis' },
 ];
 
 export function CodexWorkspace({
@@ -65,8 +69,6 @@ export function CodexWorkspace({
 }: CodexWorkspaceProps) {
   const { ui } = STUDIO_THEMES[studioTheme];
   const [activeTab, setActiveTab] = useState<CodexHubTab>('chapters');
-  const [selectedPocketChapterId, setSelectedPocketChapterId] =
-    useState<CodexChapterId>('ch-01');
 
   const unlocked = Boolean(entitlement?.unlocked);
   const todaysRecall = useMemo(
@@ -74,26 +76,15 @@ export function CodexWorkspace({
     [progress, unlocked]
   );
 
-  const selectedPocketChapter = useMemo(
-    () =>
-      CODEX_CHAPTERS.find((c) => c.id === selectedPocketChapterId) ??
-      CODEX_CHAPTERS[0],
-    [selectedPocketChapterId]
-  );
-
   const handleAttemptChapter = (
     chapter: CodexChapterSpec,
-    pocketSurface?: 'studio' | 'pad'
+    initialMode: CodexChapterMode = 'learn'
   ) => {
     if (!isChapterUnlocked(chapter, entitlement)) {
       onOpenUnlockModal(`Ch. ${chapter.number} · ${chapter.title}`);
       return;
     }
-    if (isCompact && !pocketSurface) {
-      setSelectedPocketChapterId(chapter.id);
-      return;
-    }
-    onLaunchChapter(chapter, pocketSurface);
+    onLaunchChapter(chapter, initialMode);
   };
 
   const handleAttemptSheet = (
@@ -230,58 +221,14 @@ export function CodexWorkspace({
                 <button
                   type="button"
                   data-testid="codex-launch-todays-recall"
-                  onClick={() => onLaunchChapter(todaysRecall.chapter, isCompact ? 'studio' : undefined)}
+                  onClick={() => onLaunchChapter(todaysRecall.chapter, 'learn')}
                   className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${ui.pillButtonActive}`}
                 >
-                  {isCompact ? 'Launch Pocket Lab' : 'Launch 50/50 Studio + Pad'}
+                  Start 5-Step Lesson →
                 </button>
               </div>
 
-              {/* Phone (< 768px) Pocket Micro-Brief Card */}
-              {isCompact && (
-                <div
-                  data-testid="codex-pocket-micro-brief"
-                  className={`rounded-2xl border p-4 space-y-3 ${ui.card}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-blue-500">
-                      Pocket Micro-Brief · Ch. {selectedPocketChapter.number}
-                    </span>
-                    <span className={`font-mono text-[10px] ${ui.textMuted}`}>
-                      {selectedPocketChapter.durationMin} min
-                    </span>
-                  </div>
-                  <h3 className={`text-sm font-bold ${ui.textPrimary}`}>
-                    {selectedPocketChapter.title}
-                  </h3>
-                  <p className={`text-xs ${ui.textSecondary}`}>
-                    {selectedPocketChapter.pocketMicroBrief}
-                  </p>
-                  <div className={`rounded-xl border p-2.5 text-[11px] ${ui.panel} ${ui.textSecondary}`}>
-                    <strong>30s Palpation:</strong> {selectedPocketChapter.palpation30s}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      data-testid="codex-pocket-inspect-btn"
-                      onClick={() => handleAttemptChapter(selectedPocketChapter, 'studio')}
-                      className={`rounded-xl px-3 py-2 text-xs font-bold ${ui.pillButtonActive}`}
-                    >
-                      1. Inspect 3D Plate
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="codex-pocket-draw-btn"
-                      onClick={() => handleAttemptChapter(selectedPocketChapter, 'pad')}
-                      className={`rounded-xl px-3 py-2 text-xs font-bold ${ui.pillButton}`}
-                    >
-                      2. Draw on Pad
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* 15 Chapters organized by Parts I..IV */}
+              {/* 15 Chapters organized by Parts I..V */}
               <div className="space-y-5 pb-6">
                 {PART_ORDER.map((part) => {
                   const list = CODEX_CHAPTERS.filter((c) => c.part === part.id);
@@ -293,14 +240,18 @@ export function CodexWorkspace({
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                         {list.map((ch) => {
                           const canOpen = isChapterUnlocked(ch, entitlement);
-                          const recallRec = progress.recallByChapter[ch.id];
-                          const isDone = progress.completedChapters.includes(ch.id);
+                          const summary = getChapterProgressSummary(progress, ch.id);
+                          const stepsCount = summary.stepsViewed.length;
+                          const lessonLabel = !canOpen
+                            ? 'Unlock Full Codex'
+                            : summary.lessonCompleted
+                              ? 'Review Lesson'
+                              : stepsCount > 0
+                                ? `Resume (${stepsCount}/5)`
+                                : 'Start Lesson';
                           return (
-                            <button
+                            <div
                               key={ch.id}
-                              type="button"
-                              data-testid={`codex-chapter-${ch.id}`}
-                              onClick={() => handleAttemptChapter(ch)}
                               className={`text-left rounded-2xl border p-3.5 transition-all flex flex-col justify-between gap-2.5 ${ui.card} hover:border-blue-500/50`}
                             >
                               <div className="space-y-1.5">
@@ -331,17 +282,61 @@ export function CodexWorkspace({
                                 </p>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-1 pt-1 text-[10px]">
-                                <span className={`font-mono ${ui.textMuted}`}>
-                                  {ch.scrubber.label} · {ch.labTemplate}
-                                </span>
-                                {isDone && (
-                                  <span className="font-semibold text-emerald-500">
-                                    ✓ {recallRec?.bestAccuracy ? `${recallRec.bestAccuracy}%` : 'Done'}
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                  <span className={`font-mono ${ui.textMuted}`}>
+                                    {ch.scrubber.label} · ~{ch.durationMin}m
                                   </span>
-                                )}
+                                  <div className="flex items-center gap-1.5 font-semibold">
+                                    {stepsCount > 0 && (
+                                      <span
+                                        data-testid={`codex-lesson-badge-${ch.id}`}
+                                        className={
+                                          summary.lessonCompleted
+                                            ? 'text-emerald-500'
+                                            : 'text-amber-500'
+                                        }
+                                      >
+                                        Lesson {stepsCount}/5
+                                      </span>
+                                    )}
+                                    {summary.labCompleted && (
+                                      <span
+                                        data-testid={`codex-lab-badge-${ch.id}`}
+                                        className="text-sky-500"
+                                      >
+                                        · Lab Done
+                                        {summary.bestEyeScore !== null
+                                          ? ` (${summary.bestEyeScore}%)`
+                                          : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    data-testid={`codex-chapter-${ch.id}`}
+                                    onClick={() => handleAttemptChapter(ch, 'learn')}
+                                    className={`flex-1 rounded-xl px-3 py-1.5 text-center text-xs font-bold transition-colors ${ui.pillButtonActive}`}
+                                  >
+                                    {lessonLabel}
+                                  </button>
+                                  {canOpen && (
+                                    <button
+                                      type="button"
+                                      data-testid={`codex-chapter-lab-${ch.id}`}
+                                      onClick={() => handleAttemptChapter(ch, 'practice')}
+                                      title="Jump straight to Pad Practice Lab"
+                                      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${ui.pillButton}`}
+                                    >
+                                      Lab
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -428,7 +423,7 @@ export function CodexWorkspace({
                 onOpenUnlock={onOpenUnlockModal}
                 onJumpToChapter={(chapterId) => {
                   const found = CODEX_CHAPTERS.find((c) => c.id === chapterId);
-                  if (found) handleAttemptChapter(found, isCompact ? 'studio' : undefined);
+                  if (found) handleAttemptChapter(found, 'learn');
                 }}
               />
             </div>

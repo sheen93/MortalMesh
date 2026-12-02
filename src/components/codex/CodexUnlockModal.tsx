@@ -85,10 +85,10 @@ export function CodexUnlockModal({
         </div>
 
         <ul className={`space-y-1.5 rounded-xl border p-3 text-xs ${ui.card} ${ui.textSecondary}`}>
-          <li>• Chapters 4–15: Axial Spine, 2:1 Shoulder, X-Bone Forearm, Hip & Knee Mechanics</li>
-          <li>• 11 Interactive Edition 2 Studio Sheets + Blind Recall Scoring</li>
-          <li>• Full Pocket Desk Deck (28 Bony GPS Pins, 36 Muscles, AAOS ROM & 4 Rulers)</li>
-          <li>• Works 100% Offline once activated on this browser</li>
+          <li>• 15 Full Interactive 5-Step Lessons + Live Inline SVG Biomechanical Schematics</li>
+          <li>• Live 3D Forensic Trap vs. Fix Engine, Muscle State Cards &amp; 30s Real-Body Palpation</li>
+          <li>• 11 Interactive Edition 2 Studio Turnaround Sheets + Blind Recall Scoring</li>
+          <li>• Full Pocket Desk Deck (28 Bony GPS Pins, 36 Muscles, AAOS ROM) — Lifetime Offline Access</li>
         </ul>
 
         <div className="space-y-2">

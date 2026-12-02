@@ -1,7 +1,9 @@
 import type {
   CodexChapterId,
+  CodexChapterProgress,
   CodexChapterSpec,
   CodexLabTemplateId,
+  CodexLessonStepId,
   CodexProgressState,
   CodexRecallEntry,
   CodexSheetId,
@@ -19,6 +21,7 @@ export function createDefaultCodexProgress(): CodexProgressState {
     completedChapters: [],
     completedSheets: [],
     recallByChapter: {},
+    chapterProgressById: {},
     savedStudies: [],
   };
 }
@@ -42,6 +45,10 @@ export function loadCodexProgress(): CodexProgressState {
       recallByChapter:
         parsed.recallByChapter && typeof parsed.recallByChapter === 'object'
           ? parsed.recallByChapter
+          : {},
+      chapterProgressById:
+        parsed.chapterProgressById && typeof parsed.chapterProgressById === 'object'
+          ? parsed.chapterProgressById
           : {},
       savedStudies: Array.isArray(parsed.savedStudies)
         ? parsed.savedStudies.slice(0, MAX_SAVED_STUDIES)
@@ -101,6 +108,17 @@ export function recordCodexPractice(
   const completedSet = new Set<CodexChapterId>(current.completedChapters);
   completedSet.add(chapterId);
 
+  const prevChapterProg = current.chapterProgressById?.[chapterId];
+  const nextChapterProg: CodexChapterProgress = {
+    chapterId,
+    lessonStepsViewed: prevChapterProg?.lessonStepsViewed ?? [],
+    lessonCompleted: prevChapterProg?.lessonCompleted ?? false,
+    labCompleted: true,
+    bestEyeScore: bestAccuracy,
+    reviewIntervalDays: intervalDays,
+    nextReviewAt: entry.nextDueAt,
+  };
+
   const next: CodexProgressState = {
     ...current,
     lastChapterId: chapterId,
@@ -109,9 +127,80 @@ export function recordCodexPractice(
       ...current.recallByChapter,
       [chapterId]: entry,
     },
+    chapterProgressById: {
+      ...(current.chapterProgressById ?? {}),
+      [chapterId]: nextChapterProg,
+    },
   };
   saveCodexProgress(next);
   return next;
+}
+
+export function recordCodexLessonStep(
+  current: CodexProgressState,
+  chapterId: CodexChapterId,
+  stepId: CodexLessonStepId,
+  options?: { markCompleted?: boolean }
+): CodexProgressState {
+  const prevChapterProg = current.chapterProgressById?.[chapterId];
+  const prevRecall = current.recallByChapter[chapterId];
+  const viewedSet = new Set<CodexLessonStepId>(
+    prevChapterProg?.lessonStepsViewed ?? []
+  );
+  viewedSet.add(stepId);
+  const lessonStepsViewed = Array.from(viewedSet);
+  const lessonCompleted =
+    Boolean(prevChapterProg?.lessonCompleted) ||
+    lessonStepsViewed.length >= 5 ||
+    Boolean(options?.markCompleted);
+
+  const nextChapterProg: CodexChapterProgress = {
+    chapterId,
+    lessonStepsViewed,
+    lessonCompleted,
+    labCompleted:
+      Boolean(prevChapterProg?.labCompleted) || Boolean(prevRecall),
+    bestEyeScore:
+      prevChapterProg?.bestEyeScore ?? prevRecall?.bestAccuracy ?? null,
+    reviewIntervalDays:
+      prevChapterProg?.reviewIntervalDays ?? prevRecall?.intervalDays ?? null,
+    nextReviewAt:
+      prevChapterProg?.nextReviewAt ?? prevRecall?.nextDueAt ?? null,
+  };
+
+  const next: CodexProgressState = {
+    ...current,
+    lastChapterId: chapterId,
+    chapterProgressById: {
+      ...(current.chapterProgressById ?? {}),
+      [chapterId]: nextChapterProg,
+    },
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function getChapterProgressSummary(
+  state: CodexProgressState,
+  chapterId: CodexChapterId
+): {
+  stepsViewed: CodexLessonStepId[];
+  lessonCompleted: boolean;
+  labCompleted: boolean;
+  bestEyeScore: number | null;
+  reviewIntervalDays: 1 | 4 | 14 | null;
+  nextReviewAt: number | null;
+} {
+  const prog = state.chapterProgressById?.[chapterId];
+  const recall = state.recallByChapter[chapterId];
+  return {
+    stepsViewed: prog?.lessonStepsViewed ?? [],
+    lessonCompleted: Boolean(prog?.lessonCompleted),
+    labCompleted: Boolean(prog?.labCompleted || recall),
+    bestEyeScore: prog?.bestEyeScore ?? recall?.bestAccuracy ?? null,
+    reviewIntervalDays: prog?.reviewIntervalDays ?? recall?.intervalDays ?? null,
+    nextReviewAt: prog?.nextReviewAt ?? recall?.nextDueAt ?? null,
+  };
 }
 
 export function markSheetCompleted(

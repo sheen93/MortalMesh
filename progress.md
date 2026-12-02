@@ -702,3 +702,36 @@ Configure the following environment variables in Vercel before enabling live sto
 
 
 
+
+---
+
+## 21. Phase 23: `Codex` 5-Step Interactive `Learn → Practice` Lesson Engine (Milestones 57–59)
+
+### 21.1 Delivered Architecture
+
+- **Milestone 57 — Curriculum Content Engine & 15 Live Inline SVG Biomechanical Schematics (`src/types/codex.ts`, `src/data/livingMachine/chapters.ts`, `src/data/livingMachine/lessonContent.ts`, `src/components/codex/LessonSchematics.tsx`):**
+  - Extended `src/types/codex.ts` with `CodexPartId` (`'I' | 'II' | 'III' | 'IV' | 'V'`), `'fisheye-coin-stack'` / `'body-mass-notan'` scrubbers, `CodexLessonStepId` (`concept | mechanics | states | forensic | palpation`), `CodexChapterMode` (`learn | practice`), `CodexForensicToggle` (`trap | fix`), `CodexSchematicId` (15 IDs), `CodexLessonModule`, and backward-compatible `CodexChapterProgress` (`chapterProgressById`).
+  - Aligned all **15 Living Machine Chapters (`ch-01..ch-15`)** across Parts I–V in `src/data/livingMachine/chapters.ts` while preserving existing lab templates, 28 pins, turnaround panels, and ROM coupling behavior.
+  - Authored lazy `src/data/livingMachine/lessonContent.ts` (`CODEX_LESSONS` / `getCodexLesson`) delivering structured pedagogical content across all 5 steps (75 steps total) for all 15 chapters, with `Trap vs Fix` joint deltas verified against `JOINT_LIMITS` (`ch-07` setting `disableCouplingOnTrap: true`).
+  - Built pure vector `<LessonSchematic />` (`src/components/codex/LessonSchematics.tsx`, `viewBox="0 0 360 150"`, theme-aware) across all **15 biomechanical schematics**, featuring live `scrubberValue` animation (`scapulohumeral-2-1` with `data-svg-clavicle-deg`, `radius-ulna-crossover`, `knee-screw-home-triad`, `spine-3-color`, `coin-stack-t-junctions`, and `rule-of-30-notan`) with zero PDFs or heavy textbook raster assets added to `public/`.
+
+- **Milestone 58 — Unified `Learn ↔ Practice Lab` Lesson Player (`src/components/codex/CodexLessonPlayer.tsx`, `src/components/codex/CodexOverlayBar.tsx`, `src/app/page.tsx`):**
+  - Built lazy `CodexLessonPlayer` (`next/dynamic` `ssr: false`) rendering beside the 3D Studio in a crisp `50/50` split (`>= 768px`) and in a stacked `56%` sheet below the `44%` rotatable 3D viewport on phones (`< 768px`, hiding `<StudioDock>` in mobile `Learn` mode while keeping `<StudioRightRail>` strictly at `4` icons).
+  - Step 1 clickable Layer Cards flip 3D Plates (`1. Shape` / `2. Red Bones` / `3. Color Wrap` / `4. Ink & Edge`); Step 2 links `<LessonSchematic />` synchronously to the live 3D scrubber; Step 3 (`Neutral | Contracted | Stretched`) and Step 5 (`1 Hz` `30s Palpation` countdown timer) operate purely in local React DOM state emitting **`0` idle WebGL draws**; Step 4 (`[X] Common Trap` vs `[+] Surgical Fix`) drives live 3D poses and toggles `2:1` clavicle coupling cleanly on Ch. 7.
+  - Upgraded `CodexOverlayBar` with universal `Learn (5 Steps) | Practice Lab` segmented controls, **`Chapters ▾`** quick-jump dropdown with lock/progress pills, `‹ / ›` navigation, and preserved Pad strokes seamlessly across `Practice Lab -> Learn -> Practice Lab` mode toggles via `pendingCodexPadRestoreRef` / `padBridgeReadyVersion` in `src/app/page.tsx` (plus Ch. 6 `planarHeadEnabled` and `fisheye-coin-stack` / `body-mass-notan` live scrubbers).
+
+- **Milestone 59 — Dual Progress Tracking, Unlock Clarity & `/anatomy-school` Update (`src/utils/codexProgress.ts`, `src/components/codex/CodexWorkspace.tsx`, `src/components/codex/CodexUnlockModal.tsx`, `src/app/anatomy-school/page.tsx`):**
+  - Extended `mortal-mesh:codex:v1` (`loadCodexProgress`, `recordCodexLessonStep`, `getChapterProgressSummary`, `recordCodexPractice`) to store dual `Lesson X/5` completion alongside `Lab Done` / eye scores / `1d -> 4d -> 14d` Spaced Recall with backward compatibility.
+  - Upgraded `CodexWorkspace` to 5 parts (`I..V`), dual `Lesson X/5` + `Lab Done` badges, primary `Start / Resume / Review Lesson` + secondary `Lab` shortcut on unlocked cards, removed obsolete phone `codex-pocket-micro-brief`, updated `CodexUnlockModal` feature summary, and updated `/anatomy-school` SEO landing copy linking cleanly to `/?mode=codex&chapter=ch-01`.
+
+### 21.2 Phase 23 Final Audit & QA Results
+
+- **Static & Bundle Audit:**
+  - `npx tsc --noEmit`: Exited `0`.
+  - `node scripts/validatePoses.mjs`: `VALIDATED 50 POSES (categories={"foundation":5,"classical":10,"action":10,"combat":8,"dance":8,"gesture":9}) + 12x2 HAND GESTURES (0 ROM/bone violations)`.
+  - `grep -rn "console\.log" src/`: `0` matches; `du -sh public/models`: `4.2M`; zero PDFs or textbook rasters in `public/`.
+  - `rm -rf .next && npm run build`: Exited `0`, generating `73/73` routes (`/` `474 kB` / `562 kB` First Load JS; `CodexLessonPlayer`, `CODEX_LESSONS`, and `LessonSchematics` split strictly into lazy async chunk `.next/static/chunks/655.fe7271f9710b7a70.js` `95 KB` with `0` bytes leaked into `app/page-*.js`; `public/sw-precache.json` `version=d48484eae296` precaching `40` core URLs cleanly).
+- **Production Chrome CDP QA (`verify_phase23_cdp.mjs` on `npx next start -p 3024`):** Exited `0` (`ALL PHASE 23 CDP QA GATES PASSED`, `0` console/page/network errors):
+  - Confirmed Ch. 1–3 open unlocked directly into `CodexLessonPlayer` Step 1 (`Learn`); Ch. 7 paywall activated `MM-CODEX-TEST-2026`; all **15 chapters (`ch-01..ch-15`, 75 interactive steps, 15 inline SVGs)** rendered cleanly via the `Chapters ▾` jump menu.
+  - Ch. 7 live sync: scrubbing `0° -> 180°` drove both 3D `clavicle_l.x` (`0° -> 30°`) and SVG `data-svg-clavicle-deg` (`0° -> 30°`); Step 3 state toggles (`Neutral | Contracted | Stretched`) emitted `0` idle WebGL draws; Step 4 `[X] Common Trap` flattened clavicle (`0°`) vs `[+] Surgical Fix` (`30°`); Step 5 `30s` timer counted `30s -> 29s` with `0` idle WebGL draws; sketching on Pad Lab emitted `0` WebGL draws (`delta = 0`), and `Practice Lab -> Learn -> Practice Lab` toggle preserved strokes identically (`391040px === 391040px`) with `lessonStepsViewed.length === 5` & `lessonCompleted === true` persisted in `mortal-mesh:codex:v1`.
+  - **7-Viewport & Offline Mode Proof:** Verified zero horizontal overflow, zero HUD/card/ViewCube collisions, `StudioRightRail` strictly `4` icons, clean `School` isolation, and Exit -> Hub -> Studio WIP restoration across `1440×900`, `1280×800`, `800×1280`, `915×412`, `412×915`, `384×760`, and `360×740` (stacked `Learn` + `Practice Lab`), plus true **Offline Mode** reload launching Ch. 8 and Ch. 11 through all 5 steps + SVGs + `Trap vs Fix` + `Practice Lab` cleanly offline (`task-7899` port `3024` daemon stopped cleanly).

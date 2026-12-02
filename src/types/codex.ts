@@ -57,8 +57,51 @@ export type CodexLabTemplateId =
   | 'turnaround-grid'
   | 'pin-gps-drop';
 
-/** Four progressive parts of "The Living Machine". */
-export type CodexPartId = 'I' | 'II' | 'III' | 'IV';
+/** Five progressive parts of "The Living Machine". */
+export type CodexPartId = 'I' | 'II' | 'III' | 'IV' | 'V';
+
+export type CodexLessonStepId =
+  | 'concept'
+  | 'mechanics'
+  | 'states'
+  | 'forensic'
+  | 'palpation';
+
+export interface CodexLessonStepMeta {
+  id: CodexLessonStepId;
+  number: 1 | 2 | 3 | 4 | 5;
+  shortLabel: string;
+  label: string;
+}
+
+export const CODEX_LESSON_STEPS: ReadonlyArray<CodexLessonStepMeta> = [
+  { id: 'concept', number: 1, shortLabel: '1.Concept', label: '1. Concept' },
+  { id: 'mechanics', number: 2, shortLabel: '2.Mechanics', label: '2. Mechanics' },
+  { id: 'states', number: 3, shortLabel: '3.States', label: '3. States' },
+  { id: 'forensic', number: 4, shortLabel: '4.Trap/Fix', label: '4. Trap vs Fix' },
+  { id: 'palpation', number: 5, shortLabel: '5.Palpate', label: '5. Palpation' },
+];
+
+export type CodexChapterMode = 'learn' | 'practice';
+
+export type CodexForensicToggle = 'trap' | 'fix';
+
+export type CodexSchematicId =
+  | 'edge-hierarchy'
+  | 'synovial-joints-rom'
+  | '28-pins-map'
+  | 'spine-3-color'
+  | 'clavicle-handlebar'
+  | 'tmj-hinge-glide'
+  | 'scapulohumeral-2-1'
+  | 'radius-ulna-crossover'
+  | 'hand-mitt-webbing'
+  | 'pelvis-q-angle'
+  | 'knee-screw-home-triad'
+  | 'ankle-mortise-tripod'
+  | 'kinetic-chain-spiral'
+  | 'coin-stack-t-junctions'
+  | 'rule-of-30-notan';
 
 export type CodexChapterId =
   | 'ch-01'
@@ -96,7 +139,9 @@ export type CodexScrubberKind =
   | 'knee-flexion'
   | 'torso-twist'
   | 'rib-pelvis-tilt'
-  | 'neck-gaze';
+  | 'neck-gaze'
+  | 'fisheye-coin-stack'
+  | 'body-mass-notan';
 
 export type CodexViewSnapId =
   | 'front'
@@ -277,12 +322,93 @@ export interface CodexStudyCapture {
   compositeDataUrl: string;
 }
 
+export interface CodexChapterProgress {
+  chapterId: CodexChapterId;
+  lessonStepsViewed: CodexLessonStepId[];
+  lessonCompleted: boolean;
+  labCompleted: boolean;
+  bestEyeScore: number | null;
+  reviewIntervalDays: 1 | 4 | 14 | null;
+  nextReviewAt: number | null;
+}
+
+export interface CodexLessonModule {
+  chapterId: CodexChapterId;
+  step1Concept: {
+    hook: string;
+    coreLaw: string;
+    threeLayers: {
+      layer1Armature: string;
+      layer2Muscles: string;
+      layer3SkinFat: string;
+    };
+    visualTakeaway: string;
+    defaultPlateStep: CodexVisualStep;
+  };
+  step2Mechanics: {
+    title: string;
+    schematicId: CodexSchematicId;
+    clinicalSummary: string;
+    romBadges: Array<{
+      label: string;
+      value: string;
+      tone: 'bone' | 'flexor' | 'extensor' | 'stabilizer' | 'spiral' | 'fat';
+    }>;
+    scrubberPrompt: string;
+    cameraCue?: {
+      pos: [number, number, number];
+      target: [number, number, number];
+    };
+  };
+  step3States: {
+    title: string;
+    edgeRule: {
+      hard: string;
+      firm: string;
+      soft: string;
+    };
+    movers: Array<{
+      name: string;
+      familyColor: string;
+      familyLabel: string;
+      neutral: string;
+      contracted: string;
+      stretched: string;
+    }>;
+    overlapStacks: Array<{
+      pose: string;
+      stackOrder: string;
+      quickFix: string;
+    }>;
+  };
+  step4Forensic: {
+    trapTitle: string;
+    trapSymptom: string;
+    trapCause: string;
+    surgicalFix: string;
+    trapPoseDelta: Record<string, [number, number, number]>;
+    fixPoseDelta: Record<string, [number, number, number]>;
+    trapVisualNote: string;
+    fixVisualNote: string;
+    disableCouplingOnTrap?: boolean;
+  };
+  step5Palpation: {
+    title: string;
+    durationSec: 30;
+    bodyCue: string;
+    feelWhat: string;
+    labBridgeLine: string;
+    missionChecklist: string[];
+  };
+}
+
 export interface CodexProgressState {
   version: 1;
   lastChapterId: CodexChapterId;
   completedChapters: CodexChapterId[];
   completedSheets: CodexSheetId[];
   recallByChapter: Partial<Record<CodexChapterId, CodexRecallEntry>>;
+  chapterProgressById?: Partial<Record<CodexChapterId, CodexChapterProgress>>;
   savedStudies: CodexStudyCapture[];
 }
 

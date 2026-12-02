@@ -123,8 +123,12 @@ import {
   CODEX_VISUAL_STEPS,
   DEFAULT_CODEX_VISUAL_CONFIG,
   type CodexChapterId,
+  type CodexChapterMode,
   type CodexChapterSpec,
   type CodexEntitlementRecord,
+  type CodexForensicToggle,
+  type CodexLessonModule,
+  type CodexLessonStepId,
   type CodexProgressState,
   type CodexScrubberKind,
   type CodexStudioSheetSpec,
@@ -137,6 +141,7 @@ import {
   createDefaultCodexProgress,
   loadCodexProgress,
   markSheetCompleted,
+  recordCodexLessonStep,
   recordCodexPractice,
   saveCodexStudyCapture,
 } from '@/utils/codexProgress';
@@ -162,6 +167,13 @@ const CodexUnlockModal = dynamic(
   () =>
     import('@/components/codex/CodexUnlockModal').then(
       (m) => m.CodexUnlockModal
+    ),
+  { ssr: false }
+);
+const CodexLessonPlayer = dynamic(
+  () =>
+    import('@/components/codex/CodexLessonPlayer').then(
+      (m) => m.CodexLessonPlayer
     ),
   { ssr: false }
 );
@@ -382,12 +394,16 @@ export default function HomePage() {
   const [activeCodexSession, setActiveCodexSession] = useState<{
     chapter: CodexChapterSpec;
     sheet: CodexStudioSheetSpec | null;
+    mode: CodexChapterMode;
+    lessonStep: CodexLessonStepId;
+    forensicMode: CodexForensicToggle | null;
     activeStep: CodexVisualStep;
     scrubberValue: number;
     pocketSurface: 'studio' | 'pad';
     activeTurnaroundPanelId: string | null;
     forensicFixed: boolean;
   } | null>(null);
+  const [padBridgeReadyVersion, setPadBridgeReadyVersion] = useState(0);
   const [codexLiveTelemetry, setCodexLiveTelemetry] = useState<{
     clavicleLX: number;
     cameraY: number;
@@ -474,6 +490,12 @@ export default function HomePage() {
   const snapshotBridgeRef = useRef<SnapshotBridge | null>(null);
   const cameraBridgeRef = useRef<CameraBridge | null>(null);
   const padBridgeRef = useRef<PadBridge | null>(null);
+  const pendingCodexPadRestoreRef = useRef<{
+    chapterId: CodexChapterId;
+    doc: PadDocumentV1;
+  } | null>(null);
+  const codexPadInitializedKeyRef = useRef<string>('');
+  const pendingSandboxPadRestoreRef = useRef<PadDocumentV1 | null>(null);
   const vellumXRayBackupRef = useRef<{
     mannequinId: string;
     modelId: MannequinModelId;
@@ -2954,6 +2976,8 @@ export default function HomePage() {
       setPadLayoutOverride(null);
       setActiveGymSession(null);
       setActiveCodexSession(null);
+      pendingCodexPadRestoreRef.current = null;
+      codexPadInitializedKeyRef.current = '';
       setCodexVisual(DEFAULT_CODEX_VISUAL_CONFIG);
       setCodexDeskDrawerOpen(false);
       setIsHudMinimized(false);
@@ -2971,7 +2995,11 @@ export default function HomePage() {
         applyParsedScene(savedScene, { silent: true });
       }
       if (savedPadDoc) {
-        padBridgeRef.current?.restoreDocument(savedPadDoc);
+        if (padBridgeRef.current) {
+          padBridgeRef.current.restoreDocument(savedPadDoc);
+        } else {
+          pendingSandboxPadRestoreRef.current = savedPadDoc;
+        }
       }
 
       const nextTier = overrideTier ?? savedTier;
@@ -3257,6 +3285,22 @@ export default function HomePage() {
           },
           { commitHistory: false, applyKineticCoupling: false }
         );
+      } else if (kind === 'fisheye-coin-stack') {
+        const nextCurvature = Math.round(
+          Math.max(0, Math.min(100, ((120 - val) / 96) * 85))
+        );
+        setLensCurvature(nextCurvature);
+      } else if (kind === 'body-mass-notan') {
+        const nextSplit = Number(
+          Math.max(0.2, Math.min(0.8, 0.25 + (val / 100) * 0.5)).toFixed(2)
+        );
+        setKeyLight((prev) =>
+          clampStudioLighting({
+            ...prev,
+            notanEnabled: val >= 20,
+            notanSplit: nextSplit,
+          })
+        );
       }
       syncCodexTelemetryFromScene();
       return true;
@@ -3327,9 +3371,16 @@ export default function HomePage() {
     (
       chapter: CodexChapterSpec,
       sheet: CodexStudioSheetSpec | null,
-      pocketSurfaceOverride?: 'studio' | 'pad'
+      pocketSurfaceOverride?: 'studio' | 'pad',
+      initialMode?: CodexChapterMode
     ) => {
       enterSandboxIfNeeded();
+      pendingCodexPadRestoreRef.current = null;
+      codexPadInitializedKeyRef.current = '';
+
+      const targetMode: CodexChapterMode = sheet
+        ? 'practice'
+        : (initialMode ?? 'learn');
       const targetPoseId = sheet ? sheet.presetPoseId : chapter.presetPoseId;
       const preset = getPosePreset(targetPoseId);
       const targetModelId =
@@ -3341,7 +3392,6 @@ export default function HomePage() {
       const initialStep = sheet ? sheet.visualStep : chapter.defaultStep;
       const initialViewSnap = sheet ? sheet.initialView : chapter.initialView;
       const targetPanels = sheet?.turnaroundPanels ?? chapter.turnaroundPanels;
-      const labMode = sheet ? sheet.mode : chapter.labTemplate;
 
       setActiveTutorialDrillId(null);
       setActiveGymSession(null);
@@ -3364,6 +3414,7 @@ export default function HomePage() {
         groundSnapEnabled: preset ? preset.groundSnap : true,
         elevationY: preset && !preset.groundSnap ? preset.elevationY : 0,
         muscleLayerEnabled: initialStep === 3,
+        planarHeadEnabled: chapter.id === 'ch-06',
       };
 
       bridgesRef.current.clear();
@@ -3379,7 +3430,8 @@ export default function HomePage() {
           ...DEFAULT_STUDIO_LIGHTING,
           ...LIGHTING_PRESETS.rembrandt,
           presetId: 'rembrandt',
-          notanEnabled: initialStep === 4,
+          notanEnabled:
+            initialStep === 4 || chapter.scrubber.kind === 'body-mass-notan',
         })
       );
       setControlMode('fk');
@@ -3387,7 +3439,16 @@ export default function HomePage() {
       setGroundEnabled(true);
       setGravityEnabled(false);
       setActivePreset('1-point');
-      setLensCurvature(0);
+      setLensCurvature(
+        chapter.scrubber.kind === 'fisheye-coin-stack'
+          ? Math.round(
+              Math.max(
+                0,
+                Math.min(100, ((120 - chapter.scrubber.defaultValue) / 96) * 85)
+              )
+            )
+          : 0
+      );
       setShowPerspectiveGuides(false);
       setShowHeadRuler(false);
 
@@ -3400,31 +3461,16 @@ export default function HomePage() {
       }
 
       const initialPocketSurface: 'studio' | 'pad' =
-        pocketSurfaceOverride ?? (viewport.isMobile ? 'studio' : 'pad');
+        pocketSurfaceOverride ??
+        (viewport.isMobile
+          ? targetMode === 'practice'
+            ? 'pad'
+            : 'studio'
+          : 'pad');
       setPadLayoutOverride(viewport.isMobile ? 'stacked' : 'split');
       setSplitRatio(0.5);
       setLeftHandedFlip(false);
       setPadFlipHorizontal(false);
-
-      const padBridge = padBridgeRef.current;
-      if (padBridge) {
-        padBridge.clearPad(true);
-        padBridge.resetZoom();
-        padBridge.setTool('pencil');
-        padBridge.setActiveLayer('construction');
-        padBridge.setXRayCheck({ active: false });
-        padBridge.setLandmarkPinMode(false, null);
-        padBridge.setBlindCurtain(false);
-        padBridge.setLabTemplate({
-          enabled: true,
-          title: sheet ? sheet.title : chapter.title,
-          labMode,
-          turnaroundPanels: targetPanels,
-          activeTurnaroundPanelId: targetPanels?.[0]?.id ?? null,
-          forensicLabel: sheet?.forensicTrap?.title ?? chapter.forensicTrap?.title ?? null,
-          zoneBPhase: 'observe',
-        });
-      }
 
       applyCodexVisualForState(chapter, initialStep, {
         blindRecallCurtain: false,
@@ -3434,9 +3480,17 @@ export default function HomePage() {
         kind: chapter.scrubber.kind,
         value: chapter.scrubber.defaultValue,
       };
+      if (targetMode === 'learn') {
+        setCodexProgress((prev) =>
+          recordCodexLessonStep(prev, chapter.id, 'concept')
+        );
+      }
       setActiveCodexSession({
         chapter,
         sheet,
+        mode: targetMode,
+        lessonStep: 'concept',
+        forensicMode: null,
         activeStep: initialStep,
         scrubberValue: chapter.scrubber.defaultValue,
         pocketSurface: initialPocketSurface,
@@ -3475,23 +3529,49 @@ export default function HomePage() {
     syncCodexTelemetryFromScene,
   ]);
 
-  // Configure Pad lab template whenever user switches Pocket mobile surface -> Pad cleanly
+  // Configure or restore Pad lab template whenever entering Practice Lab
   useEffect(() => {
     if (!activeCodexSession) return;
+    if (activeCodexSession.mode !== 'practice') return;
     const isPadShowing = !viewport.isMobile || activeCodexSession.pocketSurface === 'pad';
     if (!isPadShowing) return;
     const padBridge = padBridgeRef.current;
     if (!padBridge) return;
     const { chapter, sheet, activeTurnaroundPanelId } = activeCodexSession;
     const panels = sheet?.turnaroundPanels ?? chapter.turnaroundPanels;
+    const labMode = sheet ? sheet.mode : chapter.labTemplate;
+
+    const pendingRestore = pendingCodexPadRestoreRef.current;
+    let isFreshInit = false;
+    if (pendingRestore && pendingRestore.chapterId === chapter.id) {
+      pendingCodexPadRestoreRef.current = null;
+      padBridge.restoreDocument(pendingRestore.doc);
+    } else {
+      const sessionKey = `${chapter.id}:${sheet?.id ?? 'chapter'}:${sceneLoadId}`;
+      if (codexPadInitializedKeyRef.current !== sessionKey) {
+        codexPadInitializedKeyRef.current = sessionKey;
+        isFreshInit = true;
+        padBridge.clearPad(true);
+        padBridge.resetZoom();
+        padBridge.setTool('pencil');
+        padBridge.setActiveLayer('construction');
+        padBridge.setXRayCheck({ active: false });
+        padBridge.setLandmarkPinMode(false, null);
+        padBridge.setBlindCurtain(false);
+      }
+    }
+
     padBridge.setLabTemplate({
       enabled: true,
       title: sheet ? sheet.title : chapter.title,
-      labMode: sheet ? sheet.mode : chapter.labTemplate,
+      labMode,
       turnaroundPanels: panels,
       activeTurnaroundPanelId,
+      forensicLabel:
+        sheet?.forensicTrap?.title ?? chapter.forensicTrap?.title ?? null,
+      ...(isFreshInit ? { zoneBPhase: 'observe' as const } : {}),
     });
-  }, [activeCodexSession, viewport.isMobile]);
+  }, [activeCodexSession, viewport.isMobile, padBridgeReadyVersion, sceneLoadId]);
 
   // Deep-link launcher for /?mode=codex&chapter=ch-XX
   useEffect(() => {
@@ -3657,6 +3737,110 @@ export default function HomePage() {
     [activeCodexSession, activeMannequin.activePosePresetId, showToast]
   );
 
+  const handleSelectCodexMode = useCallback(
+    (nextMode: CodexChapterMode) => {
+      if (!activeCodexSession || activeCodexSession.mode === nextMode) return;
+      if (activeCodexSession.mode === 'practice' && nextMode === 'learn') {
+        const doc = padBridgeRef.current?.serializeDocument();
+        if (doc) {
+          pendingCodexPadRestoreRef.current = {
+            chapterId: activeCodexSession.chapter.id,
+            doc,
+          };
+        }
+      }
+      if (activeCodexSession.mode === 'learn' && nextMode === 'practice') {
+        if (activeCodexSession.lessonStep === 'palpation') {
+          setCodexProgress((prev) =>
+            recordCodexLessonStep(
+              prev,
+              activeCodexSession.chapter.id,
+              'palpation',
+              { markCompleted: true }
+            )
+          );
+        }
+      }
+      setActiveCodexSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              mode: nextMode,
+              pocketSurface:
+                viewport.isMobile && nextMode === 'practice'
+                  ? 'pad'
+                  : prev.pocketSurface,
+            }
+          : null
+      );
+    },
+    [activeCodexSession, viewport.isMobile]
+  );
+
+  const handleSelectCodexLessonStep = useCallback(
+    (nextStep: CodexLessonStepId) => {
+      if (!activeCodexSession) return;
+      setActiveCodexSession((prev) =>
+        prev ? { ...prev, lessonStep: nextStep } : null
+      );
+      setCodexProgress((prev) =>
+        recordCodexLessonStep(prev, activeCodexSession.chapter.id, nextStep)
+      );
+    },
+    [activeCodexSession]
+  );
+
+  const handleApplyCodexForensicMode = useCallback(
+    (
+      nextMode: CodexForensicToggle,
+      spec: CodexLessonModule['step4Forensic']
+    ) => {
+      if (!activeCodexSession) return;
+      const rawDelta =
+        nextMode === 'trap' ? spec.trapPoseDelta : spec.fixPoseDelta;
+      const bones: Record<string, JointAngles> = {};
+      for (const [boneName, vec] of Object.entries(rawDelta)) {
+        bones[boneName] = { x: vec[0], y: vec[1], z: vec[2] };
+      }
+      const shouldCoupling = spec.disableCouplingOnTrap
+        ? nextMode === 'fix'
+        : true;
+      if (spec.disableCouplingOnTrap) {
+        setCodexVisual((prev) => ({
+          ...prev,
+          kineticCoupling2to1: nextMode === 'fix',
+        }));
+      }
+      const bridge =
+        bridgesRef.current.get('figure-1') ??
+        bridgesRef.current.get(activeMannequinId);
+      bridge?.applyPoseAnglesBatch(bones, {
+        commitHistory: false,
+        applyKineticCoupling: shouldCoupling,
+      });
+      syncCodexTelemetryFromScene();
+      setActiveCodexSession((prev) =>
+        prev ? { ...prev, forensicMode: nextMode } : null
+      );
+    },
+    [activeCodexSession, activeMannequinId, syncCodexTelemetryFromScene]
+  );
+
+  const handleSelectCodexChapterId = useCallback(
+    (chapterId: CodexChapterId) => {
+      void import('@/data/livingMachine/chapters').then(({ getCodexChapter }) => {
+        const next = getCodexChapter(chapterId);
+        if (!isChapterUnlocked(next, codexEntitlement)) {
+          setCodexUnlockModalTarget(`Ch. ${next.number} · ${next.title}`);
+          setCodexUnlockModalOpen(true);
+          return;
+        }
+        launchCodexWorkspaceSession(next, null, undefined, 'learn');
+      });
+    },
+    [codexEntitlement, launchCodexWorkspaceSession]
+  );
+
   const handleNavigateCodexChapter = useCallback(
     (delta: -1 | 1) => {
       if (!activeCodexSession) return;
@@ -3671,19 +3855,10 @@ export default function HomePage() {
           setCodexUnlockModalOpen(true);
           return;
         }
-        launchCodexWorkspaceSession(
-          next,
-          null,
-          viewport.isMobile ? activeCodexSession.pocketSurface : undefined
-        );
+        launchCodexWorkspaceSession(next, null, undefined, 'learn');
       });
     },
-    [
-      activeCodexSession,
-      codexEntitlement,
-      launchCodexWorkspaceSession,
-      viewport.isMobile,
-    ]
+    [activeCodexSession, codexEntitlement, launchCodexWorkspaceSession]
   );
 
   const handleExitCodexToHub = useCallback(() => {
@@ -4213,6 +4388,14 @@ export default function HomePage() {
 
   const handlePadBridgeReady = useCallback((bridge: PadBridge | null) => {
     padBridgeRef.current = bridge;
+    if (bridge) {
+      if (!isSandboxModeRef.current && pendingSandboxPadRestoreRef.current) {
+        const doc = pendingSandboxPadRestoreRef.current;
+        pendingSandboxPadRestoreRef.current = null;
+        bridge.restoreDocument(doc);
+      }
+      setPadBridgeReadyVersion((prev) => prev + 1);
+    }
   }, []);
 
   const handleSelectWorkspaceTier = useCallback(
@@ -4563,18 +4746,25 @@ export default function HomePage() {
   const isGymPadActive =
     activeGymSession !== null && activeGymSession.sketchMode === 'pad';
   const isCodexLabActive = activeCodexSession !== null;
+  const isCodexLearnActive =
+    isCodexLabActive && activeCodexSession.mode === 'learn';
+  const isCodexPracticeActive =
+    isCodexLabActive && activeCodexSession.mode === 'practice';
   const isCodexPadActive =
-    isCodexLabActive &&
+    isCodexPracticeActive &&
     (!viewport.isMobile || activeCodexSession.pocketSurface === 'pad');
   const isCodexStudioOnly =
-    isCodexLabActive &&
+    isCodexPracticeActive &&
     viewport.isMobile &&
     activeCodexSession.pocketSurface === 'studio';
   const showPadWorkspace =
     inPadTier || isPadTutorialActive || isGymPadActive || isCodexPadActive;
   const inPadVellum = showPadWorkspace && effectivePadLayout === 'vellum';
   const containStudioInPane =
-    showPadWorkspace || isStudioTutorialActive || isCodexStudioOnly;
+    showPadWorkspace ||
+    isStudioTutorialActive ||
+    isCodexStudioOnly ||
+    isCodexLearnActive;
   const padHeaderHeightPx = viewport.isMobile ? 76 : 44;
   const tutorialBarHeightPx = viewport.isMobile
     ? isStudioTutorialActive
@@ -4588,7 +4778,7 @@ export default function HomePage() {
       ? gymHudHeightPx
       : isCodexPadActive
         ? padHeaderHeightPx + codexBarHeightPx
-        : isCodexStudioOnly
+        : isCodexLearnActive || isCodexStudioOnly
           ? codexBarHeightPx
           : showPadWorkspace
             ? padHeaderHeightPx
@@ -4632,15 +4822,19 @@ export default function HomePage() {
   const effectiveHudMinimized =
     isHudMinimized || isGestureGymActive || vellumDrawLocked3D;
   const studioPaneWidth =
-    showPadWorkspace && effectivePadLayout === 'split'
-      ? Math.max(120, Math.round(viewport.width * splitRatio))
-      : viewport.width;
+    isCodexLearnActive && !viewport.isMobile
+      ? Math.max(120, Math.round(viewport.width * 0.5))
+      : showPadWorkspace && effectivePadLayout === 'split'
+        ? Math.max(120, Math.round(viewport.width * splitRatio))
+        : viewport.width;
   const studioPaneHeight =
-    showPadWorkspace && effectivePadLayout === 'stacked'
-      ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
-      : containStudioInPane
-        ? Math.max(120, viewport.height - activePadTopOffsetPx)
-        : viewport.height;
+    isCodexLearnActive && viewport.isMobile
+      ? Math.max(120, Math.round(viewport.height * 0.44 - activePadTopOffsetPx))
+      : showPadWorkspace && effectivePadLayout === 'stacked'
+        ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
+        : containStudioInPane
+          ? Math.max(120, viewport.height - activePadTopOffsetPx)
+          : viewport.height;
 
   // Recompute Three.js viewport camera cleanly on split/stacked/tutorial resize
   useEffect(() => {
@@ -4661,11 +4855,26 @@ export default function HomePage() {
     effectivePadLayout,
     splitRatio,
     leftHandedFlip,
+    isCodexLearnActive,
   ]);
 
   let studioPaneStyle: CSSProperties = { inset: 0 };
   if (containStudioInPane) {
-    if (showPadWorkspace && effectivePadLayout === 'split') {
+    if (isCodexLearnActive) {
+      studioPaneStyle = viewport.isMobile
+        ? {
+            top: activePadTopOffsetPx,
+            left: 0,
+            right: 0,
+            height: `calc(44dvh - ${activePadTopOffsetPx}px)`,
+          }
+        : {
+            top: activePadTopOffsetPx,
+            bottom: 0,
+            left: 0,
+            width: '50%',
+          };
+    } else if (showPadWorkspace && effectivePadLayout === 'split') {
       const pct = `${(splitRatio * 100).toFixed(3)}%`;
       studioPaneStyle = leftHandedFlip
         ? { top: activePadTopOffsetPx, bottom: 0, right: 0, width: pct }
@@ -4821,8 +5030,8 @@ export default function HomePage() {
             topOffsetPx={viewport.isMobile ? 64 : 58}
             entitlement={codexEntitlement}
             progress={codexProgress}
-            onLaunchChapter={(chapter, pocketSurface) =>
-              launchCodexWorkspaceSession(chapter, null, pocketSurface)
+            onLaunchChapter={(chapter, initialMode) =>
+              launchCodexWorkspaceSession(chapter, null, undefined, initialMode)
             }
             onLaunchSheet={(sheet, pocketSurface) => {
               void import('@/data/livingMachine/chapters').then(({ getCodexChapter }) => {
@@ -4856,6 +5065,9 @@ export default function HomePage() {
             isCompact={viewport.isMobile || viewport.isCompactLandscape}
             isMobilePocket={viewport.isMobile}
             pocketSurface={activeCodexSession.pocketSurface}
+            mode={activeCodexSession.mode}
+            unlocked={Boolean(codexEntitlement?.unlocked)}
+            chapterProgressById={codexProgress.chapterProgressById}
             activeStep={activeCodexSession.activeStep}
             scrubberValue={activeCodexSession.scrubberValue}
             hasPrev={activeCodexSession.chapter.number > 1}
@@ -4868,11 +5080,34 @@ export default function HomePage() {
                 prev ? { ...prev, pocketSurface: surface } : null
               )
             }
+            onChangeMode={handleSelectCodexMode}
+            onSelectChapterId={handleSelectCodexChapterId}
             onOpenDeskDeck={() => setCodexDeskDrawerOpen(true)}
             onPrevChapter={() => handleNavigateCodexChapter(-1)}
             onNextChapter={() => handleNavigateCodexChapter(1)}
             onExitCodex={handleExitCodexToHub}
           />
+          {isCodexLearnActive && (
+            <CodexLessonPlayer
+              chapter={activeCodexSession.chapter}
+              activeStep={activeCodexSession.lessonStep}
+              viewedSteps={
+                codexProgress.chapterProgressById?.[activeCodexSession.chapter.id]
+                  ?.lessonStepsViewed ?? [activeCodexSession.lessonStep]
+              }
+              activeVisualStep={activeCodexSession.activeStep}
+              scrubberValue={activeCodexSession.scrubberValue}
+              forensicMode={activeCodexSession.forensicMode}
+              studioTheme={studioTheme}
+              isCompact={viewport.isMobile}
+              topOffsetPx={codexBarHeightPx}
+              onSelectStep={handleSelectCodexLessonStep}
+              onSelectVisualStep={handleSelectCodexStep}
+              onChangeScrubberValue={handleChangeCodexScrubber}
+              onApplyForensicMode={handleApplyCodexForensicMode}
+              onSwitchMode={handleSelectCodexMode}
+            />
+          )}
         </div>
       )}
       <DeskDeckPanel
@@ -5275,51 +5510,53 @@ export default function HomePage() {
             }
           }}
         />
-        <StudioDock
-          studioTheme={studioTheme}
-          jointsDisplay={jointsDisplay}
-          onChangeJointsDisplay={setJointsDisplay}
-          jointLimitsEnabled={jointLimitsEnabled}
-          onToggleJointLimits={() => {
-            if (!activeLocked) setJointLimitsEnabled((prev) => !prev);
-          }}
-          isJointsPopoverOpen={isJointsPopoverOpen}
-          onToggleJointsPopover={handleToggleJointsPopover}
-          onCloseJointsPopover={() => setIsJointsPopoverOpen(false)}
-          controlMode={controlMode}
-          onChangeControlMode={handleChangeControlMode}
-          ikLockBody={ikLockBody}
-          onToggleIKLockBody={handleToggleIKLockBody}
-          showIKQuickBar={
-            controlMode === 'ik' &&
-            !contextualAnchor &&
-            !isJointsPopoverOpen &&
-            !isSnapshotOpen &&
-            !activeLocked
-          }
-          moveBodyEnabled={moveBodyEnabled}
-          onSetMoveBody={handleSetMoveBody}
-          activeMannequinLocked={activeLocked}
-          onToggleLockActive={() => handleToggleLockMannequin(activeMannequin.id)}
-          onResetPose={handleResetPose}
-          canUndo={!activeLocked && activeHistory.past.length > 0}
-          canRedo={!activeLocked && activeHistory.future.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          isSnapshotOpen={isSnapshotOpen}
-          snapshotFormat={snapshotFormat}
-          onChangeSnapshotFormat={setSnapshotFormat}
-          drawingActive={keyLight.notanEnabled || isDrawingActive(drawing)}
-          onToggleSnapshot={handleToggleSnapshot}
-          onCaptureSnapshot={handleCaptureSnapshot}
-          onExportBlueprintSvg={handleExportBlueprintSvg}
-          isShortcutsOpen={isShortcutsOpen}
-          onToggleShortcuts={handleToggleShortcuts}
-          viewport={viewport}
-          isHudMinimized={effectiveHudMinimized}
-          containInPane={containStudioInPane}
-          bottomOffsetPx={dockBottomOffsetPx}
-        />
+        {!(isCodexLearnActive && viewport.isMobile) && (
+          <StudioDock
+            studioTheme={studioTheme}
+            jointsDisplay={jointsDisplay}
+            onChangeJointsDisplay={setJointsDisplay}
+            jointLimitsEnabled={jointLimitsEnabled}
+            onToggleJointLimits={() => {
+              if (!activeLocked) setJointLimitsEnabled((prev) => !prev);
+            }}
+            isJointsPopoverOpen={isJointsPopoverOpen}
+            onToggleJointsPopover={handleToggleJointsPopover}
+            onCloseJointsPopover={() => setIsJointsPopoverOpen(false)}
+            controlMode={controlMode}
+            onChangeControlMode={handleChangeControlMode}
+            ikLockBody={ikLockBody}
+            onToggleIKLockBody={handleToggleIKLockBody}
+            showIKQuickBar={
+              controlMode === 'ik' &&
+              !contextualAnchor &&
+              !isJointsPopoverOpen &&
+              !isSnapshotOpen &&
+              !activeLocked
+            }
+            moveBodyEnabled={moveBodyEnabled}
+            onSetMoveBody={handleSetMoveBody}
+            activeMannequinLocked={activeLocked}
+            onToggleLockActive={() => handleToggleLockMannequin(activeMannequin.id)}
+            onResetPose={handleResetPose}
+            canUndo={!activeLocked && activeHistory.past.length > 0}
+            canRedo={!activeLocked && activeHistory.future.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            isSnapshotOpen={isSnapshotOpen}
+            snapshotFormat={snapshotFormat}
+            onChangeSnapshotFormat={setSnapshotFormat}
+            drawingActive={keyLight.notanEnabled || isDrawingActive(drawing)}
+            onToggleSnapshot={handleToggleSnapshot}
+            onCaptureSnapshot={handleCaptureSnapshot}
+            onExportBlueprintSvg={handleExportBlueprintSvg}
+            isShortcutsOpen={isShortcutsOpen}
+            onToggleShortcuts={handleToggleShortcuts}
+            viewport={viewport}
+            isHudMinimized={effectiveHudMinimized}
+            containInPane={containStudioInPane}
+            bottomOffsetPx={dockBottomOffsetPx}
+          />
+        )}
       </div>
 
       {/* Atelier 2D Drawing Pad Workspace */}
