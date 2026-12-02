@@ -122,13 +122,16 @@ import {
 import {
   CODEX_VISUAL_STEPS,
   DEFAULT_CODEX_VISUAL_CONFIG,
+  type AnatomyGlossaryEntry,
   type CodexChapterId,
   type CodexChapterMode,
   type CodexChapterSpec,
   type CodexEntitlementRecord,
   type CodexForensicToggle,
+  type CodexLanguageMode,
   type CodexLessonModule,
   type CodexLessonStepId,
+  type CodexPrefsState,
   type CodexProgressState,
   type CodexScrubberKind,
   type CodexStudioSheetSpec,
@@ -138,13 +141,18 @@ import {
   type CodexVisualStep,
 } from '@/types/codex';
 import {
+  awardCodexXp,
+  createDefaultCodexPrefs,
   createDefaultCodexProgress,
+  loadCodexPrefs,
   loadCodexProgress,
   markSheetCompleted,
   recordCodexLessonStep,
   recordCodexPractice,
+  saveCodexPrefs,
   saveCodexStudyCapture,
 } from '@/utils/codexProgress';
+import type { CodexSpotlightState } from '@/components/codex/SpotlightHighlightOverlay';
 import {
   hydrateCodexEntitlementOffline,
   isChapterUnlocked,
@@ -174,6 +182,13 @@ const CodexLessonPlayer = dynamic(
   () =>
     import('@/components/codex/CodexLessonPlayer').then(
       (m) => m.CodexLessonPlayer
+    ),
+  { ssr: false }
+);
+const SpotlightHighlightOverlay = dynamic(
+  () =>
+    import('@/components/codex/SpotlightHighlightOverlay').then(
+      (m) => m.SpotlightHighlightOverlay
     ),
   { ssr: false }
 );
@@ -382,6 +397,14 @@ export default function HomePage() {
     useState<CodexEntitlementRecord | null>(null);
   const [codexProgress, setCodexProgress] = useState<CodexProgressState>(() =>
     createDefaultCodexProgress()
+  );
+  const [codexPrefs, setCodexPrefs] = useState<CodexPrefsState>(() =>
+    createDefaultCodexPrefs()
+  );
+  const [codexSpotlight, setCodexSpotlight] =
+    useState<CodexSpotlightState | null>(null);
+  const codexSpotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
   );
   const [codexUnlockModalOpen, setCodexUnlockModalOpen] = useState(false);
   const [codexUnlockModalTarget, setCodexUnlockModalTarget] = useState<
@@ -857,9 +880,10 @@ export default function HomePage() {
     }
   }, [applyParsedScene, showToast]);
 
-  // Offline-first hydration of Codex progress & license entitlement
+  // Offline-first hydration of Codex progress, prefs & license entitlement
   useEffect(() => {
     setCodexProgress(loadCodexProgress());
+    setCodexPrefs(loadCodexPrefs());
     const syncEnt = loadCodexEntitlementSync();
     if (syncEnt) {
       setCodexEntitlement(syncEnt);
@@ -3377,6 +3401,7 @@ export default function HomePage() {
       enterSandboxIfNeeded();
       pendingCodexPadRestoreRef.current = null;
       codexPadInitializedKeyRef.current = '';
+      setCodexSpotlight(null);
 
       const targetMode: CodexChapterMode = sheet
         ? 'practice'
@@ -3740,6 +3765,7 @@ export default function HomePage() {
   const handleSelectCodexMode = useCallback(
     (nextMode: CodexChapterMode) => {
       if (!activeCodexSession || activeCodexSession.mode === nextMode) return;
+      setCodexSpotlight(null);
       if (activeCodexSession.mode === 'practice' && nextMode === 'learn') {
         const doc = padBridgeRef.current?.serializeDocument();
         if (doc) {
@@ -3780,6 +3806,7 @@ export default function HomePage() {
   const handleSelectCodexLessonStep = useCallback(
     (nextStep: CodexLessonStepId) => {
       if (!activeCodexSession) return;
+      setCodexSpotlight(null);
       setActiveCodexSession((prev) =>
         prev ? { ...prev, lessonStep: nextStep } : null
       );
@@ -3788,6 +3815,118 @@ export default function HomePage() {
       );
     },
     [activeCodexSession]
+  );
+
+  const handleChangeCodexLanguageMode = useCallback(
+    (languageMode: CodexLanguageMode) => {
+      setCodexPrefs((prev) => {
+        const next: CodexPrefsState = { ...prev, languageMode };
+        saveCodexPrefs(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleCodexAudioMuted = useCallback(() => {
+    setCodexPrefs((prev) => {
+      const next: CodexPrefsState = { ...prev, audioMuted: !prev.audioMuted };
+      saveCodexPrefs(next);
+      return next;
+    });
+  }, []);
+
+  const handleAwardCodexXp = useCallback(
+    (
+      deltaXp: number,
+      rewardKey: string,
+      options?: { chapterId?: CodexChapterId; passedQuickCheck?: boolean }
+    ) => {
+      setCodexProgress((prev) => awardCodexXp(prev, deltaXp, rewardKey, options));
+    },
+    []
+  );
+
+  const handleHighlightCodexTarget = useCallback(
+    (entry: AnatomyGlossaryEntry) => {
+      const tgt = entry.highlightTarget;
+      if (!tgt) return;
+      const bridge =
+        bridgesRef.current.get('figure-1') ??
+        bridgesRef.current.get(activeMannequinId);
+      if (!bridge) return;
+
+      const projectEntry = () => {
+        let sx = 0.5;
+        let sy = 0.45;
+        if (tgt.landmarkId) {
+          const pins = bridge.getProjected28Landmarks(false);
+          const hit = pins.find((p) => p.id === tgt.landmarkId);
+          if (hit && hit.visible) {
+            sx = hit.screenX;
+            sy = hit.screenY;
+          } else if (tgt.boneId) {
+            const worldPos = bridge.getBoneWorldPosition(tgt.boneId);
+            if (worldPos) {
+              const pts = bridge.projectWorldPoints([{ id: entry.id, worldPos }], false);
+              if (pts[0]?.visible) {
+                sx = pts[0].screenX;
+                sy = pts[0].screenY;
+              }
+            }
+          }
+        } else if (tgt.boneId) {
+          const worldPos = bridge.getBoneWorldPosition(tgt.boneId);
+          if (worldPos) {
+            const pts = bridge.projectWorldPoints([{ id: entry.id, worldPos }], false);
+            if (pts[0]?.visible) {
+              sx = pts[0].screenX;
+              sy = pts[0].screenY;
+            }
+          }
+        }
+        setCodexSpotlight({
+          id: entry.id,
+          screenX: sx,
+          screenY: sy,
+          plainLabel: entry.plainLabel,
+          proTerm: entry.proTerm,
+          colorToken: entry.colorToken,
+        });
+        if (codexSpotlightTimerRef.current) {
+          clearTimeout(codexSpotlightTimerRef.current);
+        }
+        codexSpotlightTimerRef.current = setTimeout(() => {
+          setCodexSpotlight(null);
+        }, 2400);
+      };
+
+      const POSTERIOR_PINS = new Set([
+        'c7',
+        'psis_l',
+        'psis_r',
+        'scapula_inf_l',
+        'scapula_inf_r',
+        'occiput',
+        't12',
+        'olecranon_l',
+        'olecranon_r',
+      ]);
+      const needsBackSnap = Boolean(
+        tgt.landmarkId && POSTERIOR_PINS.has(tgt.landmarkId)
+      );
+      const camPos = cameraBridgeRef.current?.getView()?.position;
+      if (needsBackSnap && camPos && camPos[2] > 0.25) {
+        ignoreCameraRestUntilRef.current = Date.now() + 250;
+        cameraBridgeRef.current?.setView(viewForCodexSnap('back'), false);
+        requestAnimationFrame(() => {
+          projectEntry();
+        });
+      } else {
+        projectEntry();
+      }
+    },
+    [activeMannequinId, viewForCodexSnap]
   );
 
   const handleApplyCodexForensicMode = useCallback(
@@ -5030,6 +5169,8 @@ export default function HomePage() {
             topOffsetPx={viewport.isMobile ? 64 : 58}
             entitlement={codexEntitlement}
             progress={codexProgress}
+            languageMode={codexPrefs.languageMode}
+            onChangeLanguageMode={handleChangeCodexLanguageMode}
             onLaunchChapter={(chapter, initialMode) =>
               launchCodexWorkspaceSession(chapter, null, undefined, initialMode)
             }
@@ -5066,6 +5207,8 @@ export default function HomePage() {
             isMobilePocket={viewport.isMobile}
             pocketSurface={activeCodexSession.pocketSurface}
             mode={activeCodexSession.mode}
+            languageMode={codexPrefs.languageMode}
+            audioMuted={codexPrefs.audioMuted}
             unlocked={Boolean(codexEntitlement?.unlocked)}
             chapterProgressById={codexProgress.chapterProgressById}
             activeStep={activeCodexSession.activeStep}
@@ -5081,6 +5224,8 @@ export default function HomePage() {
               )
             }
             onChangeMode={handleSelectCodexMode}
+            onChangeLanguageMode={handleChangeCodexLanguageMode}
+            onToggleAudioMuted={handleToggleCodexAudioMuted}
             onSelectChapterId={handleSelectCodexChapterId}
             onOpenDeskDeck={() => setCodexDeskDrawerOpen(true)}
             onPrevChapter={() => handleNavigateCodexChapter(-1)}
@@ -5098,6 +5243,15 @@ export default function HomePage() {
               activeVisualStep={activeCodexSession.activeStep}
               scrubberValue={activeCodexSession.scrubberValue}
               forensicMode={activeCodexSession.forensicMode}
+              languageMode={codexPrefs.languageMode}
+              audioMuted={codexPrefs.audioMuted}
+              xp={codexProgress.xp ?? 0}
+              quickCheckPassed={Boolean(
+                codexProgress.quickChecksPassed?.includes(
+                  activeCodexSession.chapter.id
+                )
+              )}
+              hasNextChapter={activeCodexSession.chapter.number < 15}
               studioTheme={studioTheme}
               isCompact={viewport.isMobile}
               topOffsetPx={codexBarHeightPx}
@@ -5106,6 +5260,9 @@ export default function HomePage() {
               onChangeScrubberValue={handleChangeCodexScrubber}
               onApplyForensicMode={handleApplyCodexForensicMode}
               onSwitchMode={handleSelectCodexMode}
+              onHighlight3D={handleHighlightCodexTarget}
+              onAwardXp={handleAwardCodexXp}
+              onNextChapter={() => handleNavigateCodexChapter(1)}
             />
           )}
         </div>
@@ -5115,6 +5272,8 @@ export default function HomePage() {
         unlocked={Boolean(codexEntitlement?.unlocked)}
         variant="drawer"
         isOpen={codexDeskDrawerOpen}
+        languageMode={codexPrefs.languageMode}
+        onChangeLanguageMode={handleChangeCodexLanguageMode}
         onClose={() => setCodexDeskDrawerOpen(false)}
         onOpenUnlock={(title) => {
           setCodexUnlockModalTarget(title);
@@ -5257,11 +5416,19 @@ export default function HomePage() {
       <div
         data-testid="studio-3d-pane"
         style={studioPaneStyle}
+        onPointerDownCapture={() => setCodexSpotlight(null)}
         className={`fixed overflow-hidden ${
           vellumDrawLocked3D ? 'pointer-events-none' : 'pointer-events-auto'
         }`}
       >
         <div className="relative h-full w-full">
+          {isCodexLabActive && codexSpotlight && (
+            <SpotlightHighlightOverlay
+              spotlight={codexSpotlight}
+              languageMode={codexPrefs.languageMode}
+              studioTheme={studioTheme}
+            />
+          )}
           <StudioCanvas
             mannequins={mannequins}
             activeMannequinId={activeMannequin.id}

@@ -5,13 +5,19 @@ import { LockIcon, XIcon } from '@/components/StudioPrimitives';
 import { CODEX_DESK_DECK } from '@/data/livingMachine/referenceDeck';
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { StudioThemeId } from '@/types/anatomy';
-import type { CodexChapterId, CodexDeskCardSpec } from '@/types/codex';
+import type {
+  CodexChapterId,
+  CodexDeskCardSpec,
+  CodexLanguageMode,
+} from '@/types/codex';
 
 export interface DeskDeckPanelProps {
   studioTheme: StudioThemeId;
   unlocked: boolean;
   variant?: 'embedded' | 'drawer';
   isOpen?: boolean;
+  languageMode?: CodexLanguageMode;
+  onChangeLanguageMode?: (mode: CodexLanguageMode) => void;
   onClose?: () => void;
   onOpenUnlock?: (title: string) => void;
   onJumpToChapter?: (chapterId: CodexChapterId) => void;
@@ -34,6 +40,8 @@ export function DeskDeckPanel({
   unlocked,
   variant = 'embedded',
   isOpen = true,
+  languageMode = 'plain',
+  onChangeLanguageMode,
   onClose,
   onOpenUnlock,
   onJumpToChapter,
@@ -67,13 +75,37 @@ export function DeskDeckPanel({
   const innerContent = (
     <div className="flex h-full flex-col gap-3 min-h-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h3 className={`text-sm font-bold ${ui.textPrimary}`}>
             Pocket Desk Deck
           </h3>
           <span className={`font-mono text-[10.5px] ${ui.textMuted}`}>
             {filtered.length} / {CODEX_DESK_DECK.length} cards
           </span>
+          {onChangeLanguageMode && (
+            <div className={`inline-flex items-center rounded-lg p-0.5 ${ui.segmentedTrack}`}>
+              <button
+                type="button"
+                data-testid="desk-lang-plain"
+                onClick={() => onChangeLanguageMode('plain')}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                  languageMode === 'plain' ? ui.segmentedItemActive : ui.segmentedItem
+                }`}
+              >
+                Plain
+              </button>
+              <button
+                type="button"
+                data-testid="desk-lang-pro"
+                onClick={() => onChangeLanguageMode('pro')}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                  languageMode === 'pro' ? ui.segmentedItemActive : ui.segmentedItem
+                }`}
+              >
+                Pro Terms
+              </button>
+            </div>
+          )}
         </div>
         {variant === 'drawer' && onClose && (
           <button

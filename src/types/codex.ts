@@ -322,6 +322,68 @@ export interface CodexStudyCapture {
   compositeDataUrl: string;
 }
 
+export type CodexLanguageMode = 'plain' | 'pro';
+
+export type CodexGlossaryColorToken =
+  | 'bone'
+  | 'flexor'
+  | 'extensor'
+  | 'stabilizer'
+  | 'spiral'
+  | 'fat'
+  | 'art';
+
+export interface CodexSpotlightTarget {
+  boneId?: string;
+  landmarkId?: string;
+  muscleId?: string;
+}
+
+export interface AnatomyGlossaryEntry {
+  id: string;
+  plainLabel: string;
+  proTerm: string;
+  oneLiner: string;
+  feelItCue: string;
+  whyArtistsCare: string;
+  colorToken: CodexGlossaryColorToken;
+  highlightTarget?: CodexSpotlightTarget;
+}
+
+export interface CodexQuickCheckOption {
+  id: string;
+  label: string;
+  isCorrect: boolean;
+  feedback: string;
+}
+
+export interface CodexQuickCheck {
+  id: string;
+  question: string;
+  options: CodexQuickCheckOption[];
+  xpReward: number;
+}
+
+export interface CodexInteractiveChallenge {
+  goalPrompt: string;
+  targetDirection: 'above' | 'below' | 'abs-above';
+  targetValue: number;
+  unlockedMessage: string;
+}
+
+export interface CodexForensicFlawOption {
+  id: string;
+  label: string;
+  isCorrect: boolean;
+  feedback: string;
+}
+
+export interface CodexPrefsState {
+  version: 1;
+  languageMode: CodexLanguageMode;
+  audioMuted: boolean;
+}
+
 export interface CodexChapterProgress {
   chapterId: CodexChapterId;
   lessonStepsViewed: CodexLessonStepId[];
@@ -342,6 +404,8 @@ export interface CodexLessonModule {
       layer2Muscles: string;
       layer3SkinFat: string;
     };
+    peelCallouts: [string, string, string, string];
+    spotlightTermIds: string[];
     visualTakeaway: string;
     defaultPlateStep: CodexVisualStep;
   };
@@ -351,9 +415,12 @@ export interface CodexLessonModule {
     clinicalSummary: string;
     romBadges: Array<{
       label: string;
+      plainLabel?: string;
       value: string;
+      gaugePercent: number;
       tone: 'bone' | 'flexor' | 'extensor' | 'stabilizer' | 'spiral' | 'fat';
     }>;
+    discoveryGoal: CodexInteractiveChallenge;
     scrubberPrompt: string;
     cameraCue?: {
       pos: [number, number, number];
@@ -380,12 +447,16 @@ export interface CodexLessonModule {
       stackOrder: string;
       quickFix: string;
     }>;
+    quickCheck: CodexQuickCheck;
   };
   step4Forensic: {
     trapTitle: string;
+    flawPrompt: string;
+    flawOptions: CodexForensicFlawOption[];
     trapSymptom: string;
     trapCause: string;
     surgicalFix: string;
+    whyItWorks: string;
     trapPoseDelta: Record<string, [number, number, number]>;
     fixPoseDelta: Record<string, [number, number, number]>;
     trapVisualNote: string;
@@ -410,6 +481,11 @@ export interface CodexProgressState {
   recallByChapter: Partial<Record<CodexChapterId, CodexRecallEntry>>;
   chapterProgressById?: Partial<Record<CodexChapterId, CodexChapterProgress>>;
   savedStudies: CodexStudyCapture[];
+  xp?: number;
+  streakDays?: number;
+  lastStudyDateIso?: string | null;
+  awardedRewardIds?: string[];
+  quickChecksPassed?: CodexChapterId[];
 }
 
 export interface CodexEntitlementRecord {

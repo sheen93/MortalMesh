@@ -18,6 +18,7 @@ import type {
   CodexChapterMode,
   CodexChapterSpec,
   CodexEntitlementRecord,
+  CodexLanguageMode,
   CodexPartId,
   CodexProgressState,
   CodexStudioSheetSpec,
@@ -25,6 +26,7 @@ import type {
 import { isChapterUnlocked } from '@/utils/codexEntitlement';
 import {
   getChapterProgressSummary,
+  getCodexMasterySummary,
   getTodaysRecallDrill,
 } from '@/utils/codexProgress';
 
@@ -34,6 +36,8 @@ export interface CodexWorkspaceProps {
   topOffsetPx?: number;
   entitlement: CodexEntitlementRecord | null;
   progress: CodexProgressState;
+  languageMode?: CodexLanguageMode;
+  onChangeLanguageMode?: (mode: CodexLanguageMode) => void;
   onLaunchChapter: (
     chapter: CodexChapterSpec,
     initialMode?: CodexChapterMode
@@ -62,6 +66,8 @@ export function CodexWorkspace({
   topOffsetPx = 58,
   entitlement,
   progress,
+  languageMode = 'plain',
+  onChangeLanguageMode,
   onLaunchChapter,
   onLaunchSheet,
   onOpenUnlockModal,
@@ -71,6 +77,7 @@ export function CodexWorkspace({
   const [activeTab, setActiveTab] = useState<CodexHubTab>('chapters');
 
   const unlocked = Boolean(entitlement?.unlocked);
+  const mastery = useMemo(() => getCodexMasterySummary(progress), [progress]);
   const todaysRecall = useMemo(
     () => getTodaysRecallDrill(progress, CODEX_CHAPTERS, unlocked),
     [progress, unlocked]
@@ -121,6 +128,49 @@ export function CodexWorkspace({
                 ? `Unlocked (${progress.completedChapters.length}/15 Chapters · ${progress.completedSheets.length}/11 Sheets · ${progress.savedStudies.length} Saved Studies)`
                 : 'Chapters 1–3 Free Preview · Unlock Ch. 4–15, 11 Studio Sheets & Full Desk Deck'}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div
+                data-testid="codex-xp-strip"
+                className={`inline-flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${ui.card}`}
+              >
+                <span className="font-bold text-amber-500">
+                  Level {mastery.level} · {mastery.xp} XP
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-500">
+                  🔥 {mastery.streakDays}-Day Streak
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className={ui.textMuted}>
+                  {mastery.lessonsCompletedCount}/15 Lessons · {mastery.quickChecksCount}/15 Checks
+                </span>
+              </div>
+
+              {onChangeLanguageMode && (
+                <div className={`inline-flex items-center rounded-xl p-0.5 ${ui.segmentedTrack}`}>
+                  <button
+                    type="button"
+                    data-testid="codex-hub-lang-plain"
+                    onClick={() => onChangeLanguageMode('plain')}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold transition ${
+                      languageMode === 'plain' ? ui.segmentedItemActive : ui.segmentedItem
+                    }`}
+                  >
+                    Plain English
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="codex-hub-lang-pro"
+                    onClick={() => onChangeLanguageMode('pro')}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold transition ${
+                      languageMode === 'pro' ? ui.segmentedItemActive : ui.segmentedItem
+                    }`}
+                  >
+                    Pro Terms
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -420,6 +470,8 @@ export function CodexWorkspace({
                 studioTheme={studioTheme}
                 unlocked={unlocked}
                 variant="embedded"
+                languageMode={languageMode}
+                onChangeLanguageMode={onChangeLanguageMode}
                 onOpenUnlock={onOpenUnlockModal}
                 onJumpToChapter={(chapterId) => {
                   const found = CODEX_CHAPTERS.find((c) => c.id === chapterId);

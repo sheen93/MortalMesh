@@ -4,6 +4,7 @@ import type {
   CodexChapterSpec,
   CodexLabTemplateId,
   CodexLessonStepId,
+  CodexPrefsState,
   CodexProgressState,
   CodexRecallEntry,
   CodexSheetId,
@@ -11,8 +12,43 @@ import type {
 } from '@/types/codex';
 
 export const CODEX_PROGRESS_STORAGE_KEY = 'mortal-mesh:codex:v1';
+export const CODEX_PREFS_STORAGE_KEY = 'mortal-mesh:codex-prefs:v1';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SAVED_STUDIES = 16;
+
+export function createDefaultCodexPrefs(): CodexPrefsState {
+  return {
+    version: 1,
+    languageMode: 'plain',
+    audioMuted: false,
+  };
+}
+
+export function loadCodexPrefs(): CodexPrefsState {
+  if (typeof window === 'undefined') return createDefaultCodexPrefs();
+  try {
+    const raw = window.localStorage.getItem(CODEX_PREFS_STORAGE_KEY);
+    if (!raw) return createDefaultCodexPrefs();
+    const parsed = JSON.parse(raw) as Partial<CodexPrefsState> | null;
+    if (!parsed || parsed.version !== 1) return createDefaultCodexPrefs();
+    return {
+      version: 1,
+      languageMode: parsed.languageMode === 'pro' ? 'pro' : 'plain',
+      audioMuted: Boolean(parsed.audioMuted),
+    };
+  } catch {
+    return createDefaultCodexPrefs();
+  }
+}
+
+export function saveCodexPrefs(prefs: CodexPrefsState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CODEX_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
 
 export function createDefaultCodexProgress(): CodexProgressState {
   return {
@@ -23,6 +59,11 @@ export function createDefaultCodexProgress(): CodexProgressState {
     recallByChapter: {},
     chapterProgressById: {},
     savedStudies: [],
+    xp: 0,
+    streakDays: 0,
+    lastStudyDateIso: null,
+    awardedRewardIds: [],
+    quickChecksPassed: [],
   };
 }
 
@@ -52,6 +93,19 @@ export function loadCodexProgress(): CodexProgressState {
           : {},
       savedStudies: Array.isArray(parsed.savedStudies)
         ? parsed.savedStudies.slice(0, MAX_SAVED_STUDIES)
+        : [],
+      xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? parsed.xp : 0,
+      streakDays:
+        typeof parsed.streakDays === 'number' && Number.isFinite(parsed.streakDays)
+          ? parsed.streakDays
+          : 0,
+      lastStudyDateIso:
+        typeof parsed.lastStudyDateIso === 'string' ? parsed.lastStudyDateIso : null,
+      awardedRewardIds: Array.isArray(parsed.awardedRewardIds)
+        ? parsed.awardedRewardIds
+        : [],
+      quickChecksPassed: Array.isArray(parsed.quickChecksPassed)
+        ? parsed.quickChecksPassed
         : [],
     };
   } catch {
@@ -119,6 +173,11 @@ export function recordCodexPractice(
     nextReviewAt: entry.nextDueAt,
   };
 
+  const prevRewards = current.awardedRewardIds ?? [];
+  const labRewardKey = `lab:${chapterId}`;
+  const labAwarded = prevRewards.includes(labRewardKey);
+  const todayIso = getLocalDateIso(now);
+
   const next: CodexProgressState = {
     ...current,
     lastChapterId: chapterId,
@@ -131,6 +190,10 @@ export function recordCodexPractice(
       ...(current.chapterProgressById ?? {}),
       [chapterId]: nextChapterProg,
     },
+    xp: (current.xp ?? 0) + (labAwarded ? 0 : 35),
+    streakDays: computeNextStreak(current.lastStudyDateIso, current.streakDays, todayIso),
+    lastStudyDateIso: todayIso,
+    awardedRewardIds: labAwarded ? prevRewards : [...prevRewards, labRewardKey],
   };
   saveCodexProgress(next);
   return next;
@@ -200,6 +263,87 @@ export function getChapterProgressSummary(
     bestEyeScore: prog?.bestEyeScore ?? recall?.bestAccuracy ?? null,
     reviewIntervalDays: prog?.reviewIntervalDays ?? recall?.intervalDays ?? null,
     nextReviewAt: prog?.nextReviewAt ?? recall?.nextDueAt ?? null,
+  };
+}
+
+function getLocalDateIso(now = Date.now()): string {
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function computeNextStreak(
+  prevIso: string | null | undefined,
+  prevStreak: number | undefined,
+  todayIso: string
+): number {
+  if (!prevIso) return 1;
+  if (prevIso === todayIso) return Math.max(1, prevStreak ?? 1);
+  const [py, pm, pd] = prevIso.split('-').map(Number);
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  if ([py, pm, pd, ty, tm, td].some((n) => !Number.isFinite(n))) return 1;
+  const prevUtc = Date.UTC(py, pm - 1, pd);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  return todayUtc - prevUtc === ONE_DAY_MS ? Math.max(1, (prevStreak ?? 1) + 1) : 1;
+}
+
+export function awardCodexXp(
+  current: CodexProgressState,
+  deltaXp: number,
+  rewardKey: string,
+  options?: { chapterId?: CodexChapterId; passedQuickCheck?: boolean },
+  now = Date.now()
+): CodexProgressState {
+  const prevRewards = current.awardedRewardIds ?? [];
+  const alreadyAwarded = prevRewards.includes(rewardKey);
+  const todayIso = getLocalDateIso(now);
+  const nextStreak = computeNextStreak(
+    current.lastStudyDateIso,
+    current.streakDays,
+    todayIso
+  );
+
+  const qcSet = new Set<CodexChapterId>(current.quickChecksPassed ?? []);
+  if (options?.passedQuickCheck && options.chapterId) {
+    qcSet.add(options.chapterId);
+  }
+
+  const next: CodexProgressState = {
+    ...current,
+    xp: (current.xp ?? 0) + (alreadyAwarded ? 0 : Math.max(0, deltaXp)),
+    streakDays: nextStreak,
+    lastStudyDateIso: todayIso,
+    awardedRewardIds: alreadyAwarded ? prevRewards : [...prevRewards, rewardKey],
+    quickChecksPassed: Array.from(qcSet),
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function getCodexMasterySummary(state: CodexProgressState): {
+  xp: number;
+  level: number;
+  nextLevelXp: number;
+  streakDays: number;
+  lessonsCompletedCount: number;
+  quickChecksCount: number;
+} {
+  const xp = state.xp ?? 0;
+  const level = Math.floor(xp / 100) + 1;
+  const nextLevelXp = level * 100;
+  const chapterProgEntries = Object.values(state.chapterProgressById ?? {});
+  const lessonsCompletedCount = chapterProgEntries.filter(
+    (entry) => entry?.lessonCompleted
+  ).length;
+  return {
+    xp,
+    level,
+    nextLevelXp,
+    streakDays: state.streakDays ?? 0,
+    lessonsCompletedCount,
+    quickChecksCount: state.quickChecksPassed?.length ?? 0,
   };
 }
 

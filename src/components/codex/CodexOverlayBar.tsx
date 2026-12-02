@@ -6,6 +6,7 @@ import type {
   CodexChapterMode,
   CodexChapterProgress,
   CodexChapterSpec,
+  CodexLanguageMode,
   CodexStudioSheetSpec,
   CodexVisualStep,
 } from '@/types/codex';
@@ -22,6 +23,8 @@ export interface CodexOverlayBarProps {
   isMobilePocket: boolean;
   pocketSurface: 'studio' | 'pad';
   mode?: CodexChapterMode;
+  languageMode?: CodexLanguageMode;
+  audioMuted?: boolean;
   unlocked?: boolean;
   chapterProgressById?: Partial<Record<CodexChapterId, CodexChapterProgress>>;
   activeStep: CodexVisualStep;
@@ -33,6 +36,8 @@ export interface CodexOverlayBarProps {
   onChangeScrubber: (val: number) => void;
   onChangePocketSurface: (surface: 'studio' | 'pad') => void;
   onChangeMode?: (mode: CodexChapterMode) => void;
+  onChangeLanguageMode?: (mode: CodexLanguageMode) => void;
+  onToggleAudioMuted?: () => void;
   onSelectChapterId?: (chapterId: CodexChapterId) => void;
   onOpenDeskDeck: () => void;
   onPrevChapter: () => void;
@@ -49,6 +54,8 @@ export function CodexOverlayBar({
   isMobilePocket,
   pocketSurface,
   mode = 'learn',
+  languageMode = 'plain',
+  audioMuted = false,
   unlocked = false,
   chapterProgressById,
   activeStep,
@@ -60,6 +67,8 @@ export function CodexOverlayBar({
   onChangeScrubber,
   onChangePocketSurface,
   onChangeMode,
+  onChangeLanguageMode,
+  onToggleAudioMuted,
   onSelectChapterId,
   onOpenDeskDeck,
   onPrevChapter,
@@ -112,6 +121,61 @@ export function CodexOverlayBar({
       ? `Ch. ${chapter.number}`
       : `Ch. ${chapter.number}: ${chapter.title}`;
 
+  const langAndAudioControls = (
+    <div className="flex shrink-0 items-center gap-1">
+      {onChangeLanguageMode && (
+        <div className={`inline-flex items-center rounded-lg border p-0.5 ${segWrap}`}>
+          <button
+            type="button"
+            data-testid="codex-lang-plain"
+            onClick={() => onChangeLanguageMode('plain')}
+            className={`rounded-md font-bold transition ${
+              isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[10.5px]'
+            } ${
+              languageMode === 'plain'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : isDark
+                  ? 'text-zinc-300 hover:text-white'
+                  : 'text-zinc-700 hover:text-zinc-950'
+            }`}
+          >
+            Plain
+          </button>
+          <button
+            type="button"
+            data-testid="codex-lang-pro"
+            onClick={() => onChangeLanguageMode('pro')}
+            className={`rounded-md font-bold transition ${
+              isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[10.5px]'
+            } ${
+              languageMode === 'pro'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : isDark
+                  ? 'text-zinc-300 hover:text-white'
+                  : 'text-zinc-700 hover:text-zinc-950'
+            }`}
+          >
+            {isCompact ? 'Pro' : 'Pro Terms'}
+          </button>
+        </div>
+      )}
+      {onToggleAudioMuted && (
+        <button
+          type="button"
+          data-testid="codex-audio-mute-btn"
+          aria-label={audioMuted ? 'Unmute chimes' : 'Mute chimes'}
+          title={audioMuted ? 'Unmute lesson chimes' : 'Mute lesson chimes'}
+          onClick={onToggleAudioMuted}
+          className={`rounded-lg border font-semibold transition ${
+            isCompact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-[11px]'
+          } ${btnMuted}`}
+        >
+          {audioMuted ? '🔇' : '🔊'}
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       ref={barRef}
@@ -120,30 +184,27 @@ export function CodexOverlayBar({
       className={`fixed left-0 right-0 z-30 border-b backdrop-blur-md shadow-sm transition-colors ${barBg}`}
     >
       <div className="flex flex-col gap-1.5 px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-        {/* Row 1: Chapter Header + Learn|Practice Toggle + Chapter Jump + Actions */}
+        {/* Row 1: Chapter Header + Plain/Pro + Sound + Learn/Lab + Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div
-            className={`${
-              isMobilePocket && mode === 'practice' && !activeSheet
-                ? 'hidden sm:flex'
-                : 'flex'
-            } min-w-0 items-center gap-1.5`}
-          >
-            <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
-              {activeSheet ? `Sheet ${activeSheet.number}` : `Part ${chapter.part}`}
-            </span>
-            <span className="max-w-[140px] truncate text-xs font-bold sm:max-w-[260px] md:max-w-[340px]">
-              {labelTitle}
-            </span>
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-initial sm:justify-start">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
+                {activeSheet ? `Sheet ${activeSheet.number}` : `Part ${chapter.part}`}
+              </span>
+              <span className="max-w-[115px] truncate text-xs font-bold sm:max-w-[230px] lg:max-w-[300px]">
+                {labelTitle}
+              </span>
+            </div>
+
+            {isMobilePocket && langAndAudioControls}
           </div>
 
           <div
             className={`flex flex-wrap items-center gap-1 ${
-              isMobilePocket && mode === 'practice' && !activeSheet
-                ? 'w-full justify-between sm:w-auto sm:justify-end'
-                : ''
+              isMobilePocket ? 'w-full justify-between sm:w-auto sm:justify-end' : ''
             }`}
           >
+            {!isMobilePocket && langAndAudioControls}
             {/* Universal Learn (5 Steps) | Practice Lab Segmented Control */}
             {!activeSheet && onChangeMode && (
               <div
