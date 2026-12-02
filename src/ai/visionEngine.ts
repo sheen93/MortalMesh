@@ -558,6 +558,7 @@ class PoseVisionEngine {
     const handClassList = handResult.handedness ?? [];
 
     const handCandidates: Array<{
+      handIndex: number;
       personIndex: number;
       side: 'l' | 'r';
       dist: number;
@@ -597,6 +598,7 @@ class PoseVisionEngine {
           const d = Math.hypot(wrist2d.x - lWrist.x, wrist2d.y - lWrist.y);
           if (d <= threshold) {
             handCandidates.push({
+              handIndex: h,
               personIndex: person.index,
               side: 'l',
               dist: d,
@@ -608,6 +610,7 @@ class PoseVisionEngine {
           const d = Math.hypot(wrist2d.x - rWrist.x, wrist2d.y - rWrist.y);
           if (d <= threshold) {
             handCandidates.push({
+              handIndex: h,
               personIndex: person.index,
               side: 'r',
               dist: d,
@@ -619,17 +622,17 @@ class PoseVisionEngine {
     }
 
     handCandidates.sort((a, b) => a.dist - b.dist);
-    const assignedHandIndices = new Set<DetectedHand>();
+    const assignedHandIndices = new Set<number>();
     for (const cand of handCandidates) {
-      if (assignedHandIndices.has(cand.hand)) continue;
+      if (assignedHandIndices.has(cand.handIndex)) continue;
       const targetPerson = people[cand.personIndex];
       if (!targetPerson) continue;
       if (cand.side === 'l' && !targetPerson.leftHand) {
         targetPerson.leftHand = cand.hand;
-        assignedHandIndices.add(cand.hand);
+        assignedHandIndices.add(cand.handIndex);
       } else if (cand.side === 'r' && !targetPerson.rightHand) {
         targetPerson.rightHand = cand.hand;
-        assignedHandIndices.add(cand.hand);
+        assignedHandIndices.add(cand.handIndex);
       }
     }
 

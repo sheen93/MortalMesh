@@ -206,10 +206,15 @@ export function usePwaState(): PwaState {
     const swSupported = 'serviceWorker' in navigator;
     setIsSwSupported(swSupported);
 
+    let disposed = false;
     let cleanupSw = () => {};
     if (swSupported && process.env.NODE_ENV === 'production') {
+      let installingWorker: ServiceWorker | null = null;
+      let handleInstallingStateChange: (() => void) | null = null;
+
       const checkReady = async () => {
         const reg = await navigator.serviceWorker.getRegistration('/');
+        if (disposed) return;
         const hasControllerOrActive = Boolean(
           navigator.serviceWorker.controller || reg?.active
         );
@@ -219,6 +224,7 @@ export function usePwaState(): PwaState {
             countCachedModels(),
             verifyAiCachesReady(),
           ]);
+          if (disposed) return;
           setCachedModelsCount(modelCount);
           setAiCacheReady(aiReady);
           if (cached) {
@@ -231,7 +237,7 @@ export function usePwaState(): PwaState {
       };
 
       const handleSwMessage = (event: MessageEvent) => {
-        if (!event.data || typeof event.data !== 'object') return;
+        if (disposed || !event.data || typeof event.data !== 'object') return;
         const msg = event.data as {
           type?: string;
           cachedCount?: number;
@@ -245,6 +251,7 @@ export function usePwaState(): PwaState {
             countCachedModels(),
             verifyAiCachesReady(),
           ]).then(([ready, modelCount, aiReady]) => {
+            if (disposed) return;
             setOfflineReady(ready);
             setCachedModelsCount(modelCount);
             setAiCacheReady(aiReady);
@@ -265,7 +272,9 @@ export function usePwaState(): PwaState {
           if (typeof msg.cached === 'boolean') {
             setAiCacheReady(msg.cached);
           } else {
-            void verifyAiCachesReady().then(setAiCacheReady);
+            void verifyAiCachesReady().then((ready) => {
+              if (!disposed) setAiCacheReady(ready);
+            });
           }
         }
       };
@@ -283,13 +292,20 @@ export function usePwaState(): PwaState {
       void navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
         .then(async (registration) => {
+          if (disposed) return;
           await checkReady();
+          if (disposed) return;
           if (registration.installing) {
-            registration.installing.addEventListener('statechange', () => {
-              if (registration.active) {
+            installingWorker = registration.installing;
+            handleInstallingStateChange = () => {
+              if (!disposed && registration.active) {
                 void checkReady();
               }
-            });
+            };
+            installingWorker.addEventListener(
+              'statechange',
+              handleInstallingStateChange
+            );
           }
         })
         .catch(() => {
@@ -302,6 +318,14 @@ export function usePwaState(): PwaState {
           'controllerchange',
           handleControllerChange
         );
+        if (installingWorker && handleInstallingStateChange) {
+          installingWorker.removeEventListener(
+            'statechange',
+            handleInstallingStateChange
+          );
+          installingWorker = null;
+          handleInstallingStateChange = null;
+        }
       };
     } else if (swSupported) {
       void Promise.all([
@@ -309,6 +333,7 @@ export function usePwaState(): PwaState {
         countCachedModels(),
         verifyAiCachesReady(),
       ]).then(([cached, modelCount, aiReady]) => {
+        if (disposed) return;
         setCachedModelsCount(modelCount);
         setAiCacheReady(aiReady);
         if (cached && navigator.serviceWorker.controller) {
@@ -318,6 +343,7 @@ export function usePwaState(): PwaState {
     }
 
     return () => {
+      disposed = true;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener(

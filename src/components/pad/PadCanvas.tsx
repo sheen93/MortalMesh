@@ -1519,12 +1519,20 @@ export function PadCanvas({
       (lassoSelection.bbox.maxY * size.height - size.height * 0.5) * zoom +
       size.height * 0.5 +
       panY;
-    lassoPillLeft = Math.round(Math.max(132, Math.min(size.width - 132, rawCx)));
-    lassoPillTop = Math.round(
-      rawTopY > 54
-        ? Math.max(10, rawTopY - 40)
-        : Math.min(size.height - 44, rawBotY + 14)
+    const halfPillW = Math.min(Math.max(120, size.width * 0.5 - 6), 146);
+    lassoPillLeft = Math.round(
+      Math.max(halfPillW, Math.min(size.width - halfPillW, rawCx))
     );
+    const hitsLayerPill = rawTopY < 86 && lassoPillLeft - halfPillW < 185;
+    if (rawTopY > 54 && !hitsLayerPill) {
+      lassoPillTop = Math.round(Math.max(10, rawTopY - 40));
+    } else if (rawBotY + 52 <= size.height) {
+      lassoPillTop = Math.round(
+        Math.min(size.height - 46, Math.max(48, rawBotY + 12))
+      );
+    } else {
+      lassoPillTop = Math.round(Math.max(48, rawTopY - 40));
+    }
   }
 
   return (
@@ -1578,7 +1586,7 @@ export function PadCanvas({
             top: lassoPillTop,
             transform: 'translateX(-50%)',
           }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-full border border-emerald-400/35 bg-zinc-950/90 px-1.5 py-1 text-[10px] font-semibold text-zinc-100 shadow-xl backdrop-blur-md select-none"
+          className="absolute z-30 flex max-w-[calc(100%-12px)] items-center gap-0.5 rounded-full border border-emerald-400/35 bg-zinc-950/90 px-1.5 py-1 text-[10px] font-semibold text-zinc-100 shadow-xl backdrop-blur-md select-none"
         >
           <button
             type="button"

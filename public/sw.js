@@ -12,6 +12,22 @@ let activeCacheName = FALLBACK_CACHE;
 let activeWarmPromise = null;
 let activeAiWarmPromise = null;
 
+async function resolveActiveCacheName() {
+  if (activeCacheName !== FALLBACK_CACHE) return activeCacheName;
+  try {
+    const keys = await caches.keys();
+    const versioned = keys.filter(
+      (k) => k.startsWith(CACHE_PREFIX) && k !== FALLBACK_CACHE
+    );
+    if (versioned.length > 0) {
+      activeCacheName = versioned[versioned.length - 1];
+    }
+  } catch {
+    // Ignore cache key enumeration errors
+  }
+  return activeCacheName;
+}
+
 async function readPrecacheManifest() {
   const response = await fetch('/sw-precache.json', { cache: 'no-store' });
   if (!response.ok) {
@@ -44,7 +60,7 @@ async function warmOptionalModels(manifestArg, cacheNameArg) {
         cacheNameArg ||
         (manifest && manifest.version
           ? `${CACHE_PREFIX}${manifest.version}`
-          : activeCacheName);
+          : await resolveActiveCacheName());
       activeCacheName = targetCacheName;
 
       const optionalUrls = Array.isArray(manifest?.optionalModelUrls)
@@ -295,25 +311,33 @@ async function handleCacheFirst(request) {
   const cached = await cacheMatchAny(request);
   if (cached) return cached;
 
-  const response = await fetch(request);
-  if (response && response.ok) {
-    const cache = await caches.open(activeCacheName);
-    await cache.put(request, response.clone());
-  }
-  return response;
-}
-
-async function handleNavigate(request) {
   try {
     const response = await fetch(request);
     if (response && response.ok) {
-      const cache = await caches.open(activeCacheName);
-      await cache.put('/', response.clone());
+      const cache = await caches.open(await resolveActiveCacheName());
+      await cache.put(request, response.clone());
+    }
+    return response;
+  } catch {
+    return new Response('Asset unavailable offline', { status: 503 });
+  }
+}
+
+async function handleNavigate(request) {
+  const url = new URL(request.url);
+  const cacheKey = url.pathname === '/' ? '/' : url.pathname;
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      const cache = await caches.open(await resolveActiveCacheName());
+      await cache.put(cacheKey, response.clone());
     }
     return response;
   } catch {
     const exactMatch = await caches.match(request);
     if (exactMatch) return exactMatch;
+    const pathMatch = await caches.match(cacheKey);
+    if (pathMatch) return pathMatch;
     const rootFallback = await caches.match('/');
     if (rootFallback) return rootFallback;
     return Response.error();
@@ -325,7 +349,7 @@ async function handleStaleWhileRevalidate(request) {
   const fetchPromise = fetch(request)
     .then(async (response) => {
       if (response && response.ok) {
-        const cache = await caches.open(activeCacheName);
+        const cache = await caches.open(await resolveActiveCacheName());
         await cache.put(request, response.clone());
       }
       return response;

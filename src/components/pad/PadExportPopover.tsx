@@ -68,6 +68,16 @@ export function PadExportPopover({
 
   const handleDownload = async () => {
     if (busy) return;
+    const hasStrokes = doc.strokes.some(
+      (s) => s.tool !== 'eraser' && s.points.length > 0
+    );
+    if (!hasStrokes && (format === 'timelapse' || (format === 'png' && transparentPng))) {
+      onExportDone(
+        'Draw at least one stroke before exporting a timelapse or transparent cutout',
+        'error'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const ctx = {

@@ -81,6 +81,11 @@ const _invRest = new THREE.Quaternion();
 const _invRootMat = new THREE.Matrix4();
 const _invRootQuat = new THREE.Quaternion();
 const _deltaQ = new THREE.Quaternion();
+const _originDeltaQ = new THREE.Quaternion();
+const _insertDeltaQ = new THREE.Quaternion();
+const _midBiasQ = new THREE.Quaternion();
+const _originPos = new THREE.Vector3();
+const _insertionPos = new THREE.Vector3();
 const _bonePos = new THREE.Vector3();
 const _offsetVec = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -188,6 +193,10 @@ function buildMuscleProfileGeometry(shape: MuscleProfileShape): THREE.BufferGeom
   return geom;
 }
 
+function resolveActualMuscleBoneName(rig: RigAdapter, boneName: string): string {
+  return rig.getBone(boneName) ? boneName : boneName === 'spine_02' ? 'spine_03' : boneName;
+}
+
 function resolveMuscleBonePos(
   rig: RigAdapter,
   boneName: string,
@@ -196,8 +205,7 @@ function resolveMuscleBonePos(
   invRootQuat: THREE.Quaternion,
   out: THREE.Vector3
 ): boolean {
-  const actualName =
-    rig.getBone(boneName) ? boneName : boneName === 'spine_02' ? 'spine_03' : boneName;
+  const actualName = resolveActualMuscleBoneName(rig, boneName);
   const bone = rig.getBone(actualName);
   if (!bone) return false;
   bone.getWorldPosition(_bonePos);
@@ -415,8 +423,8 @@ export const MuscleEnvelopesOverlay = forwardRef<
     const bodyMassScale =
       1 + bm.athletic * 0.16 + bm.soft * 0.14 - bm.slender * 0.16;
 
-    const originPos = new THREE.Vector3();
-    const insertionPos = new THREE.Vector3();
+    const originPos = _originPos;
+    const insertionPos = _insertionPos;
     let activeMarkerState: MuscleLiveState | null = null;
 
     for (const inst of MUSCLE_INSTANCES) {
@@ -458,12 +466,21 @@ export const MuscleEnvelopesOverlay = forwardRef<
       const ratio = THREE.MathUtils.clamp(currentLen / restLen, 0.72, 1.38);
       const radialScale = 1 / Math.sqrt(ratio);
 
-      // Compute stable anatomical orientation (+Y along origin->insertion, +Z aligned to outward midControlBias)
-      _fwd.set(
-        inst.midControlBias[0],
-        inst.midControlBias[1],
-        inst.midControlBias[2]
-      );
+      // Rotate canonical midControlBias by the joint delta orientation so bulges follow torso/limb twists
+      const originBoneName = resolveActualMuscleBoneName(cur.rigAdapter, inst.originBone);
+      const insertBoneName = resolveActualMuscleBoneName(cur.rigAdapter, inst.insertionBone);
+      getBoneDeltaLocalQuat(cur.rigAdapter, originBoneName, _invRootQuat, _originDeltaQ);
+      if (insertBoneName !== originBoneName) {
+        getBoneDeltaLocalQuat(cur.rigAdapter, insertBoneName, _invRootQuat, _insertDeltaQ);
+        _midBiasQ.copy(_originDeltaQ).slerp(_insertDeltaQ, 0.35).normalize();
+      } else {
+        _midBiasQ.copy(_originDeltaQ);
+      }
+
+      // Compute stable anatomical orientation (+Y along origin->insertion, +Z aligned to rotated outward midControlBias)
+      _fwd
+        .set(inst.midControlBias[0], inst.midControlBias[1], inst.midControlBias[2])
+        .applyQuaternion(_midBiasQ);
       if (_fwd.lengthSq() < 1e-8) {
         _fwd.set(0, 0, 1);
       }

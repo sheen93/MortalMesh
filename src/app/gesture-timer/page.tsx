@@ -59,8 +59,26 @@ const INTERVAL_CARDS: ReadonlyArray<{
 ];
 
 export default function GestureTimerPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: '3D Timed Gesture Drawing Gym — Mortal Mesh',
+    applicationCategory: 'DesignApplication',
+    operatingSystem: 'Any',
+    description:
+      'Run timed 3D figure drawing drills offline in your browser with rotating camera angles, 2-Value Notan shadows, Loomis blue-pencil construction, and comic ink outlines.',
+    publisher: {
+      '@type': 'Organization',
+      name: 'Mortal Mesh',
+    },
+  };
+
   return (
     <SeoShell activeNav="gesture-timer">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="space-y-8">
         <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-6 sm:p-8">
           <p className="font-mono text-xs uppercase tracking-[0.14em] text-emerald-400">

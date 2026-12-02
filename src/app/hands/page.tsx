@@ -11,8 +11,24 @@ export const metadata: Metadata = {
 };
 
 export default function HandsDirectoryPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: '12 Interactive 3D Hand References for Artists',
+    description:
+      'Study 12 articulated 3D hand poses with full 15-bone finger curl, thumb opposition, and 2-Value Notan planar shadows.',
+    publisher: {
+      '@type': 'Organization',
+      name: 'Mortal Mesh',
+    },
+  };
+
   return (
     <SeoShell activeNav="hands">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="space-y-8">
         <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-6 sm:p-8">
           <p className="font-mono text-xs uppercase tracking-[0.14em] text-emerald-400">

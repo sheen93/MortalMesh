@@ -533,7 +533,17 @@ export default function HomePage() {
   const sandboxSavedSceneRef = useRef<MortalMeshSceneFile | null>(null);
   const sandboxSavedPadDocRef = useRef<PadDocumentV1 | null>(null);
   const sandboxSavedTierRef = useRef<WorkspaceTier>('studio');
+  const sandboxSavedKineticCouplingRef = useRef(false);
   const isSandboxModeRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (codexSpotlightTimerRef.current) {
+        clearTimeout(codexSpotlightTimerRef.current);
+        codexSpotlightTimerRef.current = null;
+      }
+    };
+  }, []);
   const ignoreCameraRestUntilRef = useRef(0);
   const pendingCameraFocusBoneRef = useRef<{
     mannequinId: string;
@@ -2971,9 +2981,10 @@ export default function HomePage() {
       sandboxSavedPadDocRef.current =
         padBridgeRef.current?.serializeDocument() ?? null;
       sandboxSavedTierRef.current = workspaceTier;
+      sandboxSavedKineticCouplingRef.current = kineticCouplingEnabled;
       isSandboxModeRef.current = true;
     }
-  }, [buildCurrentSceneFile, workspaceTier]);
+  }, [buildCurrentSceneFile, kineticCouplingEnabled, workspaceTier]);
 
   const exitSandboxAndRestore = useCallback(
     (toastMessage?: string, overrideTier?: WorkspaceTier) => {
@@ -2981,6 +2992,11 @@ export default function HomePage() {
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
+      if (codexSpotlightTimerRef.current) {
+        clearTimeout(codexSpotlightTimerRef.current);
+        codexSpotlightTimerRef.current = null;
+      }
+      setCodexSpotlight(null);
       pendingCameraFocusBoneRef.current = null;
       padBridgeRef.current?.setLandmarkPinMode(false, null);
       padBridgeRef.current?.setLabTemplate({
@@ -3005,6 +3021,7 @@ export default function HomePage() {
       setCodexVisual(DEFAULT_CODEX_VISUAL_CONFIG);
       setCodexDeskDrawerOpen(false);
       setIsHudMinimized(false);
+      setKineticCouplingEnabled(sandboxSavedKineticCouplingRef.current);
       isSandboxModeRef.current = false;
 
       const savedScene = sandboxSavedSceneRef.current;

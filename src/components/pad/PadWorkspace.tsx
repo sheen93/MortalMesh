@@ -665,6 +665,18 @@ export function PadWorkspace({
 
   const handleScoreMyEye = useCallback(async () => {
     if (eyeScoringBusy) return;
+    const hasVisibleStrokes = docRef.current.strokes.some((s) => {
+      if (s.tool === 'eraser' || s.points.length === 0) return false;
+      const cfg = docRef.current.layers[s.layerId];
+      return Boolean(cfg?.visible && cfg.opacity > 0);
+    });
+    if (!hasVisibleStrokes) {
+      onToast(
+        'Sketch your gesture & contour lines before running Spatial Eye Score',
+        'error'
+      );
+      return;
+    }
     setEyeScoringBusy(true);
     try {
       const isVellumMode = layoutModeRef.current === 'vellum';
@@ -689,11 +701,12 @@ export function PadWorkspace({
           : xRayConfigRef.current.source;
         ghostDataUrl = await onCaptureXRaySnapshotRef.current(src);
       }
+      const paneRect = padPaneRef.current?.getBoundingClientRect();
       const boxRect = canvasBoxRef.current?.getBoundingClientRect();
       const padRect = boxRect
         ? {
-            left: boxRect.left,
-            top: boxRect.top,
+            left: boxRect.left - (paneRect?.left ?? 0),
+            top: boxRect.top - (paneRect?.top ?? 0),
             width: boxRect.width,
             height: boxRect.height,
           }
@@ -912,7 +925,34 @@ export function PadWorkspace({
     emitZoomPan,
     triggerLayerSwitchAnimation,
     onPadBridgeReady,
-    tool,
+  ]);
+
+  // Close open Pad popovers/cards on Escape
+  useEffect(() => {
+    if (!isVisible) return;
+    if (
+      !isBrushPopoverOpen &&
+      !isLayersPopoverOpen &&
+      !isExportOpen &&
+      eyeScoreResult === null
+    ) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (isExportOpen) setIsExportOpen(false);
+      else if (isBrushPopoverOpen) setIsBrushPopoverOpen(false);
+      else if (isLayersPopoverOpen) setIsLayersPopoverOpen(false);
+      else if (eyeScoreResult !== null) setEyeScoreResult(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isVisible,
+    isBrushPopoverOpen,
+    isLayersPopoverOpen,
+    isExportOpen,
+    eyeScoreResult,
   ]);
 
   // Split divider drag handlers
@@ -1471,10 +1511,10 @@ export function PadWorkspace({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
                 {!isPadVellum && (
                   <>
-                    <div className="flex w-[74px] items-center gap-1">
+                    <div className="flex w-[58px] sm:w-[74px] items-center gap-1">
                       <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
                         {Math.round(xRayConfig.opacity * 100)}%
                       </span>
@@ -1492,7 +1532,7 @@ export function PadWorkspace({
                       />
                     </div>
 
-                    <div className="flex w-[72px] items-center gap-1">
+                    <div className="flex w-[56px] sm:w-[72px] items-center gap-1">
                       <span className={`font-mono text-[9.5px] shrink-0 ${ui.textMuted}`}>
                         {Math.round(xRayConfig.scale * 100)}%
                       </span>
@@ -1515,11 +1555,11 @@ export function PadWorkspace({
                       data-testid="pad-xray-align-btn"
                       aria-pressed={xRayAlignMode}
                       onClick={() => setXRayAlignMode((p) => !p)}
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${
                         xRayAlignMode ? ui.pillButtonActive : ui.pillButton
                       }`}
                     >
-                      Align Drag
+                      Align<span className="hidden min-[420px]:inline"> Drag</span>
                     </button>
 
                     <button
@@ -1528,7 +1568,7 @@ export function PadWorkspace({
                       onClick={() =>
                         setXRayConfig((p) => ({ ...p, offsetX: 0, offsetY: 0, scale: 1 }))
                       }
-                      className={`flex h-6 w-6 items-center justify-center rounded-md ${ui.iconButton}`}
+                      className={`flex h-6 w-6 items-center justify-center rounded-md shrink-0 ${ui.iconButton}`}
                     >
                       <RotateCcwIcon className="h-3 w-3" />
                     </button>
@@ -1540,11 +1580,11 @@ export function PadWorkspace({
                   data-testid="xray-score-eye-btn"
                   disabled={eyeScoringBusy}
                   onClick={() => void handleScoreMyEye()}
-                  className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                  className={`flex items-center gap-1 rounded-md px-1.5 sm:px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
                     eyeScoreResult ? ui.pillButtonActive : 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
                   }`}
                 >
-                  <span>{eyeScoringBusy ? 'Scoring…' : 'Score My Eye'}</span>
+                  <span>{eyeScoringBusy ? 'Scoring…' : 'Score Eye'}</span>
                 </button>
 
                 <button
@@ -1558,7 +1598,7 @@ export function PadWorkspace({
                       setXRayAlignMode(false);
                     }
                   }}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${ui.pillButtonActive}`}
+                  className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${ui.pillButtonActive}`}
                 >
                   Done
                 </button>

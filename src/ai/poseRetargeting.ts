@@ -703,14 +703,8 @@ function solveFootOrientation(
 
   const shinDir = safeNorm(pts[ankleIdx].clone().sub(pts[kneeIdx]), pelvisFrameUp.clone().negate());
   const footForward = safeNorm(pts[toeIdx].clone().sub(pts[heelIdx]), new THREE.Vector3(0, 0, 1));
-  // Measure plantarflexion (+x, obtuse shin->toe >90°) vs dorsiflexion (-x, acute <90°)
+  // Measure dorsiflexion (<0, toes up) vs plantarflexion (>0, toes down) in anatomy.glb calf->foot frame
   const cosAngle = THREE.MathUtils.clamp(shinDir.dot(footForward), -0.95, 0.95);
-  const footPitchDeg = THREE.MathUtils.radToDeg(Math.acos(cosAngle)) - 90;
-  // Wait: shin points DOWN (-Y) and footForward points FORWARD (+Z):
-  // T-Pose/flat stand: (-Y)·(+Z) = 0 -> acos(0) = 90 -> footPitchDeg = 0°!
-  // Dorsiflexion (toes up +Y): (-Y)·(+Z,+Y) < 0 -> acos > 90 -> angle > 90.
-  // In anatomy.glb calf->foot: foot.x < 0 is dorsiflexion (toes up), foot.x > 0 is plantarflexion (toes down)!
-  // Let's invert sign so obtuse (-Y · (+Z,+Y) < 0) yields negative X (dorsiflexion)!
   const signedFootPitchDeg = 90 - THREE.MathUtils.radToDeg(Math.acos(cosAngle));
 
   // Measure horizontal foot yaw turn-out relative to +Z

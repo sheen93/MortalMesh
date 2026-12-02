@@ -11,8 +11,24 @@ export const metadata: Metadata = {
 };
 
 export default function PosesDirectoryPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: '50 Interactive 3D Pose References for Artists',
+    description:
+      'Browse 50 anatomically calibrated 3D figure drawing poses across Classical, Action, Combat, Dance, and Gesture categories.',
+    publisher: {
+      '@type': 'Organization',
+      name: 'Mortal Mesh',
+    },
+  };
+
   return (
     <SeoShell activeNav="poses">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="space-y-8">
         <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-6 sm:p-8">
           <p className="font-mono text-xs uppercase tracking-[0.14em] text-emerald-400">
