@@ -771,7 +771,9 @@ export function generateLayeredBlueprintSVG({
     // 5. Anatomical Silhouette & Crease Contours from posed SkinnedMeshes + visible Planar Head
     const allSegs: Array<[Pt2, Pt2]> = [];
     let largeBudget = false;
-    const exportMeshes: THREE.Mesh[] = [...fig.meta.skinnedMeshes];
+    const exportMeshes: THREE.Mesh[] = fig.meta.skinnedMeshes.filter(
+      (sm) => sm.visible
+    );
     fig.rootGroup.traverse((obj: THREE.Object3D) => {
       const m = obj as THREE.Mesh;
       if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;

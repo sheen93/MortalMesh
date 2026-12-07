@@ -455,6 +455,35 @@ const SKELETON_MAPPING: Record<string, NativeChainMapping> = {
   ball_r: { primary: 'MCH_toes.R_157' },
 };
 
+const Z_ANATOMY_MAPPING: Record<string, NativeChainMapping> = {
+  pelvis: { primary: 'pelvis' },
+  spine_01: { primary: 'spine_01' },
+  spine_02: { primary: 'spine_02' },
+  spine_03: { primary: 'spine_03' },
+  neck_01: { primary: 'neck_01' },
+  Head: { primary: 'Head' },
+
+  clavicle_l: { primary: 'clavicle_l' },
+  upperarm_l: { primary: 'upperarm_l' },
+  lowerarm_l: { primary: 'lowerarm_l' },
+  hand_l: { primary: 'hand_l' },
+
+  clavicle_r: { primary: 'clavicle_r' },
+  upperarm_r: { primary: 'upperarm_r' },
+  lowerarm_r: { primary: 'lowerarm_r' },
+  hand_r: { primary: 'hand_r' },
+
+  thigh_l: { primary: 'thigh_l' },
+  calf_l: { primary: 'calf_l' },
+  foot_l: { primary: 'foot_l' },
+  ball_l: { primary: 'ball_l' },
+
+  thigh_r: { primary: 'thigh_r' },
+  calf_r: { primary: 'calf_r' },
+  foot_r: { primary: 'foot_r' },
+  ball_r: { primary: 'ball_r' },
+};
+
 const MODEL_MAPPINGS: Record<
   MannequinModelId,
   Record<string, NativeChainMapping>
@@ -464,6 +493,7 @@ const MODEL_MAPPINGS: Record<
   'mannequin-3': MANNEQUIN_3_MAPPING,
   female: FEMALE_MAPPING,
   skeleton: SKELETON_MAPPING,
+  'z-anatomy': Z_ANATOMY_MAPPING,
 };
 
 let _canonicalRestMap: Map<string, THREE.Quaternion> | null = null;
@@ -592,8 +622,18 @@ function calibrateArmSideToTPose(
   }
 
   // 4. Orient palm down (-Y) and radial/index edge forward (+Z).
+  // For Z-Anatomy (anatomical standing position with palms +Z / thumbs +Y after T-swing),
+  // pronate lowerarm +45deg and hand +45deg around world +X so palms face -Y cleanly without elbow twist.
   // For skeleton, pronate forearm (radius/ulna/hand together); otherwise twist hand/wrist.
-  if (indexBone && pinkyBone) {
+  if (modelId === 'z-anatomy') {
+    const worldPlusX = new THREE.Vector3(1, 0, 0);
+    const qHalfPronation = new THREE.Quaternion().setFromAxisAngle(
+      worldPlusX,
+      Math.PI / 4
+    );
+    applyWorldDeltaToBone(lowerBone, qHalfPronation, rootScene);
+    applyWorldDeltaToBone(handBone, qHalfPronation, rootScene);
+  } else if (indexBone && pinkyBone) {
     pinkyBone.getWorldPosition(_wPosA);
     indexBone.getWorldPosition(_wPosB);
     const vKnuckle = _wPosB.clone().sub(_wPosA);
@@ -649,8 +689,12 @@ export class RigAdapter {
       return resolveNativeBone(nativeBonesByName, entry.primary);
     };
 
-    // Only A-Pose rigs need pre-alignment into T-Pose
-    if (modelId === 'mannequin-2' || modelId === 'skeleton') {
+    // Only neutral-standing / A-Pose rigs need pre-alignment into T-Pose
+    if (
+      modelId === 'mannequin-2' ||
+      modelId === 'skeleton' ||
+      modelId === 'z-anatomy'
+    ) {
       calibrateArmSideToTPose('l', modelId, rootScene, resolveCanonical);
       calibrateArmSideToTPose('r', modelId, rootScene, resolveCanonical);
     }

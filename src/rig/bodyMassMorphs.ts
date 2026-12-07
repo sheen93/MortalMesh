@@ -101,7 +101,7 @@ export function attachBodyMassMorphTargets(
   modelId: MannequinModelId,
   fitScale: number
 ): void {
-  if (modelId === 'skeleton') return;
+  if (!MODEL_CATALOG[modelId].supportsBodyMassMorphs) return;
   if (templateRoot.userData.__mortalMeshBodyMassAttached) return;
   templateRoot.userData.__mortalMeshBodyMassAttached = true;
 

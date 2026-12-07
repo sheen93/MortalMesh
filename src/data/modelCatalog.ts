@@ -3,7 +3,8 @@ export type MannequinModelId =
   | 'mannequin-2'
   | 'mannequin-3'
   | 'female'
-  | 'skeleton';
+  | 'skeleton'
+  | 'z-anatomy';
 
 export interface MannequinModelSpec {
   id: MannequinModelId;
@@ -13,6 +14,8 @@ export interface MannequinModelSpec {
   url: string;
   hasRig: boolean;
   hasFingerBones: boolean;
+  supportsBodyMassMorphs: boolean;
+  hasSculptedEcorche?: boolean;
   defaultFinishLabel: string;
   facingYawOffset: number;
 }
@@ -23,6 +26,7 @@ export const MODEL_ORDER: readonly MannequinModelId[] = [
   'mannequin-3',
   'female',
   'skeleton',
+  'z-anatomy',
 ];
 
 export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
@@ -34,6 +38,7 @@ export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
     url: '/models/anatomy.glb',
     hasRig: true,
     hasFingerBones: true,
+    supportsBodyMassMorphs: true,
     defaultFinishLabel: 'Classic',
     facingYawOffset: 0,
   },
@@ -45,6 +50,7 @@ export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
     url: '/models/mannequin-2.glb',
     hasRig: true,
     hasFingerBones: true,
+    supportsBodyMassMorphs: true,
     defaultFinishLabel: 'Classic',
     facingYawOffset: 0,
   },
@@ -56,6 +62,7 @@ export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
     url: '/models/mannequin-3.glb',
     hasRig: true,
     hasFingerBones: true,
+    supportsBodyMassMorphs: true,
     defaultFinishLabel: 'Classic',
     facingYawOffset: 0,
   },
@@ -67,6 +74,7 @@ export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
     url: '/models/mannequin-female.glb',
     hasRig: true,
     hasFingerBones: true,
+    supportsBodyMassMorphs: true,
     defaultFinishLabel: 'Classic',
     facingYawOffset: 0,
   },
@@ -78,7 +86,22 @@ export const MODEL_CATALOG: Record<MannequinModelId, MannequinModelSpec> = {
     url: '/models/skeleton-rig.glb',
     hasRig: true,
     hasFingerBones: true,
+    supportsBodyMassMorphs: false,
     defaultFinishLabel: 'Bone',
+    facingYawOffset: 0,
+  },
+  'z-anatomy': {
+    id: 'z-anatomy',
+    label: 'Z-Anatomy Écorché',
+    shortLabel: 'Écorché',
+    description:
+      'Sculpted 2-layer concentric skeleton & functional musculature (CC BY-SA 4.0)',
+    url: '/models/z-anatomy-unified.glb',
+    hasRig: true,
+    hasFingerBones: false,
+    supportsBodyMassMorphs: false,
+    hasSculptedEcorche: true,
+    defaultFinishLabel: 'Functional',
     facingYawOffset: 0,
   },
 };
@@ -89,6 +112,7 @@ export function isMannequinModelId(value: string): value is MannequinModelId {
     value === 'mannequin-2' ||
     value === 'mannequin-3' ||
     value === 'female' ||
-    value === 'skeleton'
+    value === 'skeleton' ||
+    value === 'z-anatomy'
   );
 }

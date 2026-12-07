@@ -12,7 +12,7 @@ import type {
 import type { StudioDrawingConfig } from '@/types/drawing';
 import type { ParsePoseResult, PoseSnapshot, Vec3Tuple } from '@/types/poseIO';
 import type { StudioProp } from '@/types/props';
-import type { MannequinFinish } from '@/types/scene';
+import type { MannequinFinish, ZAnatomyLayerState } from '@/types/scene';
 
 export const SCENE_AUTOSAVE_STORAGE_KEY = 'mortal-mesh:autosave:v1';
 export const MAX_CAMERA_BOOKMARKS = 8;
@@ -48,6 +48,7 @@ export interface SerializedMannequin {
   planarHeadEnabled?: boolean;
   muscleLayerEnabled?: boolean;
   muscleOpacity?: number;
+  zAnatomyLayers?: ZAnatomyLayerState;
   pose: PoseSnapshot;
 }
 

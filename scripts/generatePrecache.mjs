@@ -23,6 +23,7 @@ const OPTIONAL_MODEL_URLS = [
   '/models/mannequin-2.glb',
   '/models/mannequin-3.glb',
   '/models/skeleton-rig.glb',
+  '/models/z-anatomy-unified.glb',
 ];
 
 function walkFiles(dir, out = []) {

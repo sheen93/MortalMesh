@@ -1,6 +1,6 @@
 {
-  "version": "68e42f3a7713",
-  "generatedAt": "2026-12-02T21:06:34.440Z",
+  "version": "e5389d873272",
+  "generatedAt": "2026-12-07T22:55:41.800Z",
   "urls": [
     "/",
     "/_next/static/chunks/111.fbd62b4d9b1f7d57.js",
@@ -20,7 +20,7 @@
     "/_next/static/chunks/993.995adc7ec5335872.js",
     "/_next/static/chunks/app/_not-found/page-c79fc8d6fc6f810c.js",
     "/_next/static/chunks/app/layout-4828418c2726d79b.js",
-    "/_next/static/chunks/app/page-8a4e9fc02a424b24.js",
+    "/_next/static/chunks/app/page-76981ad480b99e55.js",
     "/_next/static/chunks/b536a0f1-7de32cc43d367702.js",
     "/_next/static/chunks/fd9d1056-b4b8f2aeaa1b57b2.js",
     "/_next/static/chunks/framework-d1703057b07599d4.js",
@@ -31,8 +31,8 @@
     "/_next/static/chunks/polyfills-42372ed130431b0a.js",
     "/_next/static/chunks/webpack-6dc04bb8b4d35100.js",
     "/_next/static/css/88612d99390b7151.css",
-    "/_next/static/vdNSvTkwyvxxeSZrTUWnb/_buildManifest.js",
-    "/_next/static/vdNSvTkwyvxxeSZrTUWnb/_ssgManifest.js",
+    "/_next/static/zf3x9551lzUrgXIenX25H/_buildManifest.js",
+    "/_next/static/zf3x9551lzUrgXIenX25H/_ssgManifest.js",
     "/draco/draco_decoder.js",
     "/draco/draco_decoder.wasm",
     "/draco/draco_wasm_wrapper.js",
@@ -47,7 +47,8 @@
   "optionalModelUrls": [
     "/models/mannequin-2.glb",
     "/models/mannequin-3.glb",
-    "/models/skeleton-rig.glb"
+    "/models/skeleton-rig.glb",
+    "/models/z-anatomy-unified.glb"
   ],
   "aiAssetUrls": [
     "/ai/models/hand_landmarker.task",

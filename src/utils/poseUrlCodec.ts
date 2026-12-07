@@ -30,8 +30,10 @@ import {
 } from '@/types/drawing';
 import type { PoseSnapshot, QuaternionTuple } from '@/types/poseIO';
 import {
+  clampZAnatomyLayers,
   MANNEQUIN_FINISH_ORDER,
   type MannequinFinish,
+  type ZAnatomyLayerState,
 } from '@/types/scene';
 import type { CameraViewState } from '@/types/sceneIO';
 import { clampLensCurvature } from '@/utils/lensWarp';
@@ -44,6 +46,7 @@ export interface SharedPoseUrlPayloadV1 {
   f: MannequinFinish;
   pr?: [number, number, number, number, number];
   bm?: [number, number, number];
+  za?: [number, number, number];
   pid?: string;
   b?: Record<string, [number, number, number]>;
   cam: [number, number, number, number, number, number];
@@ -75,6 +78,7 @@ export type DecodedStudioDeepLink =
       modelId: MannequinModelId;
       finish: MannequinFinish;
       proportions: FigureProportions;
+      zAnatomyLayers?: ZAnatomyLayerState;
       posePresetId: string | null;
       poseSnapshot: PoseSnapshot;
       camera: CameraViewState;
@@ -234,6 +238,7 @@ export interface EncodeSharedPoseInput {
   modelId: MannequinModelId;
   finish: MannequinFinish;
   proportions: FigureProportions;
+  zAnatomyLayers?: ZAnatomyLayerState;
   posePresetId: string | null;
   poseSnapshot: PoseSnapshot;
   camera: CameraViewState;
@@ -293,6 +298,15 @@ export function encodeSharedPoseParams(input: EncodeSharedPoseInput): string {
         r2(p.bodyMass.slender),
       ];
     }
+  }
+
+  if (input.modelId === 'z-anatomy') {
+    const za = clampZAnatomyLayers(input.zAnatomyLayers);
+    payload.za = [
+      za.skeleton ? 1 : 0,
+      Math.round(za.muscleOpacity * 100),
+      za.colorMode === 'studio' ? 1 : 0,
+    ];
   }
 
   const matchedPreset =
@@ -460,11 +474,25 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
           })
         : { ...DEFAULT_STUDIO_DRAWING };
 
+      const zAnatomyLayers: ZAnatomyLayerState | undefined =
+        raw.m === 'z-anatomy'
+          ? Array.isArray(raw.za) &&
+            raw.za.length === 3 &&
+            raw.za.every(isFiniteNum)
+            ? clampZAnatomyLayers({
+                skeleton: raw.za[0] !== 0,
+                muscleOpacity: raw.za[1] / 100,
+                colorMode: raw.za[2] === 1 ? 'studio' : 'functional',
+              })
+            : clampZAnatomyLayers(null)
+          : undefined;
+
       return {
         kind: 'shared',
         modelId: raw.m,
         finish,
         proportions,
+        ...(zAnatomyLayers ? { zAnatomyLayers } : {}),
         posePresetId,
         poseSnapshot,
         camera,

@@ -74,7 +74,15 @@ import type { PoseBridge, PoseSnapshot, QuaternionTuple, Vec3Tuple } from '@/typ
 import type { CodexVisualConfig } from '@/types/codex';
 import type { StudioDrawingConfig } from '@/types/drawing';
 import { computeConstructiveFigureData } from '@/utils/constructiveGeometry';
-import { MANNEQUIN_FINISHES, type MannequinRecord } from '@/types/scene';
+import {
+  clampZAnatomyLayers,
+  MANNEQUIN_FINISHES,
+  type MannequinRecord,
+} from '@/types/scene';
+import {
+  createInitialZAnatomyMaterial,
+  syncZAnatomyMeshAppearance,
+} from '@/utils/zAnatomyMaterials';
 import { applyScapulohumeralCoupling } from '@/rig/kineticCoupling';
 import {
   buildHandGestureBones,
@@ -441,6 +449,9 @@ function MannequinInstance({
   const initialPreserveExactPosRef = useRef(
     Boolean(record.preserveExactRootPosition)
   );
+  const initialZAnatomyLayersRef = useRef(
+    clampZAnatomyLayers(record.zAnatomyLayers)
+  );
   const lastAppliedProportionsRef = useRef(
     clampFigureProportions(record.proportions)
   );
@@ -608,7 +619,14 @@ function MannequinInstance({
       if (isMesh || isSkinnedMesh) {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        if (Array.isArray(mesh.material)) {
+        if (template.modelId === 'z-anatomy') {
+          const zMat = createInitialZAnatomyMaterial(
+            mesh.name,
+            initialZAnatomyLayersRef.current
+          );
+          clonedMaterials.push(zMat);
+          mesh.material = zMat;
+        } else if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.map((m) =>
             cloneMaterialSafely(m, clonedMaterials, materialBindings)
           );
@@ -727,6 +745,26 @@ function MannequinInstance({
   }, [instance]);
 
   useEffect(() => {
+    if (template.modelId === 'z-anatomy') {
+      const zLayers = clampZAnatomyLayers(record.zAnatomyLayers);
+      for (const entry of instance.meshEntries) {
+        syncZAnatomyMeshAppearance({
+          mesh: entry.mesh,
+          standardMaterial: entry.standardMaterial as THREE.Material,
+          toonMaterial: entry.toonMaterial,
+          ghostMaterial: entry.ghostMaterial,
+          layers: zLayers,
+          notanEnabled,
+          drawingStyle: drawing.drawingStyle,
+          constructiveMode: drawing.constructiveMode,
+          studioTheme,
+          notanGradientTex,
+        });
+      }
+      invalidate();
+      return;
+    }
+
     const palette = getNotanThemePalette(studioTheme);
     const useToon = notanEnabled || drawing.drawingStyle === 'planar';
     const isConstructiveOnly = drawing.constructiveMode === 'only';
@@ -762,6 +800,7 @@ function MannequinInstance({
     drawing.drawingStyle,
     drawing.constructiveMode,
     record.muscleLayerEnabled,
+    record.zAnatomyLayers,
     template.modelId,
     studioTheme,
     instance,
@@ -770,6 +809,7 @@ function MannequinInstance({
   ]);
 
   useEffect(() => {
+    if (template.modelId === 'z-anatomy') return;
     const spec = MANNEQUIN_FINISHES[record.finish];
     for (const binding of instance.materialBindings) {
       if (record.finish === 'classic') {
@@ -788,7 +828,7 @@ function MannequinInstance({
       }
     }
     invalidate();
-  }, [record.finish, instance, invalidate]);
+  }, [record.finish, template.modelId, instance, invalidate]);
 
   useEffect(() => {
     instance.rootGroup.visible = record.visible;
@@ -847,7 +887,11 @@ function MannequinInstance({
     let minX = Infinity;
     let maxX = -Infinity;
 
-    for (const skinnedMesh of instance.skinnedMeshes) {
+    const visibleSkinned = instance.skinnedMeshes.filter((sm) => sm.visible);
+    const activeSkinned =
+      visibleSkinned.length > 0 ? visibleSkinned : instance.skinnedMeshes;
+
+    for (const skinnedMesh of activeSkinned) {
       skinnedMesh.computeBoundingBox();
       if (!skinnedMesh.boundingBox) continue;
       meshBox
@@ -3528,7 +3572,11 @@ function MannequinInstance({
         />
         <MuscleEnvelopesOverlay
           ref={muscleOverlayRef}
-          enabled={Boolean(record.muscleLayerEnabled) && record.visible}
+          enabled={
+            Boolean(record.muscleLayerEnabled) &&
+            record.visible &&
+            template.modelId !== 'z-anatomy'
+          }
           inspectEnabled={Boolean(isActive && muscleInspectEnabled)}
           selectedMuscleId={isActive ? selectedMuscleId : null}
           opacity={record.muscleOpacity ?? 0.88}

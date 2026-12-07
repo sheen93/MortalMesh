@@ -1,8 +1,8 @@
 # Mortal Mesh — Project Progress, Architecture & Video Time-Machine Guide
 
-**Last Updated:** 2026-12-03  
-**Current Status:** Phase 25 Complete (Milestones 1–65 Built, Tri-Perspective Audited & Offline-Verified)  
-**Latest Code Commit:** `9b7c1bb` (`9b7c1bbbe439f808fcb35eb66b6878372d42b935`, `origin/main`)  
+**Last Updated:** 2026-12-07  
+**Current Status:** Phase 26 Complete (Milestones 1–68 Built, Visually Audited & 6/6-Model Offline-Verified)  
+**Latest Code Commit:** Phase 26 (`main`, parent `dd5e312`)  
 **Local Server:** Stopped cleanly (start production preview via `rm -rf .next && npm run build && npm run start`, or dev via `npm run dev`)
 
 ---
@@ -11,27 +11,27 @@
 
 **Mortal Mesh** is an offline-first, 4-tier 3D & 2D figure-posing, atelier sketching, interactive curriculum, and anatomical reference platform built with Next.js App Router, React Three Fiber, Drei, HTML5 Canvas 2D, and local client-side AI:
 
-1. **Tier 1 — `Studio` (3D CAD Atelier):** Up to `6` isolated multi-rigged figures (`Classic`, `Mannequin 2`, `Mannequin 3`, `Female`, `Skeleton`) cloned via `SkeletonUtils.clone`, `52`-bone calibrated FK rotation (`JointArcGizmo`) + `Core`-mode 12-gesture hand presets, `7-Point IK` (`pelvis`, `chest`, `head`, `hand_l/r`, `foot_l/r` with `IKMoveGizmo`, swivel, and `Lock Body`), toggleable joint-space gravity + ground collision, up to `12` geometric Studio Props, 26-zone CSS-3D ViewCube + curvilinear `Fisheye` dome lens, Rembrandt 3-point lighting + `2-Value Shadow (Notan)`, GPU `Athletic/Soft/Slender` body-mass morphs, non-destructive `6.5H/7.5H/8.5H` proportion morphs, procedural Asaro `Planar Head & Neck Bust`, `18`-group (`35`-instance) dynamic Écorché musculature, procedural Loomis/Bridgman `Constructive Overlay`, real-time `Blue-Pencil`/`Planar`/`Comic Ink`/`Skeleton Sheet` Sobel NPR shaders, client-side MediaPipe `Photo → Pose` AI extraction, and PNG/Layered SVG/Scene JSON/URL sharing.
+1. **Tier 1 — `Studio` (3D CAD Atelier):** Up to `6` isolated multi-rigged figures (`Classic`, `Mannequin 2`, `Mannequin 3`, `Female`, `Skeleton`, `Écorché`) cloned via `SkeletonUtils.clone`, `52`-bone (or `22`-bone core `Écorché`) calibrated FK rotation (`JointArcGizmo`) + `Core`-mode 12-gesture hand presets, `7-Point IK` (`pelvis`, `chest`, `head`, `hand_l/r`, `foot_l/r` with `IKMoveGizmo`, swivel, and `Lock Body`), toggleable joint-space gravity + ground collision, up to `12` geometric Studio Props, 26-zone CSS-3D ViewCube + curvilinear `Fisheye` dome lens, Rembrandt 3-point lighting + `2-Value Shadow (Notan)`, GPU `Athletic/Soft/Slender` body-mass morphs, non-destructive `6.5H/7.5H/8.5H` proportion morphs, procedural Asaro `Planar Head & Neck Bust`, `18`-group (`35`-instance) dynamic Écorché musculature plus sculpted 2-layer **Z-Anatomy Écorché** (`layer_skeleton` + 5 functional/clay `muscle_*` concentric shells), procedural Loomis/Bridgman `Constructive Overlay`, real-time `Blue-Pencil`/`Planar`/`Comic Ink`/`Skeleton Sheet` Sobel NPR shaders, client-side MediaPipe `Photo → Pose` AI extraction, and PNG/Layered SVG/Scene JSON/URL sharing.
 2. **Tier 2 — `Pad` (Atelier Study Pad 2.0):** Stylus-first (`perfect-freehand`, S-Pen coalesced events, palm rejection, barrel eraser) 3-layer (`Construction`, `Ink`, `Value`) HTML5 Canvas 2D engine operating strictly at `0` idle WebGL draw calls, featuring textured pencil tooth grain, open/closed `Lasso` transforms, animated `Floating Layer Pill`, 2nd-tap Brush/Paper grid popover, fixed `360px` bottom bar, `50/50 Split` + Phone `Vellum Overlay` / `Stacked` layouts, `75%–300%` perspective-invariant **1:1 Optically Synced Vellum Zoom**, `X-Ray Slide Check`, quantitative `Spatial Eye Scoring` (`Silhouette`, `Proportion`, `Axis Tilts`), IndexedDB sketchbook autosave, and offline client exports (`.PSD` via lazy `ag-psd`, `.PNG`, Layered `.SVG`, `.WEBP`, `.WEBM` timelapse).
 3. **Tier 3 — `School` (`Tutorial | Gesture Gym | Studies`):** Non-destructively sandboxed interactive app onboarding (`5` sections, `10` live-telemetry micro-drills), distraction-free Pad-integrated 3D Timed Gesture Gym (`30s | 1m | 2m | 5m | Class` + post-timer `Orbit & Check`), and IndexedDB `My Studies` gallery.
 4. **Tier 4 — `Codex` (*The Living Machine* Anatomy Course):** Lazy-loaded `15`-chapter (`75`-step) interactive anatomy curriculum paired with `15` synced inline SVG biomechanical schematics, conversational `Plain | Pro Terms` rewriting, `74`-entry tap-to-define 3D visual glossary (`219` tokens) with CSS screen-space spotlights (`0` idle WebGL draws), `5` procedural Pad Lab engines (`28` GPS pins, Coin-Stack foreshortening, Turnaround grids, Rubber-Band vectors, Forensic `Trap vs Fix`), `2:1` scapulohumeral clavicle coupling, `11` Edition 2 Studio Sheets, `77`-card searchable Pocket Desk Deck, `1d/4d/14d` Spaced Recall + XP/Streaks, and stateless HMAC-SHA256 `/api/codex/activate` offline licensing.
 
-### Current Verified Asset & Content Inventory (Phase 25)
+### Current Verified Asset & Content Inventory (Phase 26)
 
 | Surface / Asset Domain | Verified Count / Footprint | Key Implementation & Notes |
 | --- | --- | --- |
-| **3D Rigged Models (`public/models/`)** | `5` models / **`4.2 MB`** total | `anatomy.glb` (`604K`), `mannequin-2.glb` (`172K`), `mannequin-3.glb` (`1.7M`), `mannequin-female.glb` (`190K`), `skeleton-rig.glb` (`1.6M`) |
+| **3D Rigged Models (`public/models/`)** | `6` models / **`5.4 MB`** total | `anatomy.glb` (`604K`), `mannequin-2.glb` (`172K`), `mannequin-3.glb` (`1.7M`), `mannequin-female.glb` (`190K`), `skeleton-rig.glb` (`1.6M`), `z-anatomy-unified.glb` (`1.2M`) |
 | **Local AI Runtime (`public/ai/`)** | `4` files / **`31 MB`** (lazy) | `vision_wasm_internal.wasm` (`14M`), `vision_wasm_internal.js` (`329K`), `pose_landmarker_full.task` (`9.0M`), `hand_landmarker.task` (`7.5M`) in `mortal-mesh-ai-v1` |
 | **Calibrated Poses & Hand Presets** | `50` poses + `12×2` hands | `Foundation (5)`, `Classical (10)`, `Action (10)`, `Combat (8)`, `Dance (8)`, `Gesture (9)`; `0` ROM violations |
-| **Écorché Muscle Groups** | `18` groups / `35` instances | `17` bilateral pairs + `3`-segment `Rectus Abdominis`; volume-preserving cross-section physics |
+| **Écorché Muscle Systems** | `18` procedural + `6`-mesh sculpted GLB | Procedural: `17` bilateral pairs + `3`-seg `Rectus Abdominis`; Sculpted `z-anatomy`: `layer_skeleton` + `5` functional/clay `muscle_*` layers (`CC BY-SA 4.0`) |
 | **School Interactive Tutorial** | `5` sections / `10` drills | `src/data/appTutorialCurriculum.ts` persisted to `mortal-mesh:tutorial:v1` |
-| **Living Machine Codex** | `15` chapters (`75` steps), `15` SVGs, `11` Studio Sheets, `74` glossary entries (`219` tokens), `77` Desk Deck cards, `9` AAOS ROM entries | Strictly code-split into async webpack chunks (`0` glossary/lesson bloat in `chunks/app/page-*.js`) |
-| **Static Build & SEO** | `73/73` routes built; `67` sitemap URLs | `/` `476 kB` (`564 kB` First Load JS); `/poses`, `/poses/[slug]` (`50`), `/hands`, `/hands/[slug]` (`12`), `/gesture-timer`, `/anatomy-school`, `/sitemap.xml`, `/robots.txt` |
-| **PWA Precache (`public/sw-precache.json`)** | `version=68e42f3a7713` | `41` core URLs (`/` + `anatomy.glb` + `mannequin-female.glb` + async chunks), `3` optional models, `4` lazy AI URLs |
+| **Living Machine Codex** | `15` chapters (`75` steps), `15` SVGs, `11` Studio Sheets, `74` glossary entries (`219` tokens), `77` Desk Deck cards, `9` AAOS ROM entries | Strictly code-split into async webpack chunks (`0` glossary/lesson bloat in `chunks/app/page-*.js`); Step 3 live-upgrades to sculpted `z-anatomy` Écorché |
+| **Static Build & SEO** | `73/73` routes built; `67` sitemap URLs | `/` `480 kB` (`567 kB` First Load JS); `/poses`, `/poses/[slug]` (`50`), `/hands`, `/hands/[slug]` (`12`), `/gesture-timer`, `/anatomy-school`, `/sitemap.xml`, `/robots.txt` |
+| **PWA Precache (`public/sw-precache.json`)** | `version=e5389d873272` | `41` core URLs (`/` + `anatomy.glb` + `mannequin-female.glb` + async chunks), `4` optional models (`6/6 Models`), `4` lazy AI URLs |
 
 ### Core Design & Engineering Guardrails
 - **Demand-Driven WebGL Discipline (`frameloop="demand"`):** Idle Studio scenes, Gesture Gym `1 Hz` countdowns, Codex quick-checks, Spotlight CSS rings, and `2D` Pad sketching strictly emit **`0` idle WebGL draw calls** after transitions settle.
-- **5-Model Rig Normalization (`RigAdapter`):** Each unique GLB is fetched once via `DRACOLoader('/draco/')`, normalized to `2.0m` height (`frustumCulled = false`), conjugated into canonical `'YZX'`/`'XYZ'` bone frames, and cloned cleanly per scene figure.
+- **6-Model Rig Normalization (`RigAdapter`):** Each unique GLB is fetched once via `DRACOLoader('/draco/')`, normalized to `2.0m` height (`frustumCulled = false`), conjugated into canonical `'YZX'`/`'XYZ'` bone frames (`hasFingerBones` cleanly gated on 22-bone `z-anatomy`), and cloned cleanly per scene figure.
 - **Complete Lock Immunity:** Locking a figure zeroes/sleeps its gravity solver, hides hitboxes/IK reticles, detaches `TransformControls`/custom gizmos, and preserves frozen poses with `"Unlock figure to apply a pose"` feedback.
 - **Zero-Leak Offline & Chunk Isolation:** `@mediapipe/tasks-vision`, `ag-psd`, Codex curriculum/glossary/schematics, and `DeskDeckPanel` stay isolated in async chunks; Service Worker navigation caches routes under `url.pathname` cleanly without overwriting `'/'`.
 - **Mandatory Historical Documentation Rule:** Update `progress.md` cleanly at the completion of every milestone/phase, keeping every phase separated and adding exact commit hashes and visual signatures for future video recreation.
@@ -55,12 +55,12 @@
 - `npm run sync:ai` — Syncs self-hosted MediaPipe WASM/task weights (`scripts/syncAiAssets.mjs`)
 
 ### Repository Architecture Map
-- `src/app/` — Main workspace client root (`src/app/page.tsx`, `5,833` lines), `src/app/layout.tsx`, `src/app/globals.css`, stateless commerce API (`api/codex/activate/route.ts`), and 66 SEO landing routes (`poses/`, `hands/`, `gesture-timer/`, `anatomy-school/`, `sitemap.ts`, `robots.ts`).
+- `src/app/` — Main workspace client root (`src/app/page.tsx`, `6,033` lines), `src/app/layout.tsx`, `src/app/globals.css`, stateless commerce API (`api/codex/activate/route.ts`), and 66 SEO landing routes (`poses/`, `hands/`, `gesture-timer/`, `anatomy-school/`, `sitemap.ts`, `robots.ts`).
 - `src/components/` — `49` components spanning Core Studio (`StudioCanvas.tsx`, `AnatomyModel.tsx`, `FloatingSidebar.tsx`, `StudioRightRail.tsx`, `StudioDock.tsx`, `ViewportGizmo.tsx`, `JointArcGizmo.tsx`, `IKMoveGizmo.tsx`, `JointControlPopover.tsx`, `JointRingMarkers.tsx`, `IKHandleMarkers.tsx`, `CurvilinearLens.tsx`, `PlanarHeadOverlay.tsx`, `MuscleEnvelopesOverlay.tsx`, `ConstructiveOverlay.tsx`, `PhotoToPoseModal.tsx`, `WorkspaceModeBar.tsx`, etc.), `pad/` (`PadCanvas.tsx`, `PadWorkspace.tsx`, `PadExportPopover.tsx`, `PadLabTemplates.tsx`), `school/` (`SchoolWorkspace.tsx`, `GestureGym.tsx`, `TutorialOverlayBar.tsx`, `LessonOverlayBar.tsx`, `LandmarkPinOverlay.tsx`, `StudyGalleryModal.tsx`), and `codex/` (`CodexWorkspace.tsx`, `CodexLessonPlayer.tsx`, `CodexOverlayBar.tsx`, `LessonSchematics.tsx`, `LivingPlateControls.tsx`, `AnatomyTerm.tsx`, `RichLessonText.tsx`, `SpotlightHighlightOverlay.tsx`, `DeskDeckPanel.tsx`, `CodexUnlockModal.tsx`).
 - `src/data/` — Calibrated poses (`poses.ts`), hand gestures (`handGestures.ts`), ROM (`jointLimits.ts`), themes (`studioThemes.ts`), lighting (`lightingPresets.ts`), proportions (`proportions.ts`), model catalog (`modelCatalog.ts`), 18 muscles (`muscleGroups.ts`), School curriculum (`appTutorialCurriculum.ts`, `kineticCurriculum.ts`), SEO (`seoContent.ts`), and Codex (`livingMachine/chapters.ts`, `lessonContent.ts`, `glossary.ts`, `referenceDeck.ts`, `aaosRomData.ts`).
 - `src/rig/` & `src/physics/` — `canonicalReference.ts`, `rigAdapter.ts`, `bodyMassMorphs.ts`, `kineticCoupling.ts`, `gravitySolver.ts`, `runtimeIK.ts`.
-- `src/ai/`, `src/hooks/`, `src/types/`, `src/utils/` — On-device MediaPipe engine & pose retargeter, viewport/shortcut hooks, typed scene/pose/pad/codex contracts, SVG/PSD/PNG/WEBM exporters, Spatial Eye scorer, URL codec, and IndexedDB persistence.
-- `public/` & `scripts/` — `5` `.glb` models, `draco/` decoders, `ai/` WASM + task models, PWA icons, manifest, `sw.js`, `sw-precache.json`, plus `solvePoses.mjs`, `validatePoses.mjs`, `generatePrecache.mjs`, `generatePwaIcons.mjs`, and `syncAiAssets.mjs`.
+- `src/ai/`, `src/hooks/`, `src/types/`, `src/utils/` — On-device MediaPipe engine & pose retargeter, viewport/shortcut hooks, typed scene/pose/pad/codex contracts, concentric Z-Anatomy shader/material controller (`zAnatomyMaterials.ts`), SVG/PSD/PNG/WEBM exporters, Spatial Eye scorer, URL codec (`/?p=` with compact `za`), and IndexedDB persistence.
+- `public/`, `ATTRIBUTIONS.md` & `scripts/` — `6` `.glb` models, `ATTRIBUTIONS.md` (`CC BY-SA` attribution), `draco/` decoders, `ai/` WASM + task models, PWA icons, manifest, `sw.js`, `sw-precache.json`, plus `solvePoses.mjs`, `validatePoses.mjs`, `generatePrecache.mjs`, `generatePwaIcons.mjs`, and `syncAiAssets.mjs`.
 
 ### Vercel Environment Variables (Codex Commerce & Licensing)
 - `NEXT_PUBLIC_CODEX_CHECKOUT_URL` — Public LemonSqueezy / Stripe hosted checkout URL (`Buy & Unlock ($29 Lifetime)`).
@@ -76,7 +76,7 @@
 
 Because the Git repository was initialized at **Phase 8 (`450b33a`)**, Phases 8–25 are 100% snapshot-reproducible in seconds using `git worktree` checkouts of exact commit SHAs, while Phases 1–7 predate `git init` and are documented with an exact **Visual Reconstruction Recipe** so your final progress video can showcase authentic app instances cleanly from Genesis (`Phase 1/2`) through Finale (`Phase 25+`).
 
-### 3.1 Master Phase & Git Commit Index (Phases 1–25)
+### 3.1 Master Phase & Git Commit Index (Phases 1–26)
 
 | Phase | Milestones / Gates | Date | Git Commit SHA | Visual & UI Milestone Signature | Video Recreation Path |
 | --- | --- | --- | --- | --- | --- |
@@ -105,10 +105,11 @@ Because the Git repository was initialized at **Phase 8 (`450b33a`)**, Phases 8�
 | **Phase 23** | M57–M59 | 2026-12-02 | `4d46083` | **`Learn → Practice Lab`** 5-step player, **15 live inline SVG biomechanical schematics**, tissue state cards, 3D Forensic `Trap vs Fix` | `git worktree` @ `4d46083` |
 | **Phase 24** | M60–M62 | 2026-12-02 | `3af0bb5` | **Plain-English** rewrite + `Plain | Pro Terms`, **74-entry Tap-to-Define 3D Visual Glossary**, playful X-Ray Peel/Quick Check/XP/Streak mechanics | `git worktree` @ `3af0bb5` |
 | **Phase 25** | M63–M65 | 2026-12-02 | `9b7c1bb` | Full **Tri-Perspective Audit** (Artist, Eng, AI) & 3-batch active QA remediation (dynamic Écorché rotation, Vellum Spatial Eye alignment, `sw.js` cache fix, 7-VP/Airplane Mode proof) | `git worktree` / `main` @ **`9b7c1bb`** (Era 7) |
+| **Phase 26** | M66–M68 | 2026-12-07 | *Phase 26 Commit (`main`)* | **22-Bone Sculpted Z-Anatomy 2-Layer Écorché**, concentric functional 6-color & terracotta Clay shading, X-Ray 0–100% peeling, Codex Step 3 + Pad Écorché, `6/6 Models` Offline PWA | `git worktree` / `main` @ **`HEAD`** (Era 8) |
 
 ---
 
-### 3.2 Recommended 7 Historical Instances ("Eras") for the Progress Video *(Exceeds ≥5 Target)*
+### 3.2 Recommended 8 Historical Instances ("Eras") for the Progress Video *(Exceeds ≥5 Target)*
 
 Each Era is chosen to showcase a dramatic visual leap in UI architecture, rendering quality, ergonomics, and studio capabilities:
 
@@ -127,6 +128,8 @@ Each Era is chosen to showcase a dramatic visual leap in UI architecture, render
    - **What viewers see:** **`Athletic | Soft | Slender`** GPU morphs, faceted Asaro **`Planar Head`**, **18-group (`35` muscle belly) Kinetic Écorché**, **7-Point IK** (`Chest`, `Head` + `Lock Body`), textured pencil paper-tooth grain, Lasso transforms, animated **`Floating Layer Pill`**, **1:1 Synced Vellum Zoom**, quantitative **`Spatial Eye Scoring`**, and Sectioned Interactive Tutorial (`4-tab WorkspaceModeBar`).
 7. **Era 7 — Complete 4-Tier Living Anatomy Platform (`Phase 25`, commit `9b7c1bb`, `2026-12-02`):**
    - **What viewers see:** Full production-polished release featuring ***The Living Machine* `Codex`** (`15` chapters × `5` interactive steps, synced inline biomechanics SVGs, conversational `Plain | Pro Terms` rewrite, `74`-entry tap-to-define **3D Visual Glossary** with spotlight callouts, `X-Ray Layer Peel`, `Spot & Fix` 3D forensics, XP/Streaks, `77`-card Pocket Desk Deck), calibrated `89%+` Vellum Spatial Eye alignment, dynamically twisting Écorché muscles, and spotless `360px`–`1440px` offline UX.
+8. **Era 8 — Master Sculpted 22-Bone Z-Anatomy 2-Layer Écorché (`Phase 26`, `2026-12-07`):**
+   - **What viewers see:** The visual pinnacle of Mortal Mesh — the centered, anatomically re-skinned `1.2M` **Z-Anatomy Écorché** (`Écorché` pill next to `Skeleton`) switching effortlessly across **`Bones Only (0%)` | `X-Ray (55%)` | `Solid (100%)`** and **`Functional 6-Color | Studio Clay`** with concentric zero-Z-fighting skeletal depth inside translucent musculature, real sculpted Codex Step 3 `Color Wrap`, Pad 2.0 `X-Ray Slide Check -> Écorché`, multi-figure clay/bone split, `Comic Ink` / Layered `.SVG` cuts, and **`Offline Ready (6/6 Models)`**.
 
 ---
 
@@ -176,7 +179,7 @@ Every future Phase (`Phase 26`, `Phase 27`, ...) **MUST** update `progress.md` b
 
 ---
 
-## 4. Complete Phase-by-Phase Chronological History (Phases 1–25 Separate)
+## 4. Complete Phase-by-Phase Chronological History (Phases 1–26 Separate)
 
 ### Phase 1 — Foundation Engine, Static Mesh Discovery & Layer Wiring
 - **Date:** `2026-11-17` | **Milestones:** `1–3` (**Gates 1–3 Approved**) | **Origin:** *Pre-Git (`2026-11-17` initial workspace)*
@@ -405,6 +408,20 @@ Every future Phase (`Phase 26`, `Phase 27`, ...) **MUST** update `progress.md` b
   - `npx tsc --noEmit`, `node scripts/validatePoses.mjs` (`50` poses + `12×2` hands, `0` violations), `! grep -rn "console\.log" src/`, `du -sh public/models` (`4.2M`), and referential integrity check (`18` muscles / `35` bellies, `74` glossary, `219` tokens, `77` desk cards, `9` AAOS entries, `0` violations) all exited `0`.
   - Production Chrome & True Airplane Mode QA (`verify_phase25_final.mjs`, `0` console/page/network errors): verified SEO/API (`400/400/403/200`), Studio `idleDefault: 0`, `Notan + Comic Ink + Fisheye` `idleShader: 0`, Transparent PNG (`cornerAlpha: 0`), Layered `.SVG`, all `5` models + Écorché + IK + `/?p=` (`len=347`), closed-loop MediaPipe Contrapposto (`Confidence 96%`) + Blank rejection, Pad `0` WebGL draws + `89%` (`89% === 89%` `Flip H`) + `200%` zoom + `8BPS` `.PSD`/`PNG`/`SVG`/`WEBP`, School `0`-draw Gym + `kineticCouplingEnabled` restore, Codex `0`-draw Spotlight/Quick Check, **True `offline: true`** (unpoisoned `/`, offline AI, offline IDB `10` strokes + offline `8BPS` `.PSD`, offline Codex Ch. 8/11), and visual + bounding-box checks across all `7` viewports (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`).
 - **Video Recreation Notes:** **Recommended Era 7 (`9b7c1bb`).** Final showcase sweep: Contrapposto Studio -> Photo-to-Pose AI -> `50/50 Split` + `Vellum Spatial Eye (89%)` -> Phone `360px` Codex 5-step Lesson (`Plain | Pro` + `Show on 3D ✨` + Écorché).
+
+---
+
+### Phase 26 — Master Rigged 22-Bone Z-Anatomy Sculpted 2-Layer Écorché Integration
+- **Date:** `2026-12-07` | **Milestones:** `66–68` | **Parent Commit:** `dd5e312`
+- **Visual & UI Signature:** Adds the sculpted 6-mesh, 22-bone **Z-Anatomy Écorché** (`Écorché` pill in Model selector, `ATTRIBUTIONS.md` `CC BY-SA 4.0`) with dedicated concentric **2-Layer Controls** (`Bones Only | X-Ray (55%) | Solid`, `Skeleton Layer` toggle, `Muscle Opacity 0–100%` slider + `0%/50%/100%` stops, and `Functional` 6-color vs `Studio Clay` terracotta shading), clean `"22-Bone Core Rig · Wrist Only"` popover notice, `"N/A on Écorché"` Body Mass guard, upgraded Codex Step 3 `Color Wrap` -> real sculpted Écorché, Pad 2.0 `X-Ray Slide Check -> Écorché`, compact `/?p=` `za` sharing, and **`Offline Ready (6/6 Models)`**.
+- **Implemented Architecture & Files:**
+  - **Milestone 66 (Asset Audit & Repair + Core Rig Integration):** Audited & repaired `public/models/z-anatomy-unified.glb` via `draco3d` (`342` stray legend vertices removed, X-centered `0.000024m`, Y-grounded `[0, 2]`, `22` symmetric bones, rigid-island `layer_skeleton` weighting + connected-island-barriered 4-bone smooth `muscle_*` weighting with zero torso/axilla tearing, `1.2M` Draco GLB); registered `'z-anatomy'` in `src/data/modelCatalog.ts` (`supportsBodyMassMorphs: false`, `hasFingerBones: false`, `hasSculptedEcorche: true`); added `ZAnatomyColorMode`, `ZAnatomyLayerState`, `DEFAULT_Z_ANATOMY_LAYERS`, and `clampZAnatomyLayers` in `src/types/scene.ts`; added `Z_ANATOMY_MAPPING` & split `lowerarm/hand` pronation T-Pose calibration in `src/rig/rigAdapter.ts`; gated `src/rig/bodyMassMorphs.ts` on `supportsBodyMassMorphs`; updated `src/components/JointControlPopover.tsx`.
+  - **Milestone 67 (Concentric 2-Layer Material Engine, Sculpted Layer UI, Codex Step 3 & Pad X-Ray):** Created `src/utils/zAnatomyMaterials.ts` (`renderOrder=1` `layer_skeleton` with `polygonOffset` anti-Z-fighting vs `renderOrder=2` `muscle_*` toggling `transparent`/`depthWrite` at `0.995`, plus `2-Value Notan` toon & constructive ghost syncing); updated `src/components/AnatomyModel.tsx` (isolated per-instance cloned materials, visible-mesh `computeSkinnedBounds`, suppressed procedural `MuscleEnvelopesOverlay` on `'z-anatomy'`); filtered hidden meshes in `src/utils/svgBlueprintExporter.ts`; added sculpted 2-Layer `Anatomy Layers` UI & `"Switch to Sculpted Écorché"` CTA in `src/components/FloatingSidebar.tsx`; set `layer2MuscleModelId: 'z-anatomy'` & `hasSculptedEcorche: true` in `src/types/codex.ts`; wired `handleChangeZAnatomyLayers`, `handleSwitchToSculptedEcorche`, live pose-preserving Codex Step 3 `'z-anatomy'` swaps, and Pad 2.0 `X-Ray -> Écorché` capture in `src/app/page.tsx`.
+  - **Milestone 68 (Persistence, Share URLs, `6/6` Offline PWA & Documentation):** Added backward-compatible `zAnatomyLayers` persistence in `src/types/sceneIO.ts`, `src/utils/sceneSerialization.ts`, and `src/app/page.tsx`; added compact `za: [skeleton01, opacityPct, studio01]` encoding/decoding in `src/utils/poseUrlCodec.ts`; added `/models/z-anatomy-unified.glb` to `OPTIONAL_MODEL_URLS` in `scripts/generatePrecache.mjs` (`public/sw-precache.json` `version=e5389d873272`, `41` core URLs, `4` optional models); added `ATTRIBUTIONS.md` and updated `progress.md` per Section 3.4.
+- **Final Verification Outputs:**
+  - `npx tsc --noEmit`, `node scripts/validatePoses.mjs` (`50` poses + `12×2` hand gestures, `0` violations), `! grep -rn "console\.log" src/`, and `rm -rf .next && npm run build` (`73/73` routes built, `/` `480 kB` / `567 kB` First Load JS, `0` SEO/AI paths in `coreUrls`) all exited `0`.
+  - Production Chrome + Direct Visual PNG Inspection + True Airplane Mode QA (`PORT=3026`, `0` console/page/network errors): verified `Idle WebGL draws (2s): 0`, visually inspected `T-Pose` (Functional Solid), `Contrapposto` (`X-Ray 55%`), `Action Lunge` (`Bones Only 0%` & `Studio Clay 100%`), `Victory Arms Raised` (`2-Value Notan` & `Comic Ink`), Transparent PNG (`cornerAlpha: 0`), `Bones Only` Layered `.SVG` (`silhouette-contours`), `"22-Bone Core Rig · Wrist Only"` + Wrist FK sliders, `"N/A on Écorché"` Body Mass badge, multi-figure Clay/Bone isolation + Figure Lock immunity, Codex `Ch. 1` Step 3 (`28` pins, `0` NaNs) + `Ch. 2` Step 3, Pad 2.0 `X-Ray -> Écorché` + `Score Eye`, `localStorage` autosave & `/?p=` Share URL round-trip, `Offline Ready (6/6 Models)` + True `offline: true` reload/posing, and `0` horizontal overflow (`tabs: 4`, `railBtns: 4`) across all `7` viewports (`360×740`, `384×760`, `412×915`, `915×412`, `800×1280`, `1280×800`, `1440×900`).
+- **Video Recreation Notes:** **Recommended Era 8 (`main` / Phase 26).** Show `Action Lunge` morphing `Bones Only (0%)` -> `X-Ray (55%)` -> `Solid (100%)` -> `Studio Clay`, dual-figure Locked Skeleton vs Terracotta Écorché, `Codex` Ch. 1 `3. Color Wrap`, and `Pad 2.0` X-Ray Écorché overlay.
 
 ---
 

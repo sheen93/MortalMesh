@@ -20,10 +20,13 @@ import { clampStudioDrawing } from '@/types/drawing';
 import type { PoseSnapshot, Vec3Tuple } from '@/types/poseIO';
 import { MAX_STUDIO_PROPS, type StudioProp, type StudioPropType } from '@/types/props';
 import {
+  clampZAnatomyLayers,
+  DEFAULT_Z_ANATOMY_LAYERS,
   MANNEQUIN_FINISH_ORDER,
   MAX_MANNEQUINS,
   type MannequinFinish,
   type MannequinRecord,
+  type ZAnatomyLayerState,
 } from '@/types/scene';
 import {
   MAX_CAMERA_BOOKMARKS,
@@ -121,6 +124,13 @@ export function serializeSceneFile({
           typeof m.muscleOpacity === 'number' && Number.isFinite(m.muscleOpacity)
             ? Math.min(1, Math.max(0.25, m.muscleOpacity))
             : 0.88,
+        ...(m.zAnatomyLayers || m.modelId === 'z-anatomy'
+          ? {
+              zAnatomyLayers: clampZAnatomyLayers(
+                m.zAnatomyLayers ?? DEFAULT_Z_ANATOMY_LAYERS
+              ),
+            }
+          : {}),
         pose: fallbackPose,
       };
     });
@@ -376,6 +386,11 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
       typeof item.muscleOpacity === 'number' && Number.isFinite(item.muscleOpacity)
         ? Math.min(1, Math.max(0.25, item.muscleOpacity))
         : 0.88;
+    const zAnatomyLayers = isPlainObject(item.zAnatomyLayers)
+      ? clampZAnatomyLayers(item.zAnatomyLayers as Partial<ZAnatomyLayerState>)
+      : modelId === 'z-anatomy'
+        ? { ...DEFAULT_Z_ANATOMY_LAYERS }
+        : undefined;
 
     mannequinIds.add(item.id);
     parsedMannequins.push({
@@ -391,6 +406,7 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
       planarHeadEnabled,
       muscleLayerEnabled,
       muscleOpacity,
+      ...(zAnatomyLayers ? { zAnatomyLayers } : {}),
       pose: parsedPose.pose,
     });
   }

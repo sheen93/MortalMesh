@@ -69,6 +69,44 @@ export const MANNEQUIN_SPAWN_OFFSETS: readonly [number, number, number][] = [
   [0, 0, -0.9],
 ];
 
+export type ZAnatomyColorMode = 'functional' | 'studio';
+
+export interface ZAnatomyLayerState {
+  skeleton: boolean;
+  muscleOpacity: number;
+  colorMode: ZAnatomyColorMode;
+}
+
+export const DEFAULT_Z_ANATOMY_LAYERS: ZAnatomyLayerState = {
+  skeleton: true,
+  muscleOpacity: 0.85,
+  colorMode: 'functional',
+};
+
+export function clampZAnatomyLayers(
+  raw?: Partial<ZAnatomyLayerState> | null
+): ZAnatomyLayerState {
+  const skeleton =
+    typeof raw?.skeleton === 'boolean'
+      ? raw.skeleton
+      : DEFAULT_Z_ANATOMY_LAYERS.skeleton;
+  const rawOpacity =
+    typeof raw?.muscleOpacity === 'number' && Number.isFinite(raw.muscleOpacity)
+      ? raw.muscleOpacity
+      : DEFAULT_Z_ANATOMY_LAYERS.muscleOpacity;
+  const muscleOpacity = Math.max(
+    0,
+    Math.min(1, Math.round(rawOpacity * 100) / 100)
+  );
+  const colorMode: ZAnatomyColorMode =
+    raw?.colorMode === 'studio' ? 'studio' : 'functional';
+  return {
+    skeleton,
+    muscleOpacity,
+    colorMode,
+  };
+}
+
 export interface MannequinRecord {
   id: string;
   name: string;
@@ -86,6 +124,7 @@ export interface MannequinRecord {
   planarHeadEnabled?: boolean;
   muscleLayerEnabled?: boolean;
   muscleOpacity?: number;
+  zAnatomyLayers?: ZAnatomyLayerState;
   initialSnapshot?: PoseSnapshot;
   preserveExactRootPosition?: boolean;
 }
@@ -130,5 +169,8 @@ export function createInitialMannequin(
     planarHeadEnabled: false,
     muscleLayerEnabled: false,
     muscleOpacity: 0.88,
+    ...(modelId === 'z-anatomy'
+      ? { zAnatomyLayers: { ...DEFAULT_Z_ANATOMY_LAYERS } }
+      : {}),
   };
 }

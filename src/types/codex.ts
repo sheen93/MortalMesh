@@ -210,7 +210,7 @@ export interface CodexVisualConfig {
   kineticCoupling2to1: boolean;
   showClinicalJointCues: boolean;
   blindRecallCurtain: boolean;
-  /** Future Layer-2 sculpted ecorche `.glb` upgrade hook (kept null in Phase 22 zero-GLB runtime). */
+  /** Layer-2 sculpted Écorché `.glb` upgrade active in Phase 26. */
   layer2MuscleModelId: MannequinModelId | null;
   hasSculptedEcorche: boolean;
 }
@@ -230,8 +230,8 @@ export const DEFAULT_CODEX_VISUAL_CONFIG: CodexVisualConfig = {
   kineticCoupling2to1: false,
   showClinicalJointCues: false,
   blindRecallCurtain: false,
-  layer2MuscleModelId: null,
-  hasSculptedEcorche: false,
+  layer2MuscleModelId: 'z-anatomy',
+  hasSculptedEcorche: true,
 };
 
 export interface CodexScrubberSpec {

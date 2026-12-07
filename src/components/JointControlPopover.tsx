@@ -594,7 +594,7 @@ export function JointControlPopover({
               <div
                 className={`rounded-md px-2 py-1.5 text-center text-[10px] font-medium ${ui.card} ${ui.textMuted}`}
               >
-                No finger rig on this model
+                22-Bone Core Rig · Wrist Only
               </div>
             )
           ) : (
@@ -1043,7 +1043,7 @@ export function JointControlPopover({
               <div
                 className={`rounded-lg px-2 py-2 text-center text-[10.5px] font-medium ${ui.card} ${ui.textMuted}`}
               >
-                No finger rig on this model
+                22-Bone Core Rig · Wrist Only
               </div>
             )
           ) : (
