@@ -1,8 +1,10 @@
 {
-  "version": "3ad74ffb892d",
-  "generatedAt": "2026-12-08T00:20:02.559Z",
+  "version": "52183c9b592e",
+  "generatedAt": "2026-12-08T04:43:17.660Z",
   "urls": [
     "/",
+    "/_next/static/O8HtQ9At1pfbKawLR-hrJ/_buildManifest.js",
+    "/_next/static/O8HtQ9At1pfbKawLR-hrJ/_ssgManifest.js",
     "/_next/static/chunks/111.fbd62b4d9b1f7d57.js",
     "/_next/static/chunks/117-5cc108d945b72d86.js",
     "/_next/static/chunks/16.7fa9e8371a275ccd.js",
@@ -31,8 +33,6 @@
     "/_next/static/chunks/polyfills-42372ed130431b0a.js",
     "/_next/static/chunks/webpack-6dc04bb8b4d35100.js",
     "/_next/static/css/88612d99390b7151.css",
-    "/_next/static/g4jHSg8UixRJOAVg6WzI4/_buildManifest.js",
-    "/_next/static/g4jHSg8UixRJOAVg6WzI4/_ssgManifest.js",
     "/draco/draco_decoder.js",
     "/draco/draco_decoder.wasm",
     "/draco/draco_wasm_wrapper.js",
