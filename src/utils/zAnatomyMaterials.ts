@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { StudioThemeId } from '@/types/anatomy';
+import type { CodexChapterId } from '@/types/codex';
 import type { ConstructiveMode, DrawingStyleId } from '@/types/drawing';
-import type { ZAnatomyColorMode, ZAnatomyLayerState } from '@/types/scene';
+import {
+  buildZAnatomyPresetState,
+  type ZAnatomy6LayerState,
+  type ZAnatomyColorMode,
+  type ZAnatomyLayerKey,
+} from '@/types/scene';
 import { getNotanThemePalette } from '@/utils/notanGradient';
 
 export interface ZAnatomyMaterialSpec {
@@ -10,31 +16,25 @@ export interface ZAnatomyMaterialSpec {
   metalness: number;
 }
 
-const FUNCTIONAL_PALETTE: Record<string, ZAnatomyMaterialSpec> = {
-  layer_skeleton: { colorHex: '#EBE5D5', roughness: 0.72, metalness: 0.04 },
-  muscle_flexor: { colorHex: '#E11D48', roughness: 0.52, metalness: 0.05 },
-  muscle_extensor: { colorHex: '#0284C7', roughness: 0.52, metalness: 0.05 },
-  muscle_stabilizer: { colorHex: '#059669', roughness: 0.55, metalness: 0.04 },
-  muscle_spiral: { colorHex: '#D97706', roughness: 0.52, metalness: 0.05 },
-  muscle_tendon: { colorHex: '#D6CFC2', roughness: 0.65, metalness: 0.02 },
+const FUNCTIONAL_PALETTE: Record<ZAnatomyLayerKey, ZAnatomyMaterialSpec> = {
+  layer_skeleton: { colorHex: '#F2EAD8', roughness: 0.74, metalness: 0.03 },
+  muscle_flexor: { colorHex: '#C76743', roughness: 0.56, metalness: 0.04 },
+  muscle_extensor: { colorHex: '#3E638C', roughness: 0.56, metalness: 0.04 },
+  muscle_stabilizer: { colorHex: '#4E7B61', roughness: 0.58, metalness: 0.04 },
+  muscle_spiral: { colorHex: '#C98B32', roughness: 0.55, metalness: 0.04 },
+  muscle_tendon: { colorHex: '#8AA3A2', roughness: 0.64, metalness: 0.03 },
 };
 
-const STUDIO_CLAY_PALETTE: Record<string, ZAnatomyMaterialSpec> = {
-  layer_skeleton: { colorHex: '#E8E2D4', roughness: 0.76, metalness: 0.03 },
-  muscle_flexor: { colorHex: '#B85A4B', roughness: 0.58, metalness: 0.04 },
-  muscle_extensor: { colorHex: '#A64E41', roughness: 0.58, metalness: 0.04 },
-  muscle_stabilizer: { colorHex: '#9B4A3E', roughness: 0.60, metalness: 0.04 },
-  muscle_spiral: { colorHex: '#C16252', roughness: 0.58, metalness: 0.04 },
-  muscle_tendon: { colorHex: '#DDD4C3', roughness: 0.66, metalness: 0.02 },
+const STUDIO_CLAY_PALETTE: Record<ZAnatomyLayerKey, ZAnatomyMaterialSpec> = {
+  layer_skeleton: { colorHex: '#EFE9DC', roughness: 0.78, metalness: 0.02 },
+  muscle_flexor: { colorHex: '#C3A997', roughness: 0.62, metalness: 0.03 },
+  muscle_extensor: { colorHex: '#B69B89', roughness: 0.63, metalness: 0.03 },
+  muscle_stabilizer: { colorHex: '#A98F7E', roughness: 0.64, metalness: 0.03 },
+  muscle_spiral: { colorHex: '#CCAFA0', roughness: 0.62, metalness: 0.03 },
+  muscle_tendon: { colorHex: '#DDD4C3', roughness: 0.68, metalness: 0.02 },
 };
 
-const FALLBACK_SPEC: ZAnatomyMaterialSpec = {
-  colorHex: '#C96554',
-  roughness: 0.58,
-  metalness: 0.04,
-};
-
-export function normalizeZAnatomyMeshKey(rawName: string): string {
+export function normalizeZAnatomyMeshKey(rawName: string): ZAnatomyLayerKey {
   const lower = rawName.toLowerCase();
   if (lower.includes('layer_skeleton')) return 'layer_skeleton';
   if (lower.includes('muscle_flexor')) return 'muscle_flexor';
@@ -42,7 +42,7 @@ export function normalizeZAnatomyMeshKey(rawName: string): string {
   if (lower.includes('muscle_stabilizer')) return 'muscle_stabilizer';
   if (lower.includes('muscle_spiral')) return 'muscle_spiral';
   if (lower.includes('muscle_tendon')) return 'muscle_tendon';
-  return rawName;
+  return 'muscle_flexor';
 }
 
 export function isZAnatomySkeletonMesh(rawName: string): boolean {
@@ -50,7 +50,7 @@ export function isZAnatomySkeletonMesh(rawName: string): boolean {
 }
 
 export function isZAnatomyMuscleMesh(rawName: string): boolean {
-  return normalizeZAnatomyMeshKey(rawName).startsWith('muscle_');
+  return normalizeZAnatomyMeshKey(rawName) !== 'layer_skeleton';
 }
 
 export function getZAnatomyMaterialSpec(
@@ -60,7 +60,7 @@ export function getZAnatomyMaterialSpec(
   const key = normalizeZAnatomyMeshKey(meshName);
   const table =
     colorMode === 'studio' ? STUDIO_CLAY_PALETTE : FUNCTIONAL_PALETTE;
-  return table[key] ?? FALLBACK_SPEC;
+  return table[key];
 }
 
 /**
@@ -69,30 +69,30 @@ export function getZAnatomyMaterialSpec(
  */
 export function createInitialZAnatomyMaterial(
   meshName: string,
-  layers: ZAnatomyLayerState
+  layers: ZAnatomy6LayerState
 ): THREE.MeshStandardMaterial {
+  const key = normalizeZAnatomyMeshKey(meshName);
   const spec = getZAnatomyMaterialSpec(meshName, layers.colorMode);
-  const isSkeleton = isZAnatomySkeletonMesh(meshName);
-  const isMuscle = !isSkeleton;
-  const isTransparentMuscle =
-    isMuscle && layers.muscleOpacity > 0.005 && layers.muscleOpacity < 0.995;
+  const isSkeleton = key === 'layer_skeleton';
+  const ch = layers.layers[key];
+  const effectiveOpacity = ch.visible ? ch.opacity : 0;
+  const isTranslucent = effectiveOpacity > 0.005 && effectiveOpacity < 0.995;
 
-  const mat = new THREE.MeshStandardMaterial({
+  return new THREE.MeshStandardMaterial({
     name: `${meshName}_mat`,
     color: new THREE.Color(spec.colorHex),
     roughness: spec.roughness,
     metalness: spec.metalness,
-    transparent: isTransparentMuscle,
-    opacity: isMuscle ? layers.muscleOpacity : 1,
-    depthWrite: isSkeleton ? true : !isTransparentMuscle,
+    vertexColors: false,
+    transparent: isTranslucent,
+    opacity: effectiveOpacity,
+    depthWrite: !isTranslucent,
     depthTest: true,
     side: THREE.FrontSide,
     polygonOffset: isSkeleton,
     polygonOffsetFactor: isSkeleton ? 1 : 0,
     polygonOffsetUnits: isSkeleton ? 1 : 0,
   });
-
-  return mat;
 }
 
 export interface SyncZAnatomyAppearanceParams {
@@ -100,7 +100,7 @@ export interface SyncZAnatomyAppearanceParams {
   standardMaterial: THREE.Material;
   toonMaterial: THREE.MeshToonMaterial;
   ghostMaterial: THREE.MeshStandardMaterial;
-  layers: ZAnatomyLayerState;
+  layers: ZAnatomy6LayerState;
   notanEnabled: boolean;
   drawingStyle: DrawingStyleId;
   constructiveMode: ConstructiveMode;
@@ -109,8 +109,8 @@ export interface SyncZAnatomyAppearanceParams {
 }
 
 /**
- * Synchronizes concentric depth-sorting, visibility, functional/clay palette,
- * X-Ray alpha transparency, 2-Value Notan toon shading, and Constructive ghosting
+ * Synchronizes per-channel 6-layer visibility & opacity, concentric depth-sorting,
+ * Functional/Studio Clay palette, 2-Value Notan toon shading, and Constructive ghosting
  * for a single Z-Anatomy SkinnedMesh with zero shader stutter during opacity drags.
  */
 export function syncZAnatomyMeshAppearance({
@@ -125,8 +125,8 @@ export function syncZAnatomyMeshAppearance({
   studioTheme,
   notanGradientTex,
 }: SyncZAnatomyAppearanceParams): void {
-  const isSkeleton = isZAnatomySkeletonMesh(mesh.name);
-  const isMuscle = !isSkeleton;
+  const key = normalizeZAnatomyMeshKey(mesh.name);
+  const isSkeleton = key === 'layer_skeleton';
   const isConstructiveOnly = constructiveMode === 'only';
   const useToon = notanEnabled || drawingStyle === 'planar';
   const useGhost =
@@ -135,58 +135,65 @@ export function syncZAnatomyMeshAppearance({
     constructiveMode === 'overlay' &&
     drawingStyle === 'off';
 
-  const layerVisible = isSkeleton
-    ? layers.skeleton
-    : layers.muscleOpacity > 0.005;
+  const ch = layers.layers[key];
+  const effectiveOpacity = ch.visible ? ch.opacity : 0;
+  const layerVisible = ch.visible && effectiveOpacity > 0.005;
+
   mesh.visible = !isConstructiveOnly && layerVisible;
   mesh.renderOrder = isSkeleton ? 1 : 2;
 
-  const isXRayMuscle =
-    isMuscle && layers.muscleOpacity > 0.005 && layers.muscleOpacity < 0.995;
-  const opacity = isSkeleton ? 1 : layers.muscleOpacity;
-  const castShadow = mesh.visible && (isSkeleton || !isXRayMuscle);
-  mesh.castShadow = castShadow;
-  mesh.receiveShadow = mesh.visible && (isSkeleton || !isXRayMuscle);
+  const isTranslucent = layerVisible && effectiveOpacity < 0.995;
+  mesh.castShadow = mesh.visible && !isTranslucent;
+  mesh.receiveShadow = mesh.visible && (isSkeleton || !isTranslucent);
 
   const spec = getZAnatomyMaterialSpec(mesh.name, layers.colorMode);
   const notanPalette = getNotanThemePalette(studioTheme);
 
   if (useGhost) {
+    const prevVertexColors = ghostMaterial.vertexColors;
     ghostMaterial.color.set(
       studioTheme === 'light' ? '#D1D5DB' : '#E5E7EB'
     );
-    ghostMaterial.opacity = isSkeleton ? 0.34 : Math.max(0.08, opacity * 0.32);
+    ghostMaterial.vertexColors = false;
+    ghostMaterial.opacity = isSkeleton
+      ? Math.max(0.08, effectiveOpacity * 0.34)
+      : Math.max(0.06, effectiveOpacity * 0.3);
     ghostMaterial.transparent = true;
     ghostMaterial.depthWrite = false;
     ghostMaterial.polygonOffset = isSkeleton;
     ghostMaterial.polygonOffsetFactor = isSkeleton ? 1 : 0;
     ghostMaterial.polygonOffsetUnits = isSkeleton ? 1 : 0;
+    if (prevVertexColors !== false) {
+      ghostMaterial.needsUpdate = true;
+    }
     mesh.material = ghostMaterial;
     return;
   }
 
   if (useToon) {
     const prevTransparent = toonMaterial.transparent;
+    const prevVertexColors = toonMaterial.vertexColors;
     const baseColor = new THREE.Color(spec.colorHex);
     const notanColor = new THREE.Color(notanPalette.figureColor);
     if (layers.colorMode === 'functional') {
       baseColor.lerp(notanColor, 0.28);
       toonMaterial.color.copy(baseColor);
-    } else if (isMuscle) {
+    } else if (!isSkeleton) {
       toonMaterial.color.copy(notanColor).multiplyScalar(0.88);
     } else {
       toonMaterial.color.copy(notanColor);
     }
+    toonMaterial.vertexColors = false;
     toonMaterial.gradientMap = notanGradientTex;
-    toonMaterial.transparent = isXRayMuscle;
-    toonMaterial.opacity = opacity;
-    toonMaterial.depthWrite = isSkeleton ? true : !isXRayMuscle;
+    toonMaterial.transparent = isTranslucent;
+    toonMaterial.opacity = effectiveOpacity;
+    toonMaterial.depthWrite = !isTranslucent;
     toonMaterial.depthTest = true;
     toonMaterial.side = THREE.FrontSide;
     toonMaterial.polygonOffset = isSkeleton;
     toonMaterial.polygonOffsetFactor = isSkeleton ? 1 : 0;
     toonMaterial.polygonOffsetUnits = isSkeleton ? 1 : 0;
-    if (prevTransparent !== isXRayMuscle) {
+    if (prevTransparent !== isTranslucent || prevVertexColors !== false) {
       toonMaterial.needsUpdate = true;
     }
     mesh.material = toonMaterial;
@@ -196,20 +203,108 @@ export function syncZAnatomyMeshAppearance({
   const stdMat = standardMaterial as THREE.MeshStandardMaterial;
   if (stdMat && stdMat.isMeshStandardMaterial) {
     const prevTransparent = stdMat.transparent;
+    const prevVertexColors = stdMat.vertexColors;
     stdMat.color.set(spec.colorHex);
     stdMat.roughness = spec.roughness;
     stdMat.metalness = spec.metalness;
-    stdMat.transparent = isXRayMuscle;
-    stdMat.opacity = opacity;
-    stdMat.depthWrite = isSkeleton ? true : !isXRayMuscle;
+    stdMat.vertexColors = false;
+    stdMat.transparent = isTranslucent;
+    stdMat.opacity = effectiveOpacity;
+    stdMat.depthWrite = !isTranslucent;
     stdMat.depthTest = true;
     stdMat.side = THREE.FrontSide;
     stdMat.polygonOffset = isSkeleton;
     stdMat.polygonOffsetFactor = isSkeleton ? 1 : 0;
     stdMat.polygonOffsetUnits = isSkeleton ? 1 : 0;
-    if (prevTransparent !== isXRayMuscle) {
+    if (prevTransparent !== isTranslucent || prevVertexColors !== false) {
       stdMat.needsUpdate = true;
     }
     mesh.material = stdMat;
   }
+}
+
+export const CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS: Record<
+  CodexChapterId,
+  readonly ZAnatomyLayerKey[]
+> = {
+  'ch-01': ['muscle_flexor', 'muscle_extensor', 'muscle_stabilizer'],
+  'ch-02': ['muscle_flexor', 'muscle_extensor', 'muscle_stabilizer', 'muscle_spiral'],
+  'ch-03': ['muscle_tendon', 'muscle_stabilizer'],
+  'ch-04': ['muscle_stabilizer', 'muscle_spiral', 'muscle_flexor'],
+  'ch-05': ['muscle_spiral', 'muscle_stabilizer', 'muscle_flexor'],
+  'ch-06': ['muscle_spiral', 'muscle_flexor', 'muscle_stabilizer'],
+  'ch-07': ['muscle_stabilizer', 'muscle_flexor', 'muscle_extensor'],
+  'ch-08': ['muscle_flexor', 'muscle_extensor'],
+  'ch-09': ['muscle_spiral', 'muscle_flexor', 'muscle_extensor', 'muscle_tendon'],
+  'ch-10': ['muscle_flexor', 'muscle_extensor', 'muscle_stabilizer'],
+  'ch-11': ['muscle_extensor', 'muscle_flexor', 'muscle_tendon'],
+  'ch-12': ['muscle_extensor', 'muscle_tendon', 'muscle_flexor'],
+  'ch-13': ['muscle_spiral', 'muscle_stabilizer', 'muscle_flexor', 'muscle_extensor'],
+  'ch-14': ['muscle_flexor', 'muscle_extensor', 'muscle_spiral'],
+  'ch-15': [],
+};
+
+/**
+ * Generates Step 3 regional emphasis 6-layer state for Codex chapters:
+ * primary chapter muscles at 100%, secondary muscles dimmed to 28% over 100% Skeleton,
+ * or all 6 layers at 100% when showAllFull is enabled.
+ */
+export function getCodexStep3ZAnatomyLayers(
+  chapterId: CodexChapterId,
+  showAllFull = false
+): ZAnatomy6LayerState {
+  if (showAllFull) {
+    return buildZAnatomyPresetState('full', 'functional');
+  }
+  const primarySet = new Set<ZAnatomyLayerKey>(
+    CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS[chapterId] ?? [
+      'muscle_flexor',
+      'muscle_extensor',
+    ]
+  );
+  const emphasisOpacity = (key: ZAnatomyLayerKey) =>
+    primarySet.size === 0 || primarySet.has(key) ? 1 : 0.28;
+
+  return {
+    colorMode: 'functional',
+    layers: {
+      layer_skeleton: { visible: true, opacity: 1 },
+      muscle_flexor: {
+        visible: true,
+        opacity: emphasisOpacity('muscle_flexor'),
+      },
+      muscle_extensor: {
+        visible: true,
+        opacity: emphasisOpacity('muscle_extensor'),
+      },
+      muscle_stabilizer: {
+        visible: true,
+        opacity: emphasisOpacity('muscle_stabilizer'),
+      },
+      muscle_spiral: {
+        visible: true,
+        opacity: emphasisOpacity('muscle_spiral'),
+      },
+      muscle_tendon: {
+        visible: true,
+        opacity: emphasisOpacity('muscle_tendon'),
+      },
+    },
+  };
+}
+
+export function buildPadXRayGhostLayers(
+  colorMode: ZAnatomyColorMode = 'functional'
+): ZAnatomy6LayerState {
+  return {
+    colorMode: colorMode === 'studio' ? 'studio' : 'functional',
+    layers: {
+      layer_skeleton: { visible: true, opacity: 1 },
+      muscle_flexor: { visible: true, opacity: 0.25 },
+      muscle_extensor: { visible: true, opacity: 0.25 },
+      muscle_stabilizer: { visible: true, opacity: 0.25 },
+      muscle_spiral: { visible: true, opacity: 0.25 },
+      muscle_tendon: { visible: true, opacity: 0.25 },
+    },
+  };
 }

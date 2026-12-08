@@ -191,3 +191,14 @@ export function isChapterUnlocked(
 ): boolean {
   return chapter.freePreview || Boolean(entitlement?.unlocked);
 }
+
+/**
+ * Open-access gating hook for the 6-Layer Z-Anatomy Écorché deck.
+ * Stays 100% unlocked now unless NEXT_PUBLIC_ENABLE_ECORCHE_PAYWALL is explicitly set to 'true'.
+ */
+export function hasEcorcheAccess(): boolean {
+  if (process.env.NEXT_PUBLIC_ENABLE_ECORCHE_PAYWALL === 'true') {
+    return Boolean(loadCodexEntitlementSync()?.unlocked);
+  }
+  return true;
+}

@@ -29,10 +29,13 @@ export interface CodexOverlayBarProps {
   chapterProgressById?: Partial<Record<CodexChapterId, CodexChapterProgress>>;
   activeStep: CodexVisualStep;
   scrubberValue: number;
+  showStep3LayerToggle?: boolean;
+  step3AllLayersFull?: boolean;
   hasPrev: boolean;
   hasNext: boolean;
   onBarHeightChange: (heightPx: number) => void;
   onSelectStep: (step: CodexVisualStep) => void;
+  onToggleStep3AllLayersFull?: () => void;
   onChangeScrubber: (val: number) => void;
   onChangePocketSurface: (surface: 'studio' | 'pad') => void;
   onChangeMode?: (mode: CodexChapterMode) => void;
@@ -60,10 +63,13 @@ export function CodexOverlayBar({
   chapterProgressById,
   activeStep,
   scrubberValue,
+  showStep3LayerToggle = false,
+  step3AllLayersFull = false,
   hasPrev,
   hasNext,
   onBarHeightChange,
   onSelectStep,
+  onToggleStep3AllLayersFull,
   onChangeScrubber,
   onChangePocketSurface,
   onChangeMode,
@@ -404,6 +410,9 @@ export function CodexOverlayBar({
           scrubber={chapter.scrubber}
           scrubberValue={scrubberValue}
           isCompact={isCompact}
+          showStep3LayerToggle={showStep3LayerToggle}
+          step3AllLayersFull={step3AllLayersFull}
+          onToggleStep3AllLayersFull={onToggleStep3AllLayersFull}
           onSelectStep={onSelectStep}
           onChangeScrubber={onChangeScrubber}
         />

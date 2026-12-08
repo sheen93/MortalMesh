@@ -121,6 +121,7 @@ interface PadWorkspaceProps {
   canvasOverlayNode?: ReactNode;
   onExportCompleted?: (format: PadExportFormat) => void;
   onXRayTriggered?: (source: PadXRaySource) => void;
+  onSplitXRayActiveChange?: (active: boolean) => void;
   onZoomStateChange?: (zoom: number) => void;
   onLassoTransformApplied?: () => void;
   onVellumZoomChange?: (sync: {
@@ -195,6 +196,7 @@ export function PadWorkspace({
   canvasOverlayNode,
   onExportCompleted,
   onXRayTriggered,
+  onSplitXRayActiveChange,
   onZoomStateChange,
   onLassoTransformApplied,
   onVellumZoomChange,
@@ -297,6 +299,9 @@ export function PadWorkspace({
   onToggleVellumXRayRef.current = onToggleVellumXRay;
   const onXRayTriggeredRef = useRef(onXRayTriggered);
   onXRayTriggeredRef.current = onXRayTriggered;
+  const onSplitXRayActiveChangeRef = useRef(onSplitXRayActiveChange);
+  onSplitXRayActiveChangeRef.current = onSplitXRayActiveChange;
+  const prevSplitXRayNotifiedRef = useRef(false);
   const onZoomStateChangeRef = useRef(onZoomStateChange);
   onZoomStateChangeRef.current = onZoomStateChange;
   const onLassoTransformAppliedRef = useRef(onLassoTransformApplied);
@@ -343,6 +348,15 @@ export function PadWorkspace({
     setPadPan({ x: 0, y: 0 });
     onZoomStateChangeRef.current?.(1);
   }, []);
+
+  useEffect(() => {
+    const isSplitXRayActive = Boolean(
+      isVisible && layoutMode !== 'vellum' && xRayConfig.active
+    );
+    if (prevSplitXRayNotifiedRef.current === isSplitXRayActive) return;
+    prevSplitXRayNotifiedRef.current = isSplitXRayActive;
+    onSplitXRayActiveChangeRef.current?.(isSplitXRayActive);
+  }, [isVisible, layoutMode, xRayConfig.active]);
 
   // Report Vellum optical sync offsets cleanly only when layout/zoom/pan changes
   useEffect(() => {

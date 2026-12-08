@@ -29,19 +29,26 @@ import {
   type StudioPropType,
 } from '@/types/props';
 import {
-  clampZAnatomyLayers,
+  clampZAnatomy6Layers,
+  detectMatchingZAnatomyPreset,
   MANNEQUIN_FINISHES,
   MANNEQUIN_FINISH_ORDER,
   MAX_MANNEQUINS,
+  Z_ANATOMY_LAYER_KEYS,
+  Z_ANATOMY_LAYER_META,
   type MannequinFinish,
   type MannequinRecord,
-  type ZAnatomyLayerState,
+  type ZAnatomyColorMode,
+  type ZAnatomyLayerChannel,
+  type ZAnatomyLayerKey,
+  type ZAnatomyLayerPresetId,
 } from '@/types/scene';
 import {
   MODEL_CATALOG,
-  MODEL_ORDER,
+  MODEL_CATALOG_GROUPS,
   type MannequinModelId,
 } from '@/data/modelCatalog';
+import { hasEcorcheAccess } from '@/utils/codexEntitlement';
 import {
   filterPosePresets,
   POSE_CATEGORIES,
@@ -107,16 +114,15 @@ interface FloatingSidebarProps {
   onChangeBodyMass: (id: string, patch: Partial<BodyMassMorphs>) => void;
   onApplyBodyMassPreset: (id: string, presetId: BodyMassPresetId) => void;
   onCommitSliderHistory: () => void;
-  onToggleSkeletonMode: () => void;
   onTogglePlanarHead: () => void;
   onFrameBust: () => void;
-  onToggleMuscleLayer: () => void;
-  onActivateSkeletonMuscles: () => void;
-  onChangeMuscleOpacity: (opacity: number) => void;
-  onChangeZAnatomyLayers: (patch: Partial<ZAnatomyLayerState>) => void;
+  onChangeZAnatomy6LayerChannel: (
+    layerKey: ZAnatomyLayerKey,
+    patch: Partial<ZAnatomyLayerChannel>
+  ) => void;
+  onApplyZAnatomyPreset: (preset: ZAnatomyLayerPresetId) => void;
+  onChangeZAnatomyColorMode: (colorMode: ZAnatomyColorMode) => void;
   onSwitchToSculptedEcorche: () => void;
-  muscleInspectEnabled: boolean;
-  onToggleMuscleInspect: () => void;
   onDeleteMannequin: (id: string) => void;
   layers: LayerVisibility;
   onToggleLayer: (layer: keyof LayerVisibility) => void;
@@ -165,16 +171,12 @@ export function FloatingSidebar({
   onChangeBodyMass,
   onApplyBodyMassPreset,
   onCommitSliderHistory,
-  onToggleSkeletonMode,
   onTogglePlanarHead,
   onFrameBust,
-  onToggleMuscleLayer,
-  onActivateSkeletonMuscles,
-  onChangeMuscleOpacity,
-  onChangeZAnatomyLayers,
+  onChangeZAnatomy6LayerChannel,
+  onApplyZAnatomyPreset,
+  onChangeZAnatomyColorMode,
   onSwitchToSculptedEcorche,
-  muscleInspectEnabled,
-  onToggleMuscleInspect,
   onDeleteMannequin,
   layers,
   onToggleLayer,
@@ -530,44 +532,77 @@ export function FloatingSidebar({
                     </div>
 
                     {isSelected && (
-                      <div className="space-y-1.5 px-2 pb-0.5">
-                        <div className="space-y-1">
+                      <div className="space-y-2 px-2 pb-0.5">
+                        <div className="space-y-1.5">
                           <span
                             className={`block text-[10px] font-medium ${ui.textMuted}`}
                           >
                             Model: {MODEL_CATALOG[fig.modelId].label}
                           </span>
-                          <div className="flex flex-wrap gap-1">
-                            {MODEL_ORDER.map((modelId) => {
-                              const spec = MODEL_CATALOG[modelId];
-                              const selectedModel = fig.modelId === modelId;
-                              return (
-                                <button
-                                  key={modelId}
-                                  type="button"
-                                  data-model-id={modelId}
-                                  disabled={fig.locked}
-                                  aria-pressed={selectedModel}
-                                  title={
-                                    fig.locked
-                                      ? `Unlock ${fig.name} to switch model`
-                                      : `${spec.label} — ${spec.description}`
-                                  }
-                                  onClick={() =>
-                                    onChangeMannequinModel(fig.id, modelId)
-                                  }
-                                  className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                                    fig.locked
-                                      ? ui.pillButtonDisabled
-                                      : selectedModel
-                                        ? ui.pillButtonActive
-                                        : ui.pillButton
-                                  }`}
+                          <div className="space-y-1.5" data-testid="model-catalog-groups">
+                            {MODEL_CATALOG_GROUPS.map((group) => (
+                              <div key={group.id} className="space-y-0.5">
+                                <span
+                                  className={`block text-[9px] font-semibold uppercase tracking-[0.08em] ${ui.textMuted}`}
                                 >
-                                  {spec.shortLabel}
-                                </button>
-                              );
-                            })}
+                                  {group.label}
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {group.items.map((item) => {
+                                    if (item.kind === 'coming-soon') {
+                                      return (
+                                        <button
+                                          key={item.id}
+                                          type="button"
+                                          data-model-id={item.id}
+                                          data-testid={`model-soon-${item.id}`}
+                                          disabled
+                                          aria-disabled="true"
+                                          title={item.description}
+                                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium opacity-55 cursor-not-allowed ${ui.pillButtonDisabled}`}
+                                        >
+                                          <span>{item.shortLabel}</span>
+                                          <span
+                                            className={`rounded px-1 py-0 text-[8.5px] font-semibold uppercase tracking-wide ${ui.monoPill}`}
+                                          >
+                                            {item.badge}
+                                          </span>
+                                        </button>
+                                      );
+                                    }
+
+                                    const spec = MODEL_CATALOG[item.id];
+                                    const selectedModel = fig.modelId === item.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        data-model-id={item.id}
+                                        disabled={fig.locked}
+                                        aria-pressed={selectedModel}
+                                        title={
+                                          fig.locked
+                                            ? `Unlock ${fig.name} to switch model`
+                                            : `${spec.label} — ${spec.description}`
+                                        }
+                                        onClick={() =>
+                                          onChangeMannequinModel(fig.id, item.id)
+                                        }
+                                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                                          fig.locked
+                                            ? ui.pillButtonDisabled
+                                            : selectedModel
+                                              ? ui.pillButtonActive
+                                              : ui.pillButton
+                                        }`}
+                                      >
+                                        {spec.shortLabel}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
 
@@ -577,15 +612,17 @@ export function FloatingSidebar({
                               className={`text-[10px] font-medium ${ui.textMuted}`}
                             >
                               Shading:{' '}
-                              {clampZAnatomyLayers(fig.zAnatomyLayers)
-                                .colorMode === 'studio'
+                              {clampZAnatomy6Layers(
+                                fig.zAnatomy6Layers,
+                                fig.zAnatomyLayers
+                              ).colorMode === 'studio'
                                 ? 'Studio Clay'
                                 : 'Functional 6-Color'}
                             </span>
                             <span
                               className={`text-[9.5px] font-medium ${ui.textMuted}`}
                             >
-                              22-Bone Core Rig
+                              52-Bone Full Rig
                             </span>
                           </div>
                         ) : (
@@ -633,14 +670,22 @@ export function FloatingSidebar({
                           </div>
                         )}
 
-                        {/* Collapsible Proportions Morph Sub-Drawer */}
+                        {/* Collapsible Proportions & Head Sub-Drawer */}
                         {(() => {
                           const matchedCanon = detectMatchingProportionPreset(
                             fig.proportions
                           );
-                          const badgeLabel = matchedCanon
-                            ? PROPORTION_PRESETS[matchedCanon].shortLabel
-                            : 'Custom';
+                          const supportsPlanarHead =
+                            MODEL_CATALOG[fig.modelId].supportsPlanarHead;
+                          const planarSuffix =
+                            supportsPlanarHead && fig.planarHeadEnabled
+                              ? ' · Planar'
+                              : '';
+                          const badgeLabel = `${
+                            matchedCanon
+                              ? PROPORTION_PRESETS[matchedCanon].shortLabel
+                              : 'Custom'
+                          }${planarSuffix}`;
                           return (
                             <div className={`border-t pt-1.5 ${ui.hairline}`}>
                               <button
@@ -652,7 +697,11 @@ export function FloatingSidebar({
                                 }
                                 className={`flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left text-[10.5px] font-medium transition-colors ${ui.textSecondary} hover:bg-zinc-500/10`}
                               >
-                                <span>Proportions</span>
+                                <span>
+                                  {supportsPlanarHead
+                                    ? 'Proportions & Head'
+                                    : 'Proportions'}
+                                </span>
                                 <span className="flex items-center gap-1">
                                   <span
                                     className={`rounded px-1 py-0.5 font-mono text-[9.5px] ${ui.monoPill}`}
@@ -853,6 +902,37 @@ export function FloatingSidebar({
                                       );
                                     })()}
                                   </div>
+
+                                  {supportsPlanarHead && (
+                                    <div
+                                      data-testid="figure-head-bust-controls"
+                                      className={`border-t pt-2 space-y-1.5 ${ui.hairline}`}
+                                    >
+                                      <ToggleSwitch
+                                        id={`planar-head-${fig.id}`}
+                                        testId="anatomy-planar-head-toggle"
+                                        label="Planar Head"
+                                        description="Asaro facial planes, SCM, trapezius & clavicles"
+                                        checked={Boolean(fig.planarHeadEnabled)}
+                                        disabled={fig.locked}
+                                        onChange={onTogglePlanarHead}
+                                        theme={theme}
+                                      />
+                                      <button
+                                        type="button"
+                                        data-testid="anatomy-frame-bust-btn"
+                                        disabled={!fig.visible}
+                                        onClick={onFrameBust}
+                                        className={`w-full rounded-lg px-2.5 py-1.5 text-[10.5px] font-semibold transition-colors ${
+                                          fig.visible
+                                            ? ui.pillButton
+                                            : ui.pillButtonDisabled
+                                        }`}
+                                      >
+                                        Frame Head &amp; Neck Bust
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -1303,351 +1383,299 @@ export function FloatingSidebar({
             </div>
           </AccordionSection>
 
-          {/* 5. Anatomy Layers (Collapsed by default) */}
-          <AccordionSection
-            id="anatomy-layers"
-            title="Anatomy Layers"
-            icon={<LayersIcon className="h-3.5 w-3.5" />}
-            badge={(() => {
-              if (activeMannequin?.modelId === 'z-anatomy') {
-                const za = clampZAnatomyLayers(activeMannequin.zAnatomyLayers);
-                if (za.muscleOpacity <= 0.005) return 'Bones';
-                if (za.muscleOpacity < 0.995) return 'X-Ray';
-                return 'Écorché';
-              }
-              return activeMannequin?.muscleLayerEnabled
-                ? 'Écorché'
-                : activeMannequin?.modelId === 'skeleton'
-                  ? 'Skeleton'
-                  : activeMannequin?.planarHeadEnabled
-                    ? 'Planar'
-                    : undefined;
-            })()}
-            isOpen={openSections.layers}
-            onToggle={() => toggleSection('layers')}
-            theme={theme}
-          >
-            <div className="space-y-1.5">
-              {activeMannequin?.modelId === 'z-anatomy' ? (
-                (() => {
-                  const za = clampZAnatomyLayers(
-                    activeMannequin.zAnatomyLayers
-                  );
-                  const isBonesPreset = za.skeleton && za.muscleOpacity <= 0.005;
-                  const isXRayPreset =
-                    za.skeleton &&
-                    za.muscleOpacity > 0.45 &&
-                    za.muscleOpacity < 0.68;
-                  const isSolidPreset = za.skeleton && za.muscleOpacity >= 0.995;
-                  return (
-                    <>
-                      <div className="px-2 space-y-1.5">
-                        <span
-                          className={`block text-[10px] font-medium ${ui.textMuted}`}
-                        >
-                          Sculpted 2-Layer Quick Presets
-                        </span>
-                        <div className="grid grid-cols-3 gap-1">
-                          <button
-                            type="button"
-                            data-testid="z-anatomy-preset-bones"
-                            disabled={isLocked}
-                            aria-pressed={isBonesPreset}
-                            onClick={() =>
-                              onChangeZAnatomyLayers({
-                                skeleton: true,
-                                muscleOpacity: 0,
-                              })
-                            }
-                            className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
-                              isLocked
-                                ? ui.pillButtonDisabled
-                                : isBonesPreset
-                                  ? ui.pillButtonActive
-                                  : ui.pillButton
-                            }`}
-                          >
-                            Bones Only
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="z-anatomy-preset-xray"
-                            disabled={isLocked}
-                            aria-pressed={isXRayPreset}
-                            onClick={() =>
-                              onChangeZAnatomyLayers({
-                                skeleton: true,
-                                muscleOpacity: 0.55,
-                              })
-                            }
-                            className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
-                              isLocked
-                                ? ui.pillButtonDisabled
-                                : isXRayPreset
-                                  ? ui.pillButtonActive
-                                  : ui.pillButton
-                            }`}
-                          >
-                            X-Ray
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="z-anatomy-preset-solid"
-                            disabled={isLocked}
-                            aria-pressed={isSolidPreset}
-                            onClick={() =>
-                              onChangeZAnatomyLayers({
-                                skeleton: true,
-                                muscleOpacity: 1,
-                              })
-                            }
-                            className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
-                              isLocked
-                                ? ui.pillButtonDisabled
-                                : isSolidPreset
-                                  ? ui.pillButtonActive
-                                  : ui.pillButton
-                            }`}
-                          >
-                            Solid
-                          </button>
-                        </div>
+          {/* 5. Anatomy Layers (Strict Exclusive 6-Layer Z-Anatomy Deck) */}
+          {(() => {
+            const isEcorcheModel = activeMannequin?.modelId === 'z-anatomy';
+            const ecorcheUnlocked = isEcorcheModel && hasEcorcheAccess();
+            const za6 = clampZAnatomy6Layers(
+              activeMannequin?.zAnatomy6Layers,
+              activeMannequin?.zAnatomyLayers
+            );
+            const activeLayerCount = Z_ANATOMY_LAYER_KEYS.filter((k) => {
+              const ch = za6.layers[k];
+              return ch.visible && ch.opacity > 0.005;
+            }).length;
+            const matchedPreset = detectMatchingZAnatomyPreset(za6);
+            const deckBadge = ecorcheUnlocked ? (
+              <span
+                data-testid="anatomy-layers-unlocked-badge"
+                className="font-mono text-[9.5px] font-semibold"
+              >
+                {matchedPreset === 'skeleton-only'
+                  ? '1/6 Bones'
+                  : matchedPreset === 'xray-muscles'
+                    ? 'X-Ray'
+                    : matchedPreset === 'prime-movers'
+                      ? 'Prime'
+                      : `${activeLayerCount}/6`}
+              </span>
+            ) : (
+              <span
+                data-testid="anatomy-layers-locked-badge"
+                className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold"
+              >
+                <LockIcon className="h-2.5 w-2.5" />
+                Locked
+              </span>
+            );
+
+            return (
+              <AccordionSection
+                id="anatomy-layers"
+                title="Anatomy Layers"
+                icon={<LayersIcon className="h-3.5 w-3.5" />}
+                badge={deckBadge}
+                isOpen={openSections.layers}
+                onToggle={() => toggleSection('layers')}
+                theme={theme}
+              >
+                {ecorcheUnlocked ? (
+                  <div data-testid="z-anatomy-6layer-deck" className="space-y-2.5">
+                    {/* 4 Quick Presets */}
+                    <div className="space-y-1">
+                      <span
+                        className={`block text-[10px] font-medium ${ui.textMuted}`}
+                      >
+                        Sculpted 6-Layer Quick Presets
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'full', label: 'Full Écorché' },
+                            { id: 'skeleton-only', label: 'Skeleton Only' },
+                            { id: 'xray-muscles', label: 'X-Ray Muscles' },
+                            { id: 'prime-movers', label: 'Prime Movers' },
+                          ] as const
+                        ).map((preset) => {
+                          const isActivePreset = matchedPreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              data-testid={`z-anatomy-preset-${preset.id}`}
+                              disabled={isLocked}
+                              aria-pressed={isActivePreset}
+                              onClick={() => onApplyZAnatomyPreset(preset.id)}
+                              className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                                isLocked
+                                  ? ui.pillButtonDisabled
+                                  : isActivePreset
+                                    ? ui.pillButtonActive
+                                    : ui.pillButton
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
                       </div>
+                    </div>
 
-                      <ToggleSwitch
-                        id="z-anatomy-skeleton-toggle"
-                        testId="z-anatomy-skeleton-toggle"
-                        label="Skeleton Layer"
-                        description="Concentric sculpted 206-bone inner chassis"
-                        checked={za.skeleton}
-                        disabled={isLocked}
-                        onChange={() =>
-                          onChangeZAnatomyLayers({ skeleton: !za.skeleton })
-                        }
-                        theme={theme}
-                      />
+                    {/* 6 Individual Layer Rows */}
+                    <div className="space-y-1.5">
+                      {Z_ANATOMY_LAYER_KEYS.map((layerKey) => {
+                        const meta = Z_ANATOMY_LAYER_META[layerKey];
+                        const ch = za6.layers[layerKey];
+                        const isVisible = ch.visible && ch.opacity > 0.005;
+                        const displayPct = ch.visible
+                          ? Math.round(ch.opacity * 100)
+                          : 0;
+                        const swatchHex =
+                          za6.colorMode === 'studio'
+                            ? meta.studioHex
+                            : meta.functionalHex;
 
-                      <div className="px-2 pt-0.5 space-y-1">
-                        <PrecisionSlider
-                          id="z-anatomy-opacity-slider"
-                          testId="z-anatomy-opacity-slider"
-                          label="Muscle Opacity"
-                          value={za.muscleOpacity}
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          disabled={isLocked}
-                          displayValue={`${Math.round(za.muscleOpacity * 100)}%`}
-                          onChange={(nextOpacity) =>
-                            onChangeZAnatomyLayers({
-                              muscleOpacity: nextOpacity,
-                            })
-                          }
-                          onCommit={onCommitSliderHistory}
-                          theme={theme}
-                        />
-                        <div className="grid grid-cols-3 gap-1">
-                          {[0, 0.5, 1].map((stopVal) => {
-                            const pct = Math.round(stopVal * 100);
-                            const isAtStop =
-                              Math.abs(za.muscleOpacity - stopVal) <= 0.02;
-                            return (
+                        return (
+                          <div
+                            key={layerKey}
+                            data-testid={`z-layer-row-${layerKey}`}
+                            className={`rounded-lg px-2 py-1.5 space-y-1 ${ui.card}`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
                               <button
-                                key={pct}
                                 type="button"
-                                data-testid={`z-anatomy-opacity-chip-${pct}`}
+                                data-testid={`z-layer-toggle-${layerKey}`}
                                 disabled={isLocked}
-                                aria-pressed={isAtStop}
-                                onClick={() =>
-                                  onChangeZAnatomyLayers({
-                                    muscleOpacity: stopVal,
-                                  })
-                                }
-                                className={`rounded-md px-1 py-0.5 font-mono text-[9.5px] font-medium transition-colors ${
+                                aria-pressed={isVisible}
+                                aria-label={`${
+                                  isVisible ? 'Hide' : 'Show'
+                                } ${meta.label} layer`}
+                                onClick={() => {
+                                  if (isVisible) {
+                                    onChangeZAnatomy6LayerChannel(layerKey, {
+                                      visible: false,
+                                    });
+                                  } else {
+                                    onChangeZAnatomy6LayerChannel(layerKey, {
+                                      visible: true,
+                                      opacity:
+                                        ch.opacity > 0.005 ? ch.opacity : 1,
+                                    });
+                                  }
+                                }}
+                                className={`flex min-w-0 flex-1 items-center gap-1.5 text-left transition-opacity ${
                                   isLocked
-                                    ? ui.pillButtonDisabled
-                                    : isAtStop
-                                      ? ui.pillButtonActive
-                                      : ui.pillButton
+                                    ? 'opacity-45 cursor-not-allowed'
+                                    : isVisible
+                                      ? 'opacity-100'
+                                      : 'opacity-55 hover:opacity-85'
                                 }`}
                               >
-                                {pct}%
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                                  style={{ backgroundColor: swatchHex }}
+                                  aria-hidden="true"
+                                />
+                                {isVisible ? (
+                                  <EyeIcon
+                                    className={`h-3 w-3 shrink-0 ${ui.textPrimary}`}
+                                  />
+                                ) : (
+                                  <EyeOffIcon
+                                    className={`h-3 w-3 shrink-0 ${ui.textMuted}`}
+                                  />
+                                )}
+                                <span
+                                  className={`truncate text-[10.5px] font-medium ${ui.textPrimary}`}
+                                >
+                                  {meta.label}
+                                </span>
                               </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                              <span
+                                data-testid={`z-layer-pct-${layerKey}`}
+                                className={`shrink-0 font-mono text-[9.5px] tabular-nums ${ui.textMuted}`}
+                              >
+                                {displayPct}%
+                              </span>
+                            </div>
 
-                      <div className="px-2 pt-1 space-y-1">
-                        <span
-                          className={`block text-[10px] font-medium ${ui.textMuted}`}
-                        >
-                          Color Mode
-                        </span>
-                        <div className="grid grid-cols-2 gap-1">
-                          <button
-                            type="button"
-                            data-testid="z-anatomy-color-functional"
-                            disabled={isLocked}
-                            aria-pressed={za.colorMode === 'functional'}
-                            onClick={() =>
-                              onChangeZAnatomyLayers({
-                                colorMode: 'functional',
-                              })
-                            }
-                            className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
-                              isLocked
-                                ? ui.pillButtonDisabled
-                                : za.colorMode === 'functional'
-                                  ? ui.pillButtonActive
-                                  : ui.pillButton
-                            }`}
-                          >
-                            Functional
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="z-anatomy-color-studio"
-                            disabled={isLocked}
-                            aria-pressed={za.colorMode === 'studio'}
-                            onClick={() =>
-                              onChangeZAnatomyLayers({ colorMode: 'studio' })
-                            }
-                            className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
-                              isLocked
-                                ? ui.pillButtonDisabled
-                                : za.colorMode === 'studio'
-                                  ? ui.pillButtonActive
-                                  : ui.pillButton
-                            }`}
-                          >
-                            Studio Clay
-                          </button>
-                        </div>
-                      </div>
+                            <input
+                              id={`z-layer-slider-${layerKey}`}
+                              data-testid={`z-layer-slider-${layerKey}`}
+                              type="range"
+                              aria-label={`${meta.label} opacity`}
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              disabled={isLocked}
+                              value={ch.visible ? ch.opacity : 0}
+                              onChange={(event) => {
+                                if (isLocked) return;
+                                const nextOp = Number(event.target.value);
+                                onChangeZAnatomy6LayerChannel(layerKey, {
+                                  visible: nextOp > 0.005,
+                                  opacity: nextOp,
+                                });
+                              }}
+                              onPointerUp={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              onTouchEnd={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              onKeyUp={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              className="studio-range disabled:cursor-not-allowed disabled:opacity-55"
+                              style={
+                                {
+                                  '--range-fill': `${displayPct}%`,
+                                } as React.CSSProperties
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
 
-                      <p
-                        className={`px-2 pt-0.5 text-[9.5px] leading-tight ${ui.textMuted}`}
+                    {/* Palette Toggle: Functional | Studio Clay */}
+                    <div className="space-y-1 pt-0.5">
+                      <span
+                        className={`block text-[10px] font-medium ${ui.textMuted}`}
                       >
-                        Z-Anatomy · BodyParts3D (CC BY-SA 4.0)
-                      </p>
-                    </>
-                  );
-                })()
-              ) : (
-                <>
-                  <ToggleSwitch
-                    id="anatomy-skeleton-mode-toggle"
-                    testId="anatomy-skeleton-mode-toggle"
-                    label="Skeleton Mode"
-                    description="Switch active figure to skeletal landmark rig"
-                    checked={activeMannequin?.modelId === 'skeleton'}
-                    disabled={isLocked}
-                    onChange={onToggleSkeletonMode}
-                    theme={theme}
-                  />
-                  <ToggleSwitch
-                    id="anatomy-muscle-toggle"
-                    testId="anatomy-muscle-toggle"
-                    label="Muscle (Écorché)"
-                    description="18 poseable Origin-to-Insertion muscle groups"
-                    checked={Boolean(activeMannequin?.muscleLayerEnabled)}
-                    disabled={isLocked}
-                    onChange={onToggleMuscleLayer}
-                    theme={theme}
-                  />
-                  <div className="px-2">
-                    <button
-                      type="button"
-                      data-testid="anatomy-skeleton-muscles-btn"
-                      disabled={isLocked}
-                      onClick={onActivateSkeletonMuscles}
-                      className={`w-full rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                        isLocked
-                          ? ui.pillButtonDisabled
-                          : activeMannequin?.modelId === 'skeleton' &&
-                              activeMannequin?.muscleLayerEnabled
-                            ? ui.pillButtonActive
-                            : ui.pillButton
-                      }`}
+                        Palette
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          data-testid="z-anatomy-color-functional"
+                          disabled={isLocked}
+                          aria-pressed={za6.colorMode === 'functional'}
+                          onClick={() => onChangeZAnatomyColorMode('functional')}
+                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                            isLocked
+                              ? ui.pillButtonDisabled
+                              : za6.colorMode === 'functional'
+                                ? ui.pillButtonActive
+                                : ui.pillButton
+                          }`}
+                        >
+                          Functional
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="z-anatomy-color-studio"
+                          disabled={isLocked}
+                          aria-pressed={za6.colorMode === 'studio'}
+                          onClick={() => onChangeZAnatomyColorMode('studio')}
+                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                            isLocked
+                              ? ui.pillButtonDisabled
+                              : za6.colorMode === 'studio'
+                                ? ui.pillButtonActive
+                                : ui.pillButton
+                          }`}
+                        >
+                          Studio Clay
+                        </button>
+                      </div>
+                    </div>
+
+                    <p
+                      className={`pt-0.5 text-[9.5px] leading-tight ${ui.textMuted}`}
                     >
-                      Skeleton + Muscles (1-Tap Écorché)
-                    </button>
+                      Atlas: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)
+                    </p>
                   </div>
-                  <div className="px-2 pt-0.5">
-                    <PrecisionSlider
-                      id="anatomy-muscle-opacity"
-                      testId="anatomy-muscle-opacity-slider"
-                      label="Muscle Opacity"
-                      value={activeMannequin?.muscleOpacity ?? 0.88}
-                      min={0.25}
-                      max={1}
-                      step={0.05}
-                      disabled={isLocked || !activeMannequin?.muscleLayerEnabled}
-                      displayValue={`${Math.round((activeMannequin?.muscleOpacity ?? 0.88) * 100)}%`}
-                      onChange={onChangeMuscleOpacity}
-                      theme={theme}
-                    />
-                  </div>
-                  <ToggleSwitch
-                    id="anatomy-muscle-inspect-toggle"
-                    testId="anatomy-muscle-inspect-toggle"
-                    label="Inspect Origin / Insertion"
-                    description="Tap any muscle belly in 3D for anatomy card & pins"
-                    checked={
-                      muscleInspectEnabled &&
-                      Boolean(activeMannequin?.muscleLayerEnabled)
-                    }
-                    disabled={
-                      !activeMannequin?.muscleLayerEnabled ||
-                      !activeMannequin?.visible
-                    }
-                    onChange={onToggleMuscleInspect}
-                    theme={theme}
-                  />
-                  <div className="px-2 pt-0.5">
+                ) : (
+                  <div
+                    data-testid="anatomy-layers-locked-card"
+                    className={`rounded-xl p-3 space-y-2.5 text-center ${ui.card}`}
+                  >
+                    <div className="flex flex-col items-center gap-1.5">
+                      <div
+                        className={`flex h-8 w-8 items-center justify-center rounded-full ${ui.pillButtonDisabled}`}
+                      >
+                        <LockIcon className="h-3.5 w-3.5" />
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold ${ui.textPrimary}`}
+                      >
+                        Sculpted Écorché Exclusive
+                      </span>
+                      <p
+                        className={`text-[10.5px] leading-relaxed ${ui.textMuted}`}
+                      >
+                        6-Layer Anatomy Controls are exclusive to the Sculpted
+                        Écorché model.
+                      </p>
+                    </div>
                     <button
                       type="button"
                       data-testid="anatomy-switch-sculpted-ecorche-btn"
                       disabled={isLocked}
                       onClick={onSwitchToSculptedEcorche}
-                      className={`w-full rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                        isLocked ? ui.pillButtonDisabled : ui.pillButton
+                      className={`w-full rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        isLocked ? ui.pillButtonDisabled : ui.pillButtonActive
                       }`}
                     >
-                      Switch to Sculpted Écorché
+                      Switch to Écorché (6-Layer)
                     </button>
                   </div>
-                </>
-              )}
-              <div className={`my-1 border-t ${ui.hairline}`} />
-              <ToggleSwitch
-                id="anatomy-planar-head-toggle"
-                testId="anatomy-planar-head-toggle"
-                label="Planar Head & Neck Bust"
-                description="Asaro facial planes, SCM, trapezius & clavicles"
-                checked={Boolean(activeMannequin?.planarHeadEnabled)}
-                disabled={isLocked}
-                onChange={onTogglePlanarHead}
-                theme={theme}
-              />
-              <div className="px-2 pb-1">
-                <button
-                  type="button"
-                  data-testid="anatomy-frame-bust-btn"
-                  disabled={!activeMannequin?.visible}
-                  onClick={onFrameBust}
-                  className={`w-full rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                    activeMannequin?.visible
-                      ? ui.pillButton
-                      : ui.pillButtonDisabled
-                  }`}
-                >
-                  Frame Head &amp; Neck Bust
-                </button>
-              </div>
-            </div>
-          </AccordionSection>
+                )}
+              </AccordionSection>
+            );
+          })()}
         </div>
 
         <PwaStatusFooter

@@ -9,7 +9,10 @@ import {
   isKineticModuleId,
   type KineticModuleId,
 } from '@/data/kineticCurriculum';
-import { isMannequinModelId, type MannequinModelId } from '@/data/modelCatalog';
+import {
+  resolveMannequinModelId,
+  type MannequinModelId,
+} from '@/data/modelCatalog';
 import { getPosePreset, POSE_PRESETS } from '@/data/poses';
 import { clampFigureProportions, DEFAULT_FIGURE_PROPORTIONS, proportionsEqual } from '@/data/proportions';
 import { CANONICAL_REST_LOCAL_QUATS } from '@/rig/canonicalReference';
@@ -30,9 +33,14 @@ import {
 } from '@/types/drawing';
 import type { PoseSnapshot, QuaternionTuple } from '@/types/poseIO';
 import {
+  clampZAnatomy6Layers,
   clampZAnatomyLayers,
   MANNEQUIN_FINISH_ORDER,
+  Z_ANATOMY_LAYER_KEYS,
   type MannequinFinish,
+  type ZAnatomy6LayerState,
+  type ZAnatomyLayerChannel,
+  type ZAnatomyLayerKey,
   type ZAnatomyLayerState,
 } from '@/types/scene';
 import type { CameraViewState } from '@/types/sceneIO';
@@ -47,6 +55,7 @@ export interface SharedPoseUrlPayloadV1 {
   pr?: [number, number, number, number, number];
   bm?: [number, number, number];
   za?: [number, number, number];
+  za6?: [number, number, number, number, number, number, 0 | 1];
   pid?: string;
   b?: Record<string, [number, number, number]>;
   cam: [number, number, number, number, number, number];
@@ -79,6 +88,7 @@ export type DecodedStudioDeepLink =
       finish: MannequinFinish;
       proportions: FigureProportions;
       zAnatomyLayers?: ZAnatomyLayerState;
+      zAnatomy6Layers?: ZAnatomy6LayerState;
       posePresetId: string | null;
       poseSnapshot: PoseSnapshot;
       camera: CameraViewState;
@@ -239,6 +249,7 @@ export interface EncodeSharedPoseInput {
   finish: MannequinFinish;
   proportions: FigureProportions;
   zAnatomyLayers?: ZAnatomyLayerState;
+  zAnatomy6Layers?: ZAnatomy6LayerState;
   posePresetId: string | null;
   poseSnapshot: PoseSnapshot;
   camera: CameraViewState;
@@ -301,11 +312,19 @@ export function encodeSharedPoseParams(input: EncodeSharedPoseInput): string {
   }
 
   if (input.modelId === 'z-anatomy') {
-    const za = clampZAnatomyLayers(input.zAnatomyLayers);
-    payload.za = [
-      za.skeleton ? 1 : 0,
-      Math.round(za.muscleOpacity * 100),
-      za.colorMode === 'studio' ? 1 : 0,
+    const za6 = clampZAnatomy6Layers(input.zAnatomy6Layers, input.zAnatomyLayers);
+    const encodeCh = (ch: ZAnatomyLayerChannel): number => {
+      const pct = Math.max(0, Math.min(100, Math.round(ch.opacity * 100)));
+      return ch.visible ? pct : -pct - 1;
+    };
+    payload.za6 = [
+      encodeCh(za6.layers.layer_skeleton),
+      encodeCh(za6.layers.muscle_flexor),
+      encodeCh(za6.layers.muscle_extensor),
+      encodeCh(za6.layers.muscle_stabilizer),
+      encodeCh(za6.layers.muscle_spiral),
+      encodeCh(za6.layers.muscle_tendon),
+      za6.colorMode === 'studio' ? 1 : 0,
     ];
   }
 
@@ -359,7 +378,8 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
       if (!raw || typeof raw !== 'object' || raw.v !== 1) {
         return { kind: 'invalid', error: 'Unsupported shared 3D pose format' };
       }
-      if (!raw.m || typeof raw.m !== 'string' || !isMannequinModelId(raw.m)) {
+      const resolvedModelId = resolveMannequinModelId(raw.m);
+      if (!resolvedModelId) {
         return { kind: 'invalid', error: 'Invalid model in shared link' };
       }
       const finish: MannequinFinish =
@@ -474,25 +494,52 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
           })
         : { ...DEFAULT_STUDIO_DRAWING };
 
-      const zAnatomyLayers: ZAnatomyLayerState | undefined =
-        raw.m === 'z-anatomy'
-          ? Array.isArray(raw.za) &&
-            raw.za.length === 3 &&
-            raw.za.every(isFiniteNum)
-            ? clampZAnatomyLayers({
-                skeleton: raw.za[0] !== 0,
-                muscleOpacity: raw.za[1] / 100,
-                colorMode: raw.za[2] === 1 ? 'studio' : 'functional',
-              })
-            : clampZAnatomyLayers(null)
-          : undefined;
+      let zAnatomy6Layers: ZAnatomy6LayerState | undefined;
+      if (resolvedModelId === 'z-anatomy') {
+        if (
+          Array.isArray(raw.za6) &&
+          raw.za6.length === 7 &&
+          raw.za6.every(isFiniteNum)
+        ) {
+          const decodeCh = (code: number): ZAnatomyLayerChannel => {
+            if (code >= 0) {
+              const op = Math.max(0, Math.min(100, Math.round(code))) / 100;
+              return { visible: true, opacity: op };
+            }
+            const op =
+              Math.max(0, Math.min(100, Math.round(Math.abs(code + 1)))) / 100;
+            return { visible: false, opacity: op };
+          };
+          const chs = {} as Record<ZAnatomyLayerKey, ZAnatomyLayerChannel>;
+          Z_ANATOMY_LAYER_KEYS.forEach((key, idx) => {
+            chs[key] = decodeCh(raw.za6![idx]);
+          });
+          zAnatomy6Layers = clampZAnatomy6Layers({
+            layers: chs,
+            colorMode: raw.za6[6] === 1 ? 'studio' : 'functional',
+          });
+        } else if (
+          Array.isArray(raw.za) &&
+          raw.za.length === 3 &&
+          raw.za.every(isFiniteNum)
+        ) {
+          const legacy = clampZAnatomyLayers({
+            skeleton: raw.za[0] !== 0,
+            muscleOpacity: raw.za[1] / 100,
+            colorMode: raw.za[2] === 1 ? 'studio' : 'functional',
+          });
+          zAnatomy6Layers = clampZAnatomy6Layers(null, legacy);
+        } else {
+          zAnatomy6Layers = clampZAnatomy6Layers(null);
+        }
+      }
 
       return {
         kind: 'shared',
-        modelId: raw.m,
+        modelId: resolvedModelId,
         finish,
         proportions,
-        ...(zAnatomyLayers ? { zAnatomyLayers } : {}),
+        ...(zAnatomy6Layers ? { zAnatomy6Layers } : {}),
         posePresetId,
         poseSnapshot,
         camera,

@@ -638,3 +638,8 @@ export function getCodexChapter(id: CodexChapterId): CodexChapterSpec {
 export function getCodexSheet(id: CodexSheetId): CodexStudioSheetSpec {
   return CODEX_STUDIO_SHEETS.find((s) => s.id === id) ?? CODEX_STUDIO_SHEETS[0];
 }
+
+export {
+  CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS,
+  getCodexStep3ZAnatomyLayers,
+} from '@/utils/zAnatomyMaterials';

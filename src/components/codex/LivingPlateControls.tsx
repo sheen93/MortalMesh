@@ -15,6 +15,9 @@ export interface LivingPlateControlsProps {
   scrubber: CodexScrubberSpec;
   scrubberValue: number;
   isCompact?: boolean;
+  showStep3LayerToggle?: boolean;
+  step3AllLayersFull?: boolean;
+  onToggleStep3AllLayersFull?: () => void;
   onSelectStep: (step: CodexVisualStep) => void;
   onChangeScrubber: (value: number) => void;
 }
@@ -25,10 +28,14 @@ export function LivingPlateControls({
   scrubber,
   scrubberValue,
   isCompact = false,
+  showStep3LayerToggle = false,
+  step3AllLayersFull = false,
+  onToggleStep3AllLayersFull,
   onSelectStep,
   onChangeScrubber,
 }: LivingPlateControlsProps) {
   const { ui } = STUDIO_THEMES[studioTheme];
+  const isDark = studioTheme === 'dark';
   const coupledClavicleDeg =
     scrubber.kind === 'shoulder-elevation'
       ? computeCoupledClavicleElevationDeg(scrubberValue)
@@ -60,6 +67,29 @@ export function LivingPlateControls({
           );
         })}
       </div>
+
+      {activeStep === 3 && showStep3LayerToggle && onToggleStep3AllLayersFull && (
+        <button
+          type="button"
+          data-testid="codex-step3-all-layers-toggle"
+          aria-pressed={step3AllLayersFull}
+          title={
+            step3AllLayersFull
+              ? 'Show regional chapter emphasis (primary muscles 100%, secondary 28%)'
+              : 'Show all 6 sculpted Écorché layers at 100%'
+          }
+          onClick={onToggleStep3AllLayersFull}
+          className={`rounded-lg border px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+            step3AllLayersFull
+              ? 'border-amber-500 bg-amber-500 text-white shadow-sm'
+              : isDark
+                ? 'border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                : 'border-zinc-300 bg-zinc-100 text-zinc-900 hover:bg-zinc-200'
+          }`}
+        >
+          {step3AllLayersFull ? 'All 6 · 100%' : 'Chapter Focus'}
+        </button>
+      )}
 
       {/* 1-Axis Biomechanical Scrubber */}
       <div

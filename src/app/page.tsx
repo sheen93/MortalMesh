@@ -44,8 +44,6 @@ import {
   type VellumOpticalSync,
 } from '@/components/StudioCanvas';
 import { StudioDock } from '@/components/StudioDock';
-import type { MuscleLiveState } from '@/components/MuscleEnvelopesOverlay';
-import { MuscleInspectorCard } from '@/components/MuscleInspectorCard';
 import {
   StudioRightRail,
   type RightRailTab,
@@ -221,16 +219,26 @@ import {
   type StudioPropType,
 } from '@/types/props';
 import {
-  clampZAnatomyLayers,
+  buildZAnatomyPresetState,
+  clampZAnatomy6Layers,
+  cloneZAnatomy6Layers,
   createInitialMannequin,
-  DEFAULT_Z_ANATOMY_LAYERS,
+  DEFAULT_Z_ANATOMY_6_LAYERS,
   MAX_MANNEQUINS,
   pickNextFinish,
   pickNextSpawnOffset,
   type MannequinFinish,
   type MannequinRecord,
-  type ZAnatomyLayerState,
+  type ZAnatomy6LayerState,
+  type ZAnatomyColorMode,
+  type ZAnatomyLayerChannel,
+  type ZAnatomyLayerKey,
+  type ZAnatomyLayerPresetId,
 } from '@/types/scene';
+import {
+  buildPadXRayGhostLayers,
+  getCodexStep3ZAnatomyLayers,
+} from '@/utils/zAnatomyMaterials';
 import {
   MAX_CAMERA_BOOKMARKS,
   type CameraBookmark,
@@ -362,7 +370,10 @@ export default function HomePage() {
   const [mannequins, setMannequins] = useState<MannequinRecord[]>(() => [
     createInitialMannequin(),
   ]);
+  const mannequinsRef = useRef<MannequinRecord[]>(mannequins);
+  mannequinsRef.current = mannequins;
   const [activeMannequinId, setActiveMannequinId] = useState<string>('figure-1');
+  const [codexStep3AllFull, setCodexStep3AllFull] = useState(false);
   const [sceneLoadId, setSceneLoadId] = useState(0);
 
   const [studioProps, setStudioProps] = useState<StudioProp[]>([]);
@@ -507,9 +518,6 @@ export default function HomePage() {
   >({});
   const [poseCommitVersion, setPoseCommitVersion] = useState(0);
   const [bridgeReadyVersion, setBridgeReadyVersion] = useState(0);
-  const [muscleInspectEnabled, setMuscleInspectEnabled] = useState(false);
-  const [selectedMuscle, setSelectedMuscle] =
-    useState<MuscleLiveState | null>(null);
   const [toast, setToast] = useState<StudioToastData | null>(null);
 
   const bridgesRef = useRef<Map<string, PoseBridge>>(new Map());
@@ -522,11 +530,16 @@ export default function HomePage() {
   } | null>(null);
   const codexPadInitializedKeyRef = useRef<string>('');
   const pendingSandboxPadRestoreRef = useRef<PadDocumentV1 | null>(null);
+  const savedPadXRayLayersRef = useRef<{
+    mannequinId: string;
+    layers: ZAnatomy6LayerState;
+  } | null>(null);
   const vellumXRayBackupRef = useRef<{
     mannequinId: string;
     modelId: MannequinModelId;
     drawing: StudioDrawingConfig;
     snapshot: PoseSnapshot | null;
+    zAnatomy6Layers?: ZAnatomy6LayerState;
   } | null>(null);
   const poseByIdRef = useRef<Map<string, PoseSnapshot>>(new Map());
   const pendingCameraRestoreRef = useRef<CameraViewState | null>(null);
@@ -666,14 +679,15 @@ export default function HomePage() {
             pinnedBones: [...clonedPose.pinnedBones],
             activePosePresetId: m.activePosePresetId,
             proportions: restoredProps,
-            planarHeadEnabled: Boolean(m.planarHeadEnabled),
-            muscleLayerEnabled: Boolean(m.muscleLayerEnabled),
-            muscleOpacity:
-              typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
-            ...(m.zAnatomyLayers || m.modelId === 'z-anatomy'
+            planarHeadEnabled:
+              m.modelId === 'z-anatomy' ? false : Boolean(m.planarHeadEnabled),
+            muscleLayerEnabled: false,
+            muscleOpacity: 0.88,
+            ...(m.zAnatomy6Layers || m.zAnatomyLayers || m.modelId === 'z-anatomy'
               ? {
-                  zAnatomyLayers: clampZAnatomyLayers(
-                    m.zAnatomyLayers ?? DEFAULT_Z_ANATOMY_LAYERS
+                  zAnatomy6Layers: clampZAnatomy6Layers(
+                    m.zAnatomy6Layers,
+                    m.zAnatomyLayers
                   ),
                 }
               : {}),
@@ -787,7 +801,10 @@ export default function HomePage() {
           proportions: clampFigureProportions(deepLink.proportions),
           ...(deepLink.modelId === 'z-anatomy'
             ? {
-                zAnatomyLayers: clampZAnatomyLayers(deepLink.zAnatomyLayers),
+                zAnatomy6Layers: clampZAnatomy6Layers(
+                  deepLink.zAnatomy6Layers,
+                  deepLink.zAnatomyLayers
+                ),
               }
             : {}),
           initialSnapshot: matchedPreset ? undefined : deepLink.poseSnapshot,
@@ -1225,13 +1242,18 @@ export default function HomePage() {
       proportions: clampFigureProportions(
         snap?.proportions ?? source.proportions
       ),
-      ...(source.zAnatomyLayers || source.modelId === 'z-anatomy'
+      ...(source.zAnatomy6Layers || source.zAnatomyLayers || source.modelId === 'z-anatomy'
         ? {
-            zAnatomyLayers: clampZAnatomyLayers(
-              source.zAnatomyLayers ?? DEFAULT_Z_ANATOMY_LAYERS
+            zAnatomy6Layers: cloneZAnatomy6Layers(
+              clampZAnatomy6Layers(source.zAnatomy6Layers, source.zAnatomyLayers)
             ),
           }
         : {}),
+      planarHeadEnabled:
+        source.modelId === 'z-anatomy'
+          ? false
+          : Boolean(source.planarHeadEnabled),
+      muscleLayerEnabled: false,
       initialSnapshot: snap ? clonePoseSnapshot(snap) : undefined,
     };
 
@@ -1322,6 +1344,10 @@ export default function HomePage() {
       const snap = captured ?? cached ?? target.initialSnapshot;
       const clonedSnap = snap ? clonePoseSnapshot(snap) : undefined;
 
+      if (savedPadXRayLayersRef.current?.mannequinId === id) {
+        savedPadXRayLayersRef.current = null;
+      }
+
       setMannequins((prev) =>
         prev.map((m) => {
           if (m.id !== id) return m;
@@ -1335,10 +1361,12 @@ export default function HomePage() {
             ...m,
             modelId: nextModelId,
             previousModelId: nextPrevModel,
+            muscleLayerEnabled: false,
             ...(nextModelId === 'z-anatomy'
               ? {
-                  zAnatomyLayers: clampZAnatomyLayers(
-                    m.zAnatomyLayers ?? DEFAULT_Z_ANATOMY_LAYERS
+                  planarHeadEnabled: false,
+                  zAnatomy6Layers: cloneZAnatomy6Layers(
+                    clampZAnatomy6Layers(m.zAnatomy6Layers, m.zAnatomyLayers)
                   ),
                 }
               : {}),
@@ -1376,18 +1404,6 @@ export default function HomePage() {
     },
     [mannequins, activeMannequin.id, showToast]
   );
-
-  const handleToggleSkeletonMode = useCallback(() => {
-    if (!activeMannequin) return;
-    const nextModel: MannequinModelId =
-      activeMannequin.modelId === 'skeleton'
-        ? activeMannequin.previousModelId &&
-          activeMannequin.previousModelId !== 'skeleton'
-          ? activeMannequin.previousModelId
-          : 'classic'
-        : 'skeleton';
-    handleChangeMannequinModel(activeMannequin.id, nextModel);
-  }, [activeMannequin, handleChangeMannequinModel]);
 
   const handleDeleteMannequin = useCallback(
     (id: string) => {
@@ -1971,7 +1987,13 @@ export default function HomePage() {
   );
 
   const handleTogglePlanarHead = useCallback(() => {
-    if (!activeMannequin || activeMannequin.locked) return;
+    if (
+      !activeMannequin ||
+      activeMannequin.locked ||
+      !MODEL_CATALOG[activeMannequin.modelId].supportsPlanarHead
+    ) {
+      return;
+    }
     const nextEnabled = !activeMannequin.planarHeadEnabled;
     setMannequins((prev) =>
       prev.map((m) =>
@@ -1980,6 +2002,7 @@ export default function HomePage() {
           : m
       )
     );
+    markTutorialSignal('proportionOrMassChanged');
     markTutorialSignal('anatomyOrStyleChanged');
     showToast(
       nextEnabled ? 'Planar Head & Neck Bust enabled' : 'Planar Head hidden',
@@ -2009,81 +2032,92 @@ export default function HomePage() {
     );
   }, [activeMannequin]);
 
-  const handleToggleMuscleLayer = useCallback(() => {
-    if (!activeMannequin || activeMannequin.locked) return;
-    const nextEnabled = !activeMannequin.muscleLayerEnabled;
-    if (!nextEnabled) {
-      setSelectedMuscle(null);
-    }
-    setMannequins((prev) =>
-      prev.map((m) =>
-        m.id === activeMannequin.id
-          ? {
-              ...m,
-              muscleLayerEnabled: nextEnabled,
-              muscleOpacity:
-                typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
-            }
-          : m
-      )
-    );
-    showToast(
-      nextEnabled ? 'Écorché muscle layer active' : 'Écorché muscle layer hidden',
-      'success'
-    );
-    markTutorialSignal('anatomyOrStyleChanged');
-  }, [activeMannequin, markTutorialSignal, showToast]);
-
-  const handleActivateSkeletonMuscles = useCallback(() => {
-    if (!activeMannequin || activeMannequin.locked) return;
-    if (activeMannequin.modelId !== 'skeleton') {
-      handleChangeMannequinModel(activeMannequin.id, 'skeleton');
-    }
-    setMannequins((prev) =>
-      prev.map((m) =>
-        m.id === activeMannequin.id
-          ? {
-              ...m,
-              muscleLayerEnabled: true,
-              muscleOpacity:
-                typeof m.muscleOpacity === 'number' ? m.muscleOpacity : 0.88,
-            }
-          : m
-      )
-    );
-    markTutorialSignal('anatomyOrStyleChanged');
-    showToast('Skeleton + Écorché Muscles enabled', 'success');
-  }, [activeMannequin, handleChangeMannequinModel, markTutorialSignal, showToast]);
-
-  const handleChangeMuscleOpacity = useCallback(
-    (opacity: number) => {
-      if (!activeMannequin || activeMannequin.locked) return;
-      const clamped = Math.min(1, Math.max(0.25, Math.round(opacity * 100) / 100));
-      setMannequins((prev) =>
-        prev.map((m) =>
-          m.id === activeMannequin.id ? { ...m, muscleOpacity: clamped } : m
-        )
-      );
-    },
-    [activeMannequin]
-  );
-
-  const handleChangeZAnatomyLayers = useCallback(
-    (patch: Partial<ZAnatomyLayerState>) => {
+  const handleChangeZAnatomy6LayerChannel = useCallback(
+    (layerKey: ZAnatomyLayerKey, patch: Partial<ZAnatomyLayerChannel>) => {
       if (!activeMannequin || activeMannequin.locked) return;
       setMannequins((prev) =>
         prev.map((m) => {
           if (m.id !== activeMannequin.id) return m;
-          const current = clampZAnatomyLayers(m.zAnatomyLayers);
+          const current = clampZAnatomy6Layers(
+            m.zAnatomy6Layers,
+            m.zAnatomyLayers
+          );
+          const nextChannel = {
+            ...current.layers[layerKey],
+            ...patch,
+          };
           return {
             ...m,
-            zAnatomyLayers: clampZAnatomyLayers({ ...current, ...patch }),
+            zAnatomy6Layers: clampZAnatomy6Layers({
+              colorMode: current.colorMode,
+              layers: {
+                ...current.layers,
+                [layerKey]: nextChannel,
+              },
+            }),
           };
         })
       );
       markTutorialSignal('anatomyOrStyleChanged');
     },
     [activeMannequin, markTutorialSignal]
+  );
+
+  const handleApplyZAnatomyPreset = useCallback(
+    (preset: ZAnatomyLayerPresetId) => {
+      if (!activeMannequin || activeMannequin.locked) return;
+      const presetLabels: Record<ZAnatomyLayerPresetId, string> = {
+        full: 'Full Écorché (6/6)',
+        'skeleton-only': 'Skeleton Only',
+        'xray-muscles': 'X-Ray Muscles (30%)',
+        'prime-movers': 'Prime Movers',
+      };
+      setMannequins((prev) =>
+        prev.map((m) => {
+          if (m.id !== activeMannequin.id) return m;
+          const current = clampZAnatomy6Layers(
+            m.zAnatomy6Layers,
+            m.zAnatomyLayers
+          );
+          return {
+            ...m,
+            zAnatomy6Layers: buildZAnatomyPresetState(preset, current.colorMode),
+          };
+        })
+      );
+      markTutorialSignal('anatomyOrStyleChanged');
+      showToast(presetLabels[preset], 'success');
+    },
+    [activeMannequin, markTutorialSignal, showToast]
+  );
+
+  const handleChangeZAnatomyColorMode = useCallback(
+    (colorMode: ZAnatomyColorMode) => {
+      if (!activeMannequin || activeMannequin.locked) return;
+      setMannequins((prev) =>
+        prev.map((m) => {
+          if (m.id !== activeMannequin.id) return m;
+          const current = clampZAnatomy6Layers(
+            m.zAnatomy6Layers,
+            m.zAnatomyLayers
+          );
+          return {
+            ...m,
+            zAnatomy6Layers: {
+              ...cloneZAnatomy6Layers(current),
+              colorMode,
+            },
+          };
+        })
+      );
+      markTutorialSignal('anatomyOrStyleChanged');
+      const modeLabel =
+        colorMode === 'studio'
+          ? 'Studio Clay Palette'
+          : 'Functional 6-Layer Palette';
+      showToast(modeLabel, 'success');
+    },
+    [activeMannequin, markTutorialSignal, showToast]
   );
 
   const handleSwitchToSculptedEcorche = useCallback(() => {
@@ -2094,22 +2128,15 @@ export default function HomePage() {
         m.id === activeMannequin.id
           ? {
               ...m,
-              zAnatomyLayers: { ...DEFAULT_Z_ANATOMY_LAYERS },
+              planarHeadEnabled: false,
+              muscleLayerEnabled: false,
+              zAnatomy6Layers: cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS),
             }
           : m
       )
     );
     markTutorialSignal('anatomyOrStyleChanged');
   }, [activeMannequin, handleChangeMannequinModel, markTutorialSignal]);
-
-  const handleToggleMuscleInspect = useCallback(() => {
-    setMuscleInspectEnabled((prev) => {
-      const next = !prev;
-      if (!next) setSelectedMuscle(null);
-      else showToast('Tap any 3D muscle to inspect Origin & Insertion', 'success');
-      return next;
-    });
-  }, [showToast]);
 
   const handleImportReferenceImage = useCallback(
     (file: File) => {
@@ -3428,7 +3455,8 @@ export default function HomePage() {
       chapter: CodexChapterSpec,
       step: CodexVisualStep,
       extra?: Partial<CodexVisualConfig>,
-      sheet?: CodexStudioSheetSpec | null
+      sheet?: CodexStudioSheetSpec | null,
+      showAllLayersFullOverride?: boolean
     ) => {
       const stepMeta =
         CODEX_VISUAL_STEPS.find((s) => s.step === step) ?? CODEX_VISUAL_STEPS[0];
@@ -3448,6 +3476,7 @@ export default function HomePage() {
       const desiredModelId: MannequinModelId = useSculptedEcorche
         ? 'z-anatomy'
         : baseModelId;
+      const showAllFull = showAllLayersFullOverride ?? codexStep3AllFull;
 
       setDrawing(
         clampStudioDrawing({
@@ -3471,14 +3500,15 @@ export default function HomePage() {
           return {
             ...m,
             modelId: desiredModelId,
-            muscleLayerEnabled: showMuscles && desiredModelId !== 'z-anatomy',
+            planarHeadEnabled:
+              chapter.id === 'ch-06' && desiredModelId !== 'z-anatomy',
+            muscleLayerEnabled: false,
             ...(desiredModelId === 'z-anatomy'
               ? {
-                  zAnatomyLayers: {
-                    skeleton: true,
-                    muscleOpacity: 0.85,
-                    colorMode: 'functional',
-                  },
+                  zAnatomy6Layers: getCodexStep3ZAnatomyLayers(
+                    chapter.id,
+                    showAllFull
+                  ),
                 }
               : {}),
             ...(modelChanged && clonedLiveSnap
@@ -3518,7 +3548,7 @@ export default function HomePage() {
         hasSculptedEcorche: true,
       });
     },
-    []
+    [codexStep3AllFull]
   );
 
   const launchCodexWorkspaceSession = useCallback(
@@ -3532,6 +3562,7 @@ export default function HomePage() {
       pendingCodexPadRestoreRef.current = null;
       codexPadInitializedKeyRef.current = '';
       setCodexSpotlight(null);
+      setCodexStep3AllFull(false);
 
       const targetMode: CodexChapterMode = sheet
         ? 'practice'
@@ -3570,8 +3601,13 @@ export default function HomePage() {
         activePosePresetId: preset ? preset.id : targetPoseId,
         groundSnapEnabled: preset ? preset.groundSnap : true,
         elevationY: preset && !preset.groundSnap ? preset.elevationY : 0,
-        muscleLayerEnabled: initialStep === 3,
-        planarHeadEnabled: chapter.id === 'ch-06',
+        muscleLayerEnabled: false,
+        planarHeadEnabled: chapter.id === 'ch-06' && targetModelId !== 'z-anatomy',
+        ...(targetModelId === 'z-anatomy'
+          ? {
+              zAnatomy6Layers: getCodexStep3ZAnatomyLayers(chapter.id, false),
+            }
+          : {}),
       };
 
       bridgesRef.current.clear();
@@ -3635,7 +3671,8 @@ export default function HomePage() {
         {
           blindRecallCurtain: false,
         },
-        sheet
+        sheet,
+        false
       );
 
       pendingCodexInitRef.current = {
@@ -3773,6 +3810,28 @@ export default function HomePage() {
       syncCodexTelemetryFromScene,
     ]
   );
+
+  const handleToggleCodexStep3AllFull = useCallback(() => {
+    if (!activeCodexSession) return;
+    const nextVal = !codexStep3AllFull;
+    setCodexStep3AllFull(nextVal);
+    if (activeCodexSession.activeStep === 3) {
+      applyCodexVisualForState(
+        activeCodexSession.chapter,
+        3,
+        {
+          blindRecallCurtain: codexVisual.blindRecallCurtain,
+        },
+        activeCodexSession.sheet,
+        nextVal
+      );
+    }
+  }, [
+    activeCodexSession,
+    applyCodexVisualForState,
+    codexStep3AllFull,
+    codexVisual.blindRecallCurtain,
+  ]);
 
   const handleChangeCodexScrubber = useCallback(
     (val: number) => {
@@ -4358,6 +4417,7 @@ export default function HomePage() {
       finish: activeMannequin.finish,
       proportions: activeMannequin.proportions,
       zAnatomyLayers: activeMannequin.zAnatomyLayers,
+      zAnatomy6Layers: activeMannequin.zAnatomy6Layers,
       posePresetId: activeMannequin.activePosePresetId,
       poseSnapshot: snap,
       camera,
@@ -4480,26 +4540,30 @@ export default function HomePage() {
 
       if (drillId === 'proportions-ecorche') {
         if (variant === 'primary') {
+          if (activeMannequin.modelId === 'z-anatomy') {
+            handleChangeMannequinModel(activeMannequin.id, 'mannequin-3');
+          }
           handleApplyProportionPreset(activeMannequin.id, 'heroic');
           handleApplyBodyMassPreset(activeMannequin.id, 'athletic');
-          showToast('Applied Heroic 8.5H + Athletic mass', 'success');
-        } else {
           setMannequins((prev) =>
             prev.map((m) =>
               m.id === activeMannequin.id
                 ? {
                     ...m,
                     planarHeadEnabled: true,
-                    muscleLayerEnabled: true,
-                    muscleOpacity: 0.88,
+                    muscleLayerEnabled: false,
                   }
                 : m
             )
           );
-          handleChangeDrawing({ drawingStyle: 'comic-ink' });
           handleFrameBust();
+          markTutorialSignal('proportionOrMassChanged');
+          showToast('Applied Heroic 8.5H + Athletic + Planar Head', 'success');
+        } else {
+          handleSwitchToSculptedEcorche();
+          handleChangeDrawing({ drawingStyle: 'comic-ink' });
           markTutorialSignal('anatomyOrStyleChanged');
-          showToast('Planar Head + Muscle Ecorche + Comic Ink active', 'success');
+          showToast('Switched to Écorché 6-Layer + Comic Ink', 'success');
         }
         return;
       }
@@ -4714,6 +4778,13 @@ export default function HomePage() {
               ? {
                   ...m,
                   modelId: bk.modelId,
+                  ...(bk.zAnatomy6Layers
+                    ? {
+                        zAnatomy6Layers: cloneZAnatomy6Layers(
+                          bk.zAnatomy6Layers
+                        ),
+                      }
+                    : {}),
                   initialSnapshot: bk.snapshot ?? m.initialSnapshot,
                   preserveExactRootPosition: true,
                 }
@@ -4765,6 +4836,51 @@ export default function HomePage() {
   const handlePadExportCompleted = useCallback(() => {
     markTutorialSignal('exportOrSnapshotUsed');
   }, [markTutorialSignal]);
+
+  const applyPadXRayEcorcheGhost = useCallback((active: boolean) => {
+    if (active) {
+      if (savedPadXRayLayersRef.current) return;
+      const fig =
+        mannequinsRef.current.find((m) => m.id === activeMannequinId) ??
+        mannequinsRef.current[0];
+      if (!fig || fig.modelId !== 'z-anatomy') return;
+      const prevLayers = clampZAnatomy6Layers(
+        fig.zAnatomy6Layers,
+        fig.zAnatomyLayers
+      );
+      savedPadXRayLayersRef.current = {
+        mannequinId: fig.id,
+        layers: cloneZAnatomy6Layers(prevLayers),
+      };
+      skipNextAutosaveRef.current = true;
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === fig.id
+            ? {
+                ...m,
+                zAnatomy6Layers: buildPadXRayGhostLayers(prevLayers.colorMode),
+              }
+            : m
+        )
+      );
+      return;
+    }
+
+    const saved = savedPadXRayLayersRef.current;
+    if (!saved) return;
+    savedPadXRayLayersRef.current = null;
+    skipNextAutosaveRef.current = true;
+    setMannequins((prev) =>
+      prev.map((m) =>
+        m.id === saved.mannequinId
+          ? {
+              ...m,
+              zAnatomy6Layers: cloneZAnatomy6Layers(saved.layers),
+            }
+          : m
+      )
+    );
+  }, [activeMannequinId]);
 
   const captureXRaySnapshot = useCallback(
     async (source: PadXRaySource): Promise<string | null> => {
@@ -4820,45 +4936,19 @@ export default function HomePage() {
 
       if (source === 'ecorche') {
         if (targetFig.modelId === 'z-anatomy') {
-          const prevLayers = clampZAnatomyLayers(targetFig.zAnatomyLayers);
-          if (prevLayers.skeleton && prevLayers.muscleOpacity >= 0.45) {
-            return (
-              bridge.captureDataUrl({ transparent: true, scale: 1 })?.dataUrl ??
-              null
-            );
-          }
-          skipNextAutosaveRef.current = true;
-          setMannequins((prev) =>
-            prev.map((m) =>
-              m.id === targetFig.id
-                ? {
-                    ...m,
-                    zAnatomyLayers: {
-                      ...prevLayers,
-                      skeleton: true,
-                      muscleOpacity: Math.max(0.72, prevLayers.muscleOpacity),
-                    },
-                  }
-                : m
-            )
-          );
+          applyPadXRayEcorcheGhost(true);
           await waitFrames();
           await waitFrames();
           const res = snapshotBridgeRef.current?.captureDataUrl({
             transparent: true,
             scale: 1,
           });
-          skipNextAutosaveRef.current = true;
-          setMannequins((prev) =>
-            prev.map((m) =>
-              m.id === targetFig.id ? { ...m, zAnatomyLayers: prevLayers } : m
-            )
-          );
           return res?.dataUrl ?? null;
         }
 
         const prevModelId = targetFig.modelId;
-        const prevZLayers = targetFig.zAnatomyLayers;
+        const prevZ6Layers = targetFig.zAnatomy6Layers;
+        const prevPlanarHead = targetFig.planarHeadEnabled;
         const snap = bridgesRef.current.get(targetFig.id)?.captureSnapshot() ?? null;
         const clonedSnap = snap ? clonePoseSnapshot(snap) : undefined;
         skipNextAutosaveRef.current = true;
@@ -4869,11 +4959,8 @@ export default function HomePage() {
               ? {
                   ...m,
                   modelId: 'z-anatomy',
-                  zAnatomyLayers: {
-                    skeleton: true,
-                    muscleOpacity: 0.72,
-                    colorMode: 'functional',
-                  },
+                  planarHeadEnabled: false,
+                  zAnatomy6Layers: buildPadXRayGhostLayers('functional'),
                   initialSnapshot: clonedSnap,
                   preserveExactRootPosition: true,
                 }
@@ -4904,7 +4991,8 @@ export default function HomePage() {
               ? {
                   ...m,
                   modelId: prevModelId,
-                  zAnatomyLayers: prevZLayers,
+                  planarHeadEnabled: prevPlanarHead,
+                  zAnatomy6Layers: prevZ6Layers,
                   initialSnapshot: restoredSnap
                     ? clonePoseSnapshot(restoredSnap)
                     : undefined,
@@ -4918,6 +5006,18 @@ export default function HomePage() {
 
       // source === 'skeleton'
       const prevModelId = targetFig.modelId;
+      if (prevModelId === 'z-anatomy') {
+        applyPadXRayEcorcheGhost(true);
+        await waitFrames();
+        await waitFrames();
+        return (
+          snapshotBridgeRef.current?.captureDataUrl({
+            transparent: true,
+            scale: 1,
+          })?.dataUrl ?? null
+        );
+      }
+
       const prevDrawing = drawing;
       const snap = bridgesRef.current.get(targetFig.id)?.captureSnapshot() ?? null;
       const clonedSnap = snap ? clonePoseSnapshot(snap) : undefined;
@@ -4971,7 +5071,7 @@ export default function HomePage() {
       setDrawing(prevDrawing);
       return res?.dataUrl ?? null;
     },
-    [activeMannequin, keyLight, drawing]
+    [activeMannequin, applyPadXRayEcorcheGhost, keyLight, drawing]
   );
 
   const toggleVellumXRayFlash = useCallback(
@@ -4980,11 +5080,18 @@ export default function HomePage() {
         if (vellumXRayBackupRef.current) return;
         const fig = activeMannequin;
         const snap = bridgesRef.current.get(fig.id)?.captureSnapshot() ?? null;
+        const currentZ6 =
+          fig.modelId === 'z-anatomy'
+            ? cloneZAnatomy6Layers(
+                clampZAnatomy6Layers(fig.zAnatomy6Layers, fig.zAnatomyLayers)
+              )
+            : undefined;
         vellumXRayBackupRef.current = {
           mannequinId: fig.id,
           modelId: fig.modelId,
           drawing,
           snapshot: snap ? clonePoseSnapshot(snap) : null,
+          zAnatomy6Layers: currentZ6,
         };
         setVellumXRayActive(true);
         setDrawing(
@@ -4995,7 +5102,19 @@ export default function HomePage() {
             showPlumbLine: true,
           })
         );
-        if (fig.modelId !== 'skeleton') {
+        if (fig.modelId === 'z-anatomy' && currentZ6) {
+          skipNextAutosaveRef.current = true;
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === fig.id
+                ? {
+                    ...m,
+                    zAnatomy6Layers: buildPadXRayGhostLayers(currentZ6.colorMode),
+                  }
+                : m
+            )
+          );
+        } else if (fig.modelId !== 'skeleton') {
           skipNextAutosaveRef.current = true;
           bridgesRef.current.delete(fig.id);
           setMannequins((prev) =>
@@ -5019,7 +5138,19 @@ export default function HomePage() {
       setVellumXRayActive(false);
       if (!bk) return;
       setDrawing(bk.drawing);
-      if (bk.modelId !== 'skeleton') {
+      if (bk.modelId === 'z-anatomy' && bk.zAnatomy6Layers) {
+        skipNextAutosaveRef.current = true;
+        setMannequins((prev) =>
+          prev.map((m) =>
+            m.id === bk.mannequinId
+              ? {
+                  ...m,
+                  zAnatomy6Layers: cloneZAnatomy6Layers(bk.zAnatomy6Layers!),
+                }
+              : m
+          )
+        );
+      } else if (bk.modelId !== 'skeleton') {
         const snap = bridgesRef.current.get(bk.mannequinId)?.captureSnapshot() ?? bk.snapshot;
         skipNextAutosaveRef.current = true;
         bridgesRef.current.delete(bk.mannequinId);
@@ -5428,6 +5559,12 @@ export default function HomePage() {
             chapterProgressById={codexProgress.chapterProgressById}
             activeStep={activeCodexSession.activeStep}
             scrubberValue={activeCodexSession.scrubberValue}
+            showStep3LayerToggle={
+              activeCodexSession.chapter.id !== 'ch-15' &&
+              activeCodexSession.sheet?.id !== 'sheet-10'
+            }
+            step3AllLayersFull={codexStep3AllFull}
+            onToggleStep3AllLayersFull={handleToggleCodexStep3AllFull}
             hasPrev={activeCodexSession.chapter.number > 1}
             hasNext={activeCodexSession.chapter.number < 15}
             onBarHeightChange={setCodexBarHeightPx}
@@ -5615,18 +5752,6 @@ export default function HomePage() {
         onClose={handleCloseContextualPopover}
       />
 
-      {workspaceTier === 'studio' &&
-        muscleInspectEnabled &&
-        Boolean(activeMannequin.muscleLayerEnabled) && (
-          <MuscleInspectorCard
-            muscle={selectedMuscle}
-            studioTheme={studioTheme}
-            viewport={viewport}
-            isHudMinimized={effectiveHudMinimized}
-            onDismiss={() => setSelectedMuscle(null)}
-          />
-        )}
-
       {/* Permanent Live 3D Studio Pane (preserves figures/camera cleanly across Studio, Pad & School) */}
       <div
         data-testid="studio-3d-pane"
@@ -5695,10 +5820,6 @@ export default function HomePage() {
             codexVisual={codexVisual}
             kineticCouplingEnabled={kineticCouplingEnabled}
             showHeadRuler={showHeadRuler}
-            muscleInspectEnabled={muscleInspectEnabled && workspaceTier === 'studio'}
-            selectedMuscleId={selectedMuscle?.id ?? null}
-            onSelectMuscle={setSelectedMuscle}
-            onUpdateSelectedMuscleState={setSelectedMuscle}
             onPelvisLockedAttempt={handlePelvisLockedAttempt}
             onSelectMannequin={handleSelectMannequin}
             onSelectBoneChange={handleSelectBoneChange}
@@ -5795,16 +5916,12 @@ export default function HomePage() {
           onChangeBodyMass={handleChangeBodyMass}
           onApplyBodyMassPreset={handleApplyBodyMassPreset}
           onCommitSliderHistory={handleCommitSliderHistory}
-          onToggleSkeletonMode={handleToggleSkeletonMode}
           onTogglePlanarHead={handleTogglePlanarHead}
           onFrameBust={handleFrameBust}
-          onToggleMuscleLayer={handleToggleMuscleLayer}
-          onActivateSkeletonMuscles={handleActivateSkeletonMuscles}
-          onChangeMuscleOpacity={handleChangeMuscleOpacity}
-          onChangeZAnatomyLayers={handleChangeZAnatomyLayers}
+          onChangeZAnatomy6LayerChannel={handleChangeZAnatomy6LayerChannel}
+          onApplyZAnatomyPreset={handleApplyZAnatomyPreset}
+          onChangeZAnatomyColorMode={handleChangeZAnatomyColorMode}
           onSwitchToSculptedEcorche={handleSwitchToSculptedEcorche}
-          muscleInspectEnabled={muscleInspectEnabled}
-          onToggleMuscleInspect={handleToggleMuscleInspect}
           onDeleteMannequin={handleDeleteMannequin}
           layers={layers}
           onToggleLayer={handleToggleLayer}
@@ -5969,6 +6086,7 @@ export default function HomePage() {
         onToggleSidebar={setIsSidebarOpen}
         snapshotBridge={snapshotBridgeRef.current}
         onCaptureXRaySnapshot={captureXRaySnapshot}
+        onSplitXRayActiveChange={applyPadXRayEcorcheGhost}
         onGetSpatialEyeMetrics={handleGetSpatialEyeMetrics}
         onZoomStateChange={handlePadZoomStateChange}
         onLassoTransformApplied={handlePadLassoApplied}

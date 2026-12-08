@@ -433,10 +433,10 @@ export function GestureGymSetupView({
         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
           {(
             [
-              { id: 'female', label: 'Female' },
-              { id: 'classic', label: 'Classic' },
-              { id: 'mannequin-2', label: 'M2' },
-              { id: 'mannequin-3', label: 'M3' },
+              { id: 'female', label: 'Female 1' },
+              { id: 'classic', label: 'Male 1' },
+              { id: 'mannequin-2', label: 'Male 2' },
+              { id: 'mannequin-3', label: 'Classic Male' },
               { id: 'skeleton', label: 'Skeleton' },
               { id: 'mix', label: 'Mix' },
             ] as const

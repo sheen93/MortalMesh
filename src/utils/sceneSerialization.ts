@@ -1,5 +1,8 @@
 import { clampStudioLighting } from '@/data/lightingPresets';
-import { isMannequinModelId, type MannequinModelId } from '@/data/modelCatalog';
+import {
+  resolveMannequinModelId,
+  type MannequinModelId,
+} from '@/data/modelCatalog';
 import { clampFigureProportions } from '@/data/proportions';
 import { isStudioThemeId } from '@/data/studioThemes';
 import {
@@ -20,8 +23,8 @@ import { clampStudioDrawing } from '@/types/drawing';
 import type { PoseSnapshot, Vec3Tuple } from '@/types/poseIO';
 import { MAX_STUDIO_PROPS, type StudioProp, type StudioPropType } from '@/types/props';
 import {
+  clampZAnatomy6Layers,
   clampZAnatomyLayers,
-  DEFAULT_Z_ANATOMY_LAYERS,
   MANNEQUIN_FINISH_ORDER,
   MAX_MANNEQUINS,
   type MannequinFinish,
@@ -118,18 +121,23 @@ export function serializeSceneFile({
         spawnOffset: [m.spawnOffset[0], m.spawnOffset[1], m.spawnOffset[2]],
         activePosePresetId: m.activePosePresetId,
         proportions: propsNorm,
-        planarHeadEnabled: Boolean(m.planarHeadEnabled),
-        muscleLayerEnabled: Boolean(m.muscleLayerEnabled),
+        planarHeadEnabled:
+          m.modelId === 'z-anatomy' ? false : Boolean(m.planarHeadEnabled),
+        muscleLayerEnabled: false,
         muscleOpacity:
           typeof m.muscleOpacity === 'number' && Number.isFinite(m.muscleOpacity)
             ? Math.min(1, Math.max(0.25, m.muscleOpacity))
             : 0.88,
-        ...(m.zAnatomyLayers || m.modelId === 'z-anatomy'
+        ...(m.zAnatomy6Layers || m.zAnatomyLayers || m.modelId === 'z-anatomy'
           ? {
-              zAnatomyLayers: clampZAnatomyLayers(
-                m.zAnatomyLayers ?? DEFAULT_Z_ANATOMY_LAYERS
+              zAnatomy6Layers: clampZAnatomy6Layers(
+                m.zAnatomy6Layers,
+                m.zAnatomyLayers
               ),
             }
+          : {}),
+        ...(m.zAnatomyLayers
+          ? { zAnatomyLayers: clampZAnatomyLayers(m.zAnatomyLayers) }
           : {}),
         pose: fallbackPose,
       };
@@ -369,9 +377,7 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
     }
 
     const modelId: MannequinModelId =
-      typeof item.modelId === 'string' && isMannequinModelId(item.modelId)
-        ? item.modelId
-        : 'classic';
+      resolveMannequinModelId(item.modelId) ?? 'classic';
 
     const proportions = isPlainObject(item.proportions)
       ? clampFigureProportions(item.proportions as Partial<FigureProportions>)
@@ -379,17 +385,17 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
     parsedPose.pose.proportions = proportions;
 
     const planarHeadEnabled =
-      typeof item.planarHeadEnabled === 'boolean' ? item.planarHeadEnabled : false;
-    const muscleLayerEnabled =
-      typeof item.muscleLayerEnabled === 'boolean' ? item.muscleLayerEnabled : false;
-    const muscleOpacity =
-      typeof item.muscleOpacity === 'number' && Number.isFinite(item.muscleOpacity)
-        ? Math.min(1, Math.max(0.25, item.muscleOpacity))
-        : 0.88;
-    const zAnatomyLayers = isPlainObject(item.zAnatomyLayers)
+      modelId === 'z-anatomy'
+        ? false
+        : typeof item.planarHeadEnabled === 'boolean'
+          ? item.planarHeadEnabled
+          : false;
+    const legacyZLayers = isPlainObject(item.zAnatomyLayers)
       ? clampZAnatomyLayers(item.zAnatomyLayers as Partial<ZAnatomyLayerState>)
-      : modelId === 'z-anatomy'
-        ? { ...DEFAULT_Z_ANATOMY_LAYERS }
+      : undefined;
+    const zAnatomy6Layers =
+      isPlainObject(item.zAnatomy6Layers) || legacyZLayers || modelId === 'z-anatomy'
+        ? clampZAnatomy6Layers(item.zAnatomy6Layers, legacyZLayers)
         : undefined;
 
     mannequinIds.add(item.id);
@@ -404,9 +410,10 @@ export function parseSceneFile(raw: unknown): ParseSceneResult {
       activePosePresetId: item.activePosePresetId,
       proportions,
       planarHeadEnabled,
-      muscleLayerEnabled,
-      muscleOpacity,
-      ...(zAnatomyLayers ? { zAnatomyLayers } : {}),
+      muscleLayerEnabled: false,
+      muscleOpacity: 0.88,
+      ...(legacyZLayers ? { zAnatomyLayers: legacyZLayers } : {}),
+      ...(zAnatomy6Layers ? { zAnatomy6Layers } : {}),
       pose: parsedPose.pose,
     });
   }

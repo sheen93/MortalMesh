@@ -455,35 +455,6 @@ const SKELETON_MAPPING: Record<string, NativeChainMapping> = {
   ball_r: { primary: 'MCH_toes.R_157' },
 };
 
-const Z_ANATOMY_MAPPING: Record<string, NativeChainMapping> = {
-  pelvis: { primary: 'pelvis' },
-  spine_01: { primary: 'spine_01' },
-  spine_02: { primary: 'spine_02' },
-  spine_03: { primary: 'spine_03' },
-  neck_01: { primary: 'neck_01' },
-  Head: { primary: 'Head' },
-
-  clavicle_l: { primary: 'clavicle_l' },
-  upperarm_l: { primary: 'upperarm_l' },
-  lowerarm_l: { primary: 'lowerarm_l' },
-  hand_l: { primary: 'hand_l' },
-
-  clavicle_r: { primary: 'clavicle_r' },
-  upperarm_r: { primary: 'upperarm_r' },
-  lowerarm_r: { primary: 'lowerarm_r' },
-  hand_r: { primary: 'hand_r' },
-
-  thigh_l: { primary: 'thigh_l' },
-  calf_l: { primary: 'calf_l' },
-  foot_l: { primary: 'foot_l' },
-  ball_l: { primary: 'ball_l' },
-
-  thigh_r: { primary: 'thigh_r' },
-  calf_r: { primary: 'calf_r' },
-  foot_r: { primary: 'foot_r' },
-  ball_r: { primary: 'ball_r' },
-};
-
 const MODEL_MAPPINGS: Record<
   MannequinModelId,
   Record<string, NativeChainMapping>
@@ -493,7 +464,7 @@ const MODEL_MAPPINGS: Record<
   'mannequin-3': MANNEQUIN_3_MAPPING,
   female: FEMALE_MAPPING,
   skeleton: SKELETON_MAPPING,
-  'z-anatomy': Z_ANATOMY_MAPPING,
+  'z-anatomy': CLASSIC_MAPPING,
 };
 
 let _canonicalRestMap: Map<string, THREE.Quaternion> | null = null;
@@ -622,18 +593,11 @@ function calibrateArmSideToTPose(
   }
 
   // 4. Orient palm down (-Y) and radial/index edge forward (+Z).
-  // For Z-Anatomy (anatomical standing position with palms +Z / thumbs +Y after T-swing),
-  // pronate lowerarm +45deg and hand +45deg around world +X so palms face -Y cleanly without elbow twist.
+  // For Z-Anatomy (52-bone GLB resting anatomically palms +Z / thumbs outward),
+  // compute the exact knuckle-vector roll and split pronation 55% lowerarm / 45% hand
+  // so palms face strictly -Y down and fingers curl naturally without elbow/wrist pinch.
   // For skeleton, pronate forearm (radius/ulna/hand together); otherwise twist hand/wrist.
-  if (modelId === 'z-anatomy') {
-    const worldPlusX = new THREE.Vector3(1, 0, 0);
-    const qHalfPronation = new THREE.Quaternion().setFromAxisAngle(
-      worldPlusX,
-      Math.PI / 4
-    );
-    applyWorldDeltaToBone(lowerBone, qHalfPronation, rootScene);
-    applyWorldDeltaToBone(handBone, qHalfPronation, rootScene);
-  } else if (indexBone && pinkyBone) {
+  if (indexBone && pinkyBone) {
     pinkyBone.getWorldPosition(_wPosA);
     indexBone.getWorldPosition(_wPosB);
     const vKnuckle = _wPosB.clone().sub(_wPosA);
@@ -645,12 +609,25 @@ function calibrateArmSideToTPose(
         .crossVectors(vKnuckle, desiredForward)
         .dot(targetAxis);
       const rollAngle = Math.atan2(crossDot, vKnuckle.dot(desiredForward));
-      const qRoll = new THREE.Quaternion().setFromAxisAngle(
-        targetAxis,
-        rollAngle
-      );
-      const twistTarget = modelId === 'skeleton' ? lowerBone : handBone;
-      applyWorldDeltaToBone(twistTarget, qRoll, rootScene);
+      if (modelId === 'z-anatomy') {
+        const qForearmRoll = new THREE.Quaternion().setFromAxisAngle(
+          targetAxis,
+          rollAngle * 0.55
+        );
+        const qHandRoll = new THREE.Quaternion().setFromAxisAngle(
+          targetAxis,
+          rollAngle * 0.45
+        );
+        applyWorldDeltaToBone(lowerBone, qForearmRoll, rootScene);
+        applyWorldDeltaToBone(handBone, qHandRoll, rootScene);
+      } else {
+        const qRoll = new THREE.Quaternion().setFromAxisAngle(
+          targetAxis,
+          rollAngle
+        );
+        const twistTarget = modelId === 'skeleton' ? lowerBone : handBone;
+        applyWorldDeltaToBone(twistTarget, qRoll, rootScene);
+      }
     }
   }
 }

@@ -71,6 +71,86 @@ export const MANNEQUIN_SPAWN_OFFSETS: readonly [number, number, number][] = [
 
 export type ZAnatomyColorMode = 'functional' | 'studio';
 
+export type ZAnatomyLayerKey =
+  | 'layer_skeleton'
+  | 'muscle_flexor'
+  | 'muscle_extensor'
+  | 'muscle_stabilizer'
+  | 'muscle_spiral'
+  | 'muscle_tendon';
+
+export const Z_ANATOMY_LAYER_KEYS: readonly ZAnatomyLayerKey[] = [
+  'layer_skeleton',
+  'muscle_flexor',
+  'muscle_extensor',
+  'muscle_stabilizer',
+  'muscle_spiral',
+  'muscle_tendon',
+];
+
+export interface ZAnatomyLayerChannel {
+  visible: boolean;
+  opacity: number;
+}
+
+export interface ZAnatomy6LayerState {
+  layers: Record<ZAnatomyLayerKey, ZAnatomyLayerChannel>;
+  colorMode: ZAnatomyColorMode;
+}
+
+export type ZAnatomyLayerPresetId =
+  | 'full'
+  | 'skeleton-only'
+  | 'xray-muscles'
+  | 'prime-movers';
+
+export const Z_ANATOMY_LAYER_META: Record<
+  ZAnatomyLayerKey,
+  {
+    label: string;
+    shortLabel: string;
+    functionalHex: string;
+    studioHex: string;
+  }
+> = {
+  layer_skeleton: {
+    label: 'Skeleton',
+    shortLabel: 'Skeleton',
+    functionalHex: '#F2EAD8',
+    studioHex: '#EFE9DC',
+  },
+  muscle_flexor: {
+    label: 'Flexors',
+    shortLabel: 'Flexors',
+    functionalHex: '#C76743',
+    studioHex: '#C3A997',
+  },
+  muscle_extensor: {
+    label: 'Extensors',
+    shortLabel: 'Extensors',
+    functionalHex: '#3E638C',
+    studioHex: '#B69B89',
+  },
+  muscle_stabilizer: {
+    label: 'Stabilizers',
+    shortLabel: 'Stabilizers',
+    functionalHex: '#4E7B61',
+    studioHex: '#A98F7E',
+  },
+  muscle_spiral: {
+    label: 'Spirals',
+    shortLabel: 'Spirals',
+    functionalHex: '#C98B32',
+    studioHex: '#CCAFA0',
+  },
+  muscle_tendon: {
+    label: 'Tendons & Aponeuroses',
+    shortLabel: 'Tendons',
+    functionalHex: '#8AA3A2',
+    studioHex: '#DDD4C3',
+  },
+};
+
 export interface ZAnatomyLayerState {
   skeleton: boolean;
   muscleOpacity: number;
@@ -83,6 +163,112 @@ export const DEFAULT_Z_ANATOMY_LAYERS: ZAnatomyLayerState = {
   colorMode: 'functional',
 };
 
+export const DEFAULT_Z_ANATOMY_6_LAYERS: ZAnatomy6LayerState = {
+  layers: {
+    layer_skeleton: { visible: true, opacity: 1 },
+    muscle_flexor: { visible: true, opacity: 1 },
+    muscle_extensor: { visible: true, opacity: 1 },
+    muscle_stabilizer: { visible: true, opacity: 1 },
+    muscle_spiral: { visible: true, opacity: 1 },
+    muscle_tendon: { visible: true, opacity: 1 },
+  },
+  colorMode: 'functional',
+};
+
+export function cloneZAnatomy6Layers(
+  state: ZAnatomy6LayerState
+): ZAnatomy6LayerState {
+  return {
+    colorMode: state.colorMode === 'studio' ? 'studio' : 'functional',
+    layers: {
+      layer_skeleton: { ...state.layers.layer_skeleton },
+      muscle_flexor: { ...state.layers.muscle_flexor },
+      muscle_extensor: { ...state.layers.muscle_extensor },
+      muscle_stabilizer: { ...state.layers.muscle_stabilizer },
+      muscle_spiral: { ...state.layers.muscle_spiral },
+      muscle_tendon: { ...state.layers.muscle_tendon },
+    },
+  };
+}
+
+function roundOpacity(raw: number): number {
+  return Math.max(0, Math.min(1, Math.round(raw * 100) / 100));
+}
+
+export function buildZAnatomyPresetState(
+  preset: ZAnatomyLayerPresetId,
+  colorMode: ZAnatomyColorMode = 'functional'
+): ZAnatomy6LayerState {
+  const mode: ZAnatomyColorMode =
+    colorMode === 'studio' ? 'studio' : 'functional';
+  switch (preset) {
+    case 'skeleton-only':
+      return {
+        colorMode: mode,
+        layers: {
+          layer_skeleton: { visible: true, opacity: 1 },
+          muscle_flexor: { visible: false, opacity: 0 },
+          muscle_extensor: { visible: false, opacity: 0 },
+          muscle_stabilizer: { visible: false, opacity: 0 },
+          muscle_spiral: { visible: false, opacity: 0 },
+          muscle_tendon: { visible: false, opacity: 0 },
+        },
+      };
+    case 'xray-muscles':
+      return {
+        colorMode: mode,
+        layers: {
+          layer_skeleton: { visible: true, opacity: 1 },
+          muscle_flexor: { visible: true, opacity: 0.3 },
+          muscle_extensor: { visible: true, opacity: 0.3 },
+          muscle_stabilizer: { visible: true, opacity: 0.3 },
+          muscle_spiral: { visible: true, opacity: 0.3 },
+          muscle_tendon: { visible: true, opacity: 0.3 },
+        },
+      };
+    case 'prime-movers':
+      return {
+        colorMode: mode,
+        layers: {
+          layer_skeleton: { visible: true, opacity: 1 },
+          muscle_flexor: { visible: true, opacity: 1 },
+          muscle_extensor: { visible: true, opacity: 1 },
+          muscle_stabilizer: { visible: true, opacity: 0.25 },
+          muscle_spiral: { visible: true, opacity: 0.25 },
+          muscle_tendon: { visible: true, opacity: 0.25 },
+        },
+      };
+    case 'full':
+    default:
+      return {
+        ...cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS),
+        colorMode: mode,
+      };
+  }
+}
+
+export function detectMatchingZAnatomyPreset(
+  state: ZAnatomy6LayerState
+): ZAnatomyLayerPresetId | null {
+  const order: readonly ZAnatomyLayerPresetId[] = [
+    'full',
+    'skeleton-only',
+    'xray-muscles',
+    'prime-movers',
+  ];
+  for (const presetId of order) {
+    const target = buildZAnatomyPresetState(presetId, state.colorMode);
+    const matches = Z_ANATOMY_LAYER_KEYS.every((key) => {
+      const a = state.layers[key];
+      const b = target.layers[key];
+      if (!a.visible && !b.visible) return true;
+      return a.visible === b.visible && Math.abs(a.opacity - b.opacity) <= 0.02;
+    });
+    if (matches) return presetId;
+  }
+  return null;
+}
+
 export function clampZAnatomyLayers(
   raw?: Partial<ZAnatomyLayerState> | null
 ): ZAnatomyLayerState {
@@ -94,10 +280,7 @@ export function clampZAnatomyLayers(
     typeof raw?.muscleOpacity === 'number' && Number.isFinite(raw.muscleOpacity)
       ? raw.muscleOpacity
       : DEFAULT_Z_ANATOMY_LAYERS.muscleOpacity;
-  const muscleOpacity = Math.max(
-    0,
-    Math.min(1, Math.round(rawOpacity * 100) / 100)
-  );
+  const muscleOpacity = roundOpacity(rawOpacity);
   const colorMode: ZAnatomyColorMode =
     raw?.colorMode === 'studio' ? 'studio' : 'functional';
   return {
@@ -105,6 +288,79 @@ export function clampZAnatomyLayers(
     muscleOpacity,
     colorMode,
   };
+}
+
+export function clampZAnatomy6Layers(
+  raw?: unknown,
+  legacyFallback?: Partial<ZAnatomyLayerState> | null
+): ZAnatomy6LayerState {
+  if (raw && typeof raw === 'object') {
+    const obj = raw as {
+      layers?: Partial<Record<ZAnatomyLayerKey, Partial<ZAnatomyLayerChannel>>>;
+      colorMode?: unknown;
+    };
+    if (obj.layers && typeof obj.layers === 'object') {
+      const layers = {} as Record<ZAnatomyLayerKey, ZAnatomyLayerChannel>;
+      for (const key of Z_ANATOMY_LAYER_KEYS) {
+        const rawCh = obj.layers[key];
+        const fallbackCh = DEFAULT_Z_ANATOMY_6_LAYERS.layers[key];
+        const visible =
+          typeof rawCh?.visible === 'boolean'
+            ? rawCh.visible
+            : fallbackCh.visible;
+        const rawOp =
+          typeof rawCh?.opacity === 'number' && Number.isFinite(rawCh.opacity)
+            ? rawCh.opacity
+            : fallbackCh.opacity;
+        layers[key] = {
+          visible,
+          opacity: roundOpacity(rawOp),
+        };
+      }
+      const colorMode: ZAnatomyColorMode =
+        obj.colorMode === 'studio'
+          ? 'studio'
+          : obj.colorMode === 'functional'
+            ? 'functional'
+            : legacyFallback?.colorMode === 'studio'
+              ? 'studio'
+              : 'functional';
+      return { layers, colorMode };
+    }
+  }
+
+  if (legacyFallback && typeof legacyFallback === 'object') {
+    const leg = clampZAnatomyLayers(legacyFallback);
+    const muscleVisible = leg.muscleOpacity > 0.005;
+    return {
+      colorMode: leg.colorMode,
+      layers: {
+        layer_skeleton: { visible: leg.skeleton, opacity: 1 },
+        muscle_flexor: {
+          visible: muscleVisible,
+          opacity: muscleVisible ? leg.muscleOpacity : 0,
+        },
+        muscle_extensor: {
+          visible: muscleVisible,
+          opacity: muscleVisible ? leg.muscleOpacity : 0,
+        },
+        muscle_stabilizer: {
+          visible: muscleVisible,
+          opacity: muscleVisible ? leg.muscleOpacity : 0,
+        },
+        muscle_spiral: {
+          visible: muscleVisible,
+          opacity: muscleVisible ? leg.muscleOpacity : 0,
+        },
+        muscle_tendon: {
+          visible: muscleVisible,
+          opacity: muscleVisible ? leg.muscleOpacity : 0,
+        },
+      },
+    };
+  }
+
+  return cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS);
 }
 
 export interface MannequinRecord {
@@ -125,6 +381,7 @@ export interface MannequinRecord {
   muscleLayerEnabled?: boolean;
   muscleOpacity?: number;
   zAnatomyLayers?: ZAnatomyLayerState;
+  zAnatomy6Layers?: ZAnatomy6LayerState;
   initialSnapshot?: PoseSnapshot;
   preserveExactRootPosition?: boolean;
 }
@@ -170,7 +427,7 @@ export function createInitialMannequin(
     muscleLayerEnabled: false,
     muscleOpacity: 0.88,
     ...(modelId === 'z-anatomy'
-      ? { zAnatomyLayers: { ...DEFAULT_Z_ANATOMY_LAYERS } }
+      ? { zAnatomy6Layers: cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS) }
       : {}),
   };
 }

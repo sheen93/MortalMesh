@@ -34,11 +34,7 @@ import {
   PlanarHeadOverlay,
   type PlanarHeadOverlayHandle,
 } from '@/components/PlanarHeadOverlay';
-import {
-  MuscleEnvelopesOverlay,
-  type MuscleEnvelopesOverlayHandle,
-  type MuscleLiveState,
-} from '@/components/MuscleEnvelopesOverlay';
+import type { MuscleLiveState } from '@/components/MuscleEnvelopesOverlay';
 import {
   applyBodyMassMorphInfluences,
   attachBodyMassMorphTargets,
@@ -75,7 +71,7 @@ import type { CodexVisualConfig } from '@/types/codex';
 import type { StudioDrawingConfig } from '@/types/drawing';
 import { computeConstructiveFigureData } from '@/utils/constructiveGeometry';
 import {
-  clampZAnatomyLayers,
+  clampZAnatomy6Layers,
   MANNEQUIN_FINISHES,
   type MannequinRecord,
 } from '@/types/scene';
@@ -450,7 +446,7 @@ function MannequinInstance({
     Boolean(record.preserveExactRootPosition)
   );
   const initialZAnatomyLayersRef = useRef(
-    clampZAnatomyLayers(record.zAnatomyLayers)
+    clampZAnatomy6Layers(record.zAnatomy6Layers, record.zAnatomyLayers)
   );
   const lastAppliedProportionsRef = useRef(
     clampFigureProportions(record.proportions)
@@ -459,16 +455,9 @@ function MannequinInstance({
   const lastPinsEmitKeyRef = useRef<string>('');
   const constructiveOverlayRef = useRef<ConstructiveOverlayHandle>(null);
   const planarHeadOverlayRef = useRef<PlanarHeadOverlayHandle>(null);
-  const muscleOverlayRef = useRef<MuscleEnvelopesOverlayHandle>(null);
-  const onSelectMuscleRef = useRef(onSelectMuscle);
-  onSelectMuscleRef.current = onSelectMuscle;
   const couplingEnabledRef = useRef(false);
   couplingEnabledRef.current = Boolean(
     kineticCouplingEnabled || codexVisual?.kineticCoupling2to1
-  );
-  const handleSelectMuscleStable = useCallback(
-    (state: MuscleLiveState) => onSelectMuscleRef.current?.(state),
-    []
   );
   const hitboxRefs = useRef<Map<string, THREE.Object3D>>(new Map());
   const ikHandleRefs = useRef<Map<IKHandleId, THREE.Group>>(new Map());
@@ -746,7 +735,10 @@ function MannequinInstance({
 
   useEffect(() => {
     if (template.modelId === 'z-anatomy') {
-      const zLayers = clampZAnatomyLayers(record.zAnatomyLayers);
+      const zLayers = clampZAnatomy6Layers(
+        record.zAnatomy6Layers,
+        record.zAnatomyLayers
+      );
       for (const entry of instance.meshEntries) {
         syncZAnatomyMeshAppearance({
           mesh: entry.mesh,
@@ -768,19 +760,16 @@ function MannequinInstance({
     const palette = getNotanThemePalette(studioTheme);
     const useToon = notanEnabled || drawing.drawingStyle === 'planar';
     const isConstructiveOnly = drawing.constructiveMode === 'only';
-    const showGhostForMuscles =
-      Boolean(record.muscleLayerEnabled) && template.modelId !== 'skeleton';
     const useGhost =
       !isConstructiveOnly &&
-      (showGhostForMuscles ||
-        (!useToon &&
-          drawing.constructiveMode === 'overlay' &&
-          drawing.drawingStyle === 'off'));
+      !useToon &&
+      drawing.constructiveMode === 'overlay' &&
+      drawing.drawingStyle === 'off';
 
     for (const entry of instance.meshEntries) {
       entry.mesh.visible = !isConstructiveOnly;
       if (useGhost) {
-        entry.ghostMaterial.opacity = showGhostForMuscles ? 0.25 : 0.28;
+        entry.ghostMaterial.opacity = 0.28;
         entry.ghostMaterial.color.set(
           studioTheme === 'light' ? '#D1D5DB' : '#E5E7EB'
         );
@@ -799,7 +788,7 @@ function MannequinInstance({
     notanEnabled,
     drawing.drawingStyle,
     drawing.constructiveMode,
-    record.muscleLayerEnabled,
+    record.zAnatomy6Layers,
     record.zAnatomyLayers,
     template.modelId,
     studioTheme,
@@ -1124,7 +1113,6 @@ function MannequinInstance({
 
     constructiveOverlayRef.current?.sync();
     planarHeadOverlayRef.current?.sync();
-    muscleOverlayRef.current?.sync();
     emitHeadRulerMetrics();
     emitLandmarkPins();
     invalidate();
@@ -2165,7 +2153,10 @@ function MannequinInstance({
       instance.morphMeshes,
       clampFigureProportions(record.proportions).bodyMass
     );
-    instance.rigAdapter.setShrinkInnerHead(Boolean(record.planarHeadEnabled));
+    instance.rigAdapter.setShrinkInnerHead(
+      Boolean(record.planarHeadEnabled) &&
+        MODEL_CATALOG[template.modelId].supportsPlanarHead
+    );
     syncHitboxPositions();
   }, [
     instance,
@@ -2212,7 +2203,10 @@ function MannequinInstance({
   ]);
 
   useEffect(() => {
-    instance.rigAdapter.setShrinkInnerHead(Boolean(record.planarHeadEnabled));
+    instance.rigAdapter.setShrinkInnerHead(
+      Boolean(record.planarHeadEnabled) &&
+        MODEL_CATALOG[template.modelId].supportsPlanarHead
+    );
     if (!lockedRef.current && record.groundSnapEnabled) {
       recomputeGroundOffset(0);
     } else {
@@ -2222,6 +2216,7 @@ function MannequinInstance({
   }, [
     record.planarHeadEnabled,
     record.groundSnapEnabled,
+    template.modelId,
     instance,
     recomputeGroundOffset,
     syncHitboxPositions,
@@ -2232,8 +2227,7 @@ function MannequinInstance({
     syncHitboxPositions();
     invalidate();
   }, [
-    record.muscleLayerEnabled,
-    record.muscleOpacity,
+    record.zAnatomy6Layers,
     muscleInspectEnabled,
     selectedMuscleId,
     syncHitboxPositions,
@@ -3561,7 +3555,11 @@ function MannequinInstance({
       >
         <PlanarHeadOverlay
           ref={planarHeadOverlayRef}
-          enabled={Boolean(record.planarHeadEnabled) && record.visible}
+          enabled={
+            Boolean(record.planarHeadEnabled) &&
+            record.visible &&
+            MODEL_CATALOG[template.modelId].supportsPlanarHead
+          }
           rigAdapter={instance.rigAdapter}
           rootGroup={instance.rootGroup}
           baseHeadHeight={instance.baseHeadHeight}
@@ -3569,28 +3567,6 @@ function MannequinInstance({
           finish={record.finish}
           notanEnabled={notanEnabled || drawing.drawingStyle === 'planar'}
           notanGradientTex={notanGradientTex}
-        />
-        <MuscleEnvelopesOverlay
-          ref={muscleOverlayRef}
-          enabled={
-            Boolean(record.muscleLayerEnabled) &&
-            record.visible &&
-            template.modelId !== 'z-anatomy'
-          }
-          inspectEnabled={Boolean(isActive && muscleInspectEnabled)}
-          selectedMuscleId={isActive ? selectedMuscleId : null}
-          opacity={record.muscleOpacity ?? 0.88}
-          rigAdapter={instance.rigAdapter}
-          rootGroup={instance.rootGroup}
-          restBoneLocalPositions={instance.restBoneLocalPositions}
-          proportions={record.proportions}
-          notanEnabled={notanEnabled || drawing.drawingStyle === 'planar'}
-          functionalColors={Boolean(
-            codexVisual?.enabled && codexVisual.functionalMuscleColors
-          )}
-          notanGradientTex={notanGradientTex}
-          onSelectMuscle={handleSelectMuscleStable}
-          onUpdateSelectedMuscleState={onUpdateSelectedMuscleState}
         />
       </primitive>
 

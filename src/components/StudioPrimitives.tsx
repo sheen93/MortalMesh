@@ -1513,7 +1513,7 @@ interface AccordionSectionProps {
   id: string;
   title: string;
   icon: ReactNode;
-  badge?: string;
+  badge?: ReactNode;
   isOpen: boolean;
   onToggle: () => void;
   theme: StudioThemeSpec;
