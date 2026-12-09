@@ -310,6 +310,14 @@ export function PadWorkspace({
   onVellumZoomChangeRef.current = onVellumZoomChange;
   const onGetSpatialEyeMetricsRef = useRef(onGetSpatialEyeMetrics);
   onGetSpatialEyeMetricsRef.current = onGetSpatialEyeMetrics;
+  const onChangeLayoutModeRef = useRef(onChangeLayoutMode);
+  onChangeLayoutModeRef.current = onChangeLayoutMode;
+  const onChangeVellumOpacityRef = useRef(onChangeVellumOpacity);
+  onChangeVellumOpacityRef.current = onChangeVellumOpacity;
+  const onSetFlipHorizontalDirectRef = useRef(onSetFlipHorizontalDirect);
+  onSetFlipHorizontalDirectRef.current = onSetFlipHorizontalDirect;
+  const onPadBridgeReadyRef = useRef(onPadBridgeReady);
+  onPadBridgeReadyRef.current = onPadBridgeReady;
   const vellumXRayActiveRef = useRef(vellumXRayActive);
   vellumXRayActiveRef.current = vellumXRayActive;
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -775,8 +783,8 @@ export function PadWorkspace({
           },
         }));
       },
-      setLayoutMode: onChangeLayoutMode,
-      setVellumOpacity: onChangeVellumOpacity,
+      setLayoutMode: (mode) => onChangeLayoutModeRef.current(mode),
+      setVellumOpacity: (opacity) => onChangeVellumOpacityRef.current(opacity),
       setZoom: (z, pX = 0, pY = 0) => emitZoomPan(z, pX, pY),
       resetZoom: handleResetZoom,
       getZoomState: () => ({
@@ -822,7 +830,7 @@ export function PadWorkspace({
           setXRayAlignMode(false);
         }
       },
-      setFlipHorizontal: onSetFlipHorizontalDirect,
+      setFlipHorizontal: (flipped) => onSetFlipHorizontalDirectRef.current(flipped),
       clearPad: handleClearPad,
       undo: handleUndo,
       redo: handleRedo,
@@ -918,27 +926,23 @@ export function PadWorkspace({
       getLatestEyeScore: () => latestEyeScoreRef.current,
     };
 
-    onPadBridgeReady(bridge);
+    onPadBridgeReadyRef.current(bridge);
     (window as Window & { __padBridge?: PadBridge | null }).__padBridge =
       bridge;
 
     return () => {
-      onPadBridgeReady(null);
+      onPadBridgeReadyRef.current(null);
       (window as Window & { __padBridge?: PadBridge | null }).__padBridge =
         null;
     };
   }, [
     handleBridgeSetTool,
-    onChangeLayoutMode,
-    onChangeVellumOpacity,
-    onSetFlipHorizontalDirect,
     handleClearPad,
     handleUndo,
     handleRedo,
     handleResetZoom,
     emitZoomPan,
     triggerLayerSwitchAnimation,
-    onPadBridgeReady,
   ]);
 
   // Close open Pad popovers/cards on Escape

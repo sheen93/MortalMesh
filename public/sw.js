@@ -298,6 +298,21 @@ function isCacheFirstPath(pathname) {
   );
 }
 
+function isRscRequest(request, url) {
+  return (
+    request.headers.get('RSC') === '1' ||
+    request.headers.get('Next-Router-Prefetch') === '1' ||
+    request.headers.get('Next-Router-State-Tree') !== null ||
+    url.searchParams.has('_rsc')
+  );
+}
+
+function isHtmlResponse(response) {
+  if (!response) return false;
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('text/html');
+}
+
 async function handleAiCacheFirst(request) {
   const aiCache = await caches.open(AI_CACHE_NAME);
   const direct = await aiCache.match(request);
@@ -347,18 +362,18 @@ async function handleNavigate(request) {
   const cacheKey = url.pathname === '/' ? '/' : url.pathname;
   try {
     const response = await fetch(request);
-    if (response && response.ok) {
+    if (response && response.ok && isHtmlResponse(response)) {
       const cache = await caches.open(await resolveActiveCacheName());
       await cache.put(cacheKey, response.clone());
     }
     return response;
   } catch {
     const exactMatch = await caches.match(request);
-    if (exactMatch) return exactMatch;
+    if (isHtmlResponse(exactMatch)) return exactMatch;
     const pathMatch = await caches.match(cacheKey);
-    if (pathMatch) return pathMatch;
+    if (isHtmlResponse(pathMatch)) return pathMatch;
     const rootFallback = await caches.match('/');
-    if (rootFallback) return rootFallback;
+    if (isHtmlResponse(rootFallback)) return rootFallback;
     return Response.error();
   }
 }
@@ -395,6 +410,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigate(request));
+    return;
+  }
+
+  if (isRscRequest(request, url)) {
     return;
   }
 

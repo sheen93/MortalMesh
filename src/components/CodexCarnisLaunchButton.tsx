@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   buildCodexCarnisUrl,
   isInstalledPwaMode,
@@ -100,7 +99,7 @@ export function CodexCarnisLaunchButton({
   }
 
   return (
-    <Link
+    <a
       href={relativeHref}
       data-testid="codex-carnis-launch-btn"
       data-launch-mode="in-browser"
@@ -109,6 +108,6 @@ export function CodexCarnisLaunchButton({
     >
       {iconSvg}
       <span>{compact ? 'Codex Carnis' : 'Open Codex Carnis'}</span>
-    </Link>
+    </a>
   );
 }

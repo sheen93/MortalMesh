@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   buildCodexCarnisUrl,
   isInstalledPwaMode,
@@ -74,13 +73,13 @@ export function PwaBreakoutBar({
         <span>{copied ? 'Copied' : 'Copy Link'}</span>
       </button>
 
-      <Link
+      <a
         href="/"
         className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/15 px-2.5 py-1 text-vellum-warm/80 transition hover:text-vellum-warm"
       >
         <ArrowLeft className="h-3 w-3" />
         <span>Studio</span>
-      </Link>
+      </a>
 
       <button
         type="button"

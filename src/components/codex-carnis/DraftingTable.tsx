@@ -565,7 +565,7 @@ export function DraftingTable({
             {foleyOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 opacity-60" />}
           </button>
 
-          <Link
+          <a
             href="/"
             data-testid="return-to-mortal-mesh-link"
             title="Return to Mortal Mesh 3D Studio"
@@ -573,7 +573,7 @@ export function DraftingTable({
           >
             <ArrowLeft className="h-3 w-3" />
             <span>Studio</span>
-          </Link>
+          </a>
 
           <Link
             href="/codex-carnis/studio-editor"

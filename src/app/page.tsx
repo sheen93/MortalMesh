@@ -4830,6 +4830,7 @@ export default function HomePage() {
   }, [viewport.isMobile, padLayoutOverride]);
 
   const handlePadBridgeReady = useCallback((bridge: PadBridge | null) => {
+    const wasReady = padBridgeRef.current !== null;
     padBridgeRef.current = bridge;
     if (bridge) {
       if (!isSandboxModeRef.current && pendingSandboxPadRestoreRef.current) {
@@ -4837,7 +4838,9 @@ export default function HomePage() {
         pendingSandboxPadRestoreRef.current = null;
         bridge.restoreDocument(doc);
       }
-      setPadBridgeReadyVersion((prev) => prev + 1);
+      if (!wasReady) {
+        setPadBridgeReadyVersion((prev) => prev + 1);
+      }
     }
   }, []);
 
@@ -6165,7 +6168,7 @@ export default function HomePage() {
         workspaceTier={isPadTutorialActive ? 'school' : workspaceTier}
         onSelectTier={handleSelectWorkspaceTier}
         layoutMode={effectivePadLayout}
-        onChangeLayoutMode={(m) => setPadLayoutOverride(m)}
+        onChangeLayoutMode={setPadLayoutOverride}
         splitRatio={splitRatio}
         onChangeSplitRatio={setSplitRatio}
         leftHandedFlip={leftHandedFlip}
