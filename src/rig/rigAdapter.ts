@@ -630,6 +630,47 @@ function calibrateArmSideToTPose(
       }
     }
   }
+
+  // 5. Straighten resting anatomical finger curl & align thumb for Z-Anatomy T-Pose parity
+  if (modelId === 'z-anatomy') {
+    const sx = side === 'l' ? 1 : -1;
+    const fingerTargets: ReadonlyArray<readonly [string, THREE.Vector3]> = [
+      ['thumb', new THREE.Vector3(sx * 0.795, -0.446, 0.411).normalize()],
+      ['index', new THREE.Vector3(sx, 0, 0).normalize()],
+      ['middle', new THREE.Vector3(sx * 0.999, 0, -0.047).normalize()],
+      ['ring', new THREE.Vector3(sx * 0.999, 0, -0.036).normalize()],
+      ['pinky', new THREE.Vector3(sx * 0.998, 0, -0.067).normalize()],
+    ];
+    for (const [digit, desiredDir] of fingerTargets) {
+      const b1 = resolve(`${digit}_01_${side}`);
+      const b2 = resolve(`${digit}_02_${side}`);
+      const b3 = resolve(`${digit}_03_${side}`);
+      if (b1 && b2) {
+        b1.getWorldPosition(_wPosA);
+        b2.getWorldPosition(_wPosB);
+        const v12 = _wPosB.clone().sub(_wPosA);
+        if (v12.lengthSq() > 1e-8) {
+          const q1 = new THREE.Quaternion().setFromUnitVectors(
+            v12.normalize(),
+            desiredDir
+          );
+          applyWorldDeltaToBone(b1, q1, rootScene);
+        }
+      }
+      if (b2 && b3) {
+        b2.getWorldPosition(_wPosA);
+        b3.getWorldPosition(_wPosB);
+        const v23 = _wPosB.clone().sub(_wPosA);
+        if (v23.lengthSq() > 1e-8) {
+          const q2 = new THREE.Quaternion().setFromUnitVectors(
+            v23.normalize(),
+            desiredDir
+          );
+          applyWorldDeltaToBone(b2, q2, rootScene);
+        }
+      }
+    }
+  }
 }
 
 export class RigAdapter {

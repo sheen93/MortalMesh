@@ -198,3 +198,18 @@ body {
 .pad-layer-text-slide {
   animation: padLayerTextSlide 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+@keyframes anatomyLayersPopDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anatomy-layers-popdown {
+  animation: anatomyLayersPopDown 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}

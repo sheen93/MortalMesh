@@ -226,7 +226,7 @@ export const TUTORIAL_DRILLS: readonly TutorialDrillSpec[] = [
     title: 'Proportions, Planar Head & 6-Layer Écorché',
     durationLabel: '2 min',
     summary:
-      'Test Heroic 8.5H + Athletic mass and Planar Head inside Scene Figures, then switch to Écorché 6-Layer to unlock Anatomy Layers.',
+      'Test Heroic 8.5H + Athletic mass and Planar Head inside Scene Figures, then switch to Écorché 6-Layer to reveal Anatomy Layers.',
     surface: 'studio',
     poseId: 'attention-stance',
     helperActionLabel: 'Heroic + Planar Head',
@@ -239,7 +239,7 @@ export const TUTORIAL_DRILLS: readonly TutorialDrillSpec[] = [
       },
       {
         id: 'anat-layer',
-        label: 'Switch to Écorché 6-Layer to unlock the 6-Layer Anatomy Deck',
+        label: 'Switch to Écorché 6-Layer to reveal the 6-Layer Anatomy Deck',
         check: (t) => t.anatomyOrStyleChanged,
       },
     ],

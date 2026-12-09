@@ -66,6 +66,9 @@ async function warmOptionalModels(manifestArg, cacheNameArg) {
       const optionalUrls = Array.isArray(manifest?.optionalModelUrls)
         ? manifest.optionalModelUrls
         : [];
+      const optionalPackUrls = Array.isArray(manifest?.optionalPackUrls)
+        ? manifest.optionalPackUrls
+        : [];
       const coreModelUrls = Array.isArray(manifest?.urls)
         ? manifest.urls.filter(
             (u) => typeof u === 'string' && u.startsWith('/models/')
@@ -101,6 +104,22 @@ async function warmOptionalModels(manifestArg, cacheNameArg) {
           cachedCount,
           totalCount,
         });
+      }
+
+      // Background-warm Codex Carnis packs & route shell without blocking initial boot
+      for (const packUrl of optionalPackUrls) {
+        try {
+          const existing = await cache.match(packUrl);
+          if (!existing) {
+            const req = new Request(packUrl, { cache: 'reload' });
+            const res = await fetch(req);
+            if (res && res.ok) {
+              await cache.put(packUrl, res);
+            }
+          }
+        } catch {
+          // Optional pack warm failed cleanly
+        }
       }
     } catch {
       // Ignore manifest read failure during background model warm

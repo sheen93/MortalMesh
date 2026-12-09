@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { DeskDeckPanel } from '@/components/codex/DeskDeckPanel';
+import { CodexCarnisLaunchButton } from '@/components/CodexCarnisLaunchButton';
 import {
   BookOpenIcon,
   LayersIcon,
@@ -226,6 +227,8 @@ export function CodexWorkspace({
                 <span>Full Codex Unlocked (Offline Ready)</span>
               </span>
             )}
+
+            <CodexCarnisLaunchButton region="shoulder-arm" plate="plate-1" />
 
             <button
               type="button"

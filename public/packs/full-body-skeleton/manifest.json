@@ -1,0 +1,82 @@
+{
+  "id": "full-body-skeleton",
+  "name": "Full-Body Simplified Skeleton",
+  "latinSubtitle": "Systema Skeletale et Proportionum Canon",
+  "version": "1.0.0",
+  "coordinateSpace": {
+    "width": 1048,
+    "height": 1030
+  },
+  "targetPlateResolution": 1600,
+  "plates": [
+    {
+      "id": "plate-1",
+      "numeral": "I",
+      "title": "Vitruvian 8-Head Skeleton",
+      "subtitle": "12 Simplified Bone Groups · Front & Side Canon",
+      "biomechanicalFocus": "8-head classical proportion stack enclosed in the Vitruvian circle and square, contrasting rigid skeletal landmarks against superficial muscle and surface envelopes.",
+      "defaultAngle": "front",
+      "angles": [
+        {
+          "id": "front",
+          "label": "Front",
+          "assets": {}
+        },
+        {
+          "id": "back",
+          "label": "Side",
+          "assets": {}
+        }
+      ],
+      "joints": [],
+      "landmarks": [
+        {
+          "id": "cranium",
+          "name": "Cranium & Jaw",
+          "groupName": "Head",
+          "x": 400,
+          "y": 180,
+          "angles": ["front", "back"],
+          "palpationCue": "Tap the brow ridge and cheekbone arch; feel how the cranium sits atop the cervical stalk.",
+          "edgeType": "bone-hard",
+          "invariant": true
+        },
+        {
+          "id": "clavicle",
+          "name": "Clavicle (Collarbone)",
+          "groupName": "Shoulder Girdle",
+          "x": 360,
+          "y": 252,
+          "angles": ["front", "back"],
+          "palpationCue": "Trace the gentle S-curve outward from the jugular notch to the acromion shelf.",
+          "edgeType": "bone-hard",
+          "invariant": true
+        },
+        {
+          "id": "ribcage",
+          "name": "Ribcage & Sternum",
+          "groupName": "Thorax",
+          "x": 400,
+          "y": 310,
+          "angles": ["front", "back"],
+          "palpationCue": "Follow the center breastbone down to the inverted V of the thoracic arch.",
+          "edgeType": "bone-hard",
+          "invariant": true
+        },
+        {
+          "id": "pelvis",
+          "name": "Pelvis / Ilium Bowl",
+          "groupName": "Pelvic Girdle",
+          "x": 400,
+          "y": 436,
+          "angles": ["front", "back"],
+          "palpationCue": "Rest your palms on your hip crests (ASIS); notice their bony butterfly tilt.",
+          "edgeType": "bone-hard",
+          "invariant": true
+        }
+      ],
+      "crossSections": [],
+      "forensicTrap": null
+    }
+  ]
+}

@@ -48,7 +48,6 @@ import {
   MODEL_CATALOG_GROUPS,
   type MannequinModelId,
 } from '@/data/modelCatalog';
-import { hasEcorcheAccess } from '@/utils/codexEntitlement';
 import {
   filterPosePresets,
   POSE_CATEGORIES,
@@ -122,7 +121,7 @@ interface FloatingSidebarProps {
   ) => void;
   onApplyZAnatomyPreset: (preset: ZAnatomyLayerPresetId) => void;
   onChangeZAnatomyColorMode: (colorMode: ZAnatomyColorMode) => void;
-  onSwitchToSculptedEcorche: () => void;
+  onSwitchToSculptedEcorche?: () => void;
   onDeleteMannequin: (id: string) => void;
   layers: LayerVisibility;
   onToggleLayer: (layer: keyof LayerVisibility) => void;
@@ -176,7 +175,7 @@ export function FloatingSidebar({
   onChangeZAnatomy6LayerChannel,
   onApplyZAnatomyPreset,
   onChangeZAnatomyColorMode,
-  onSwitchToSculptedEcorche,
+  onSwitchToSculptedEcorche: _onSwitchToSculptedEcorche,
   onDeleteMannequin,
   layers,
   onToggleLayer,
@@ -233,6 +232,14 @@ export function FloatingSidebar({
 
   const activeMannequin =
     mannequins.find((m) => m.id === activeMannequinId) ?? mannequins[0];
+  const isEcorcheModel = activeMannequin?.modelId === 'z-anatomy';
+
+  // Auto-pop-down Anatomy Layers when switching onto Écorché; collapse & unmount when switching away.
+  useEffect(() => {
+    setOpenSections((prev) =>
+      prev.layers === isEcorcheModel ? prev : { ...prev, layers: isEcorcheModel }
+    );
+  }, [isEcorcheModel, activeMannequinId]);
   const isLocked = activeMannequin?.locked ?? false;
   const atCapacity = mannequins.length >= MAX_MANNEQUINS;
   const canDeleteFigure = mannequins.length > 1;
@@ -961,6 +968,258 @@ export function FloatingSidebar({
             </div>
           )}
 
+          {/* Exclusive Auto-Pop-Down Anatomy Layers (visible strictly on Écorché 6-Layer) */}
+          {isEcorcheModel ? (() => {
+            const za6 = clampZAnatomy6Layers(
+              activeMannequin?.zAnatomy6Layers,
+              activeMannequin?.zAnatomyLayers
+            );
+            const activeLayerCount = Z_ANATOMY_LAYER_KEYS.filter((k) => {
+              const ch = za6.layers[k];
+              return ch.visible && ch.opacity > 0.005;
+            }).length;
+            const matchedPreset = detectMatchingZAnatomyPreset(za6);
+            const deckBadge = (
+              <span
+                data-testid="anatomy-layers-unlocked-badge"
+                className="font-mono text-[9.5px] font-semibold"
+              >
+                {matchedPreset === 'skeleton-only'
+                  ? '1/6 Bones'
+                  : matchedPreset === 'xray-muscles'
+                    ? 'X-Ray'
+                    : matchedPreset === 'prime-movers'
+                      ? 'Prime'
+                      : `${activeLayerCount}/6`}
+              </span>
+            );
+
+            return (
+              <div
+                data-testid="anatomy-layers-panel-wrapper"
+                className="anatomy-layers-popdown"
+              >
+                <AccordionSection
+                  id="anatomy-layers"
+                  title="Anatomy Layers"
+                  icon={<LayersIcon className="h-3.5 w-3.5" />}
+                  badge={deckBadge}
+                  isOpen={openSections.layers}
+                  onToggle={() => toggleSection('layers')}
+                  theme={theme}
+                >
+                  <div data-testid="z-anatomy-6layer-deck" className="space-y-2.5">
+                    {/* 4 Quick Presets */}
+                    <div className="space-y-1">
+                      <span
+                        className={`block text-[10px] font-medium ${ui.textMuted}`}
+                      >
+                        Sculpted 6-Layer Quick Presets
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'full', label: 'Full Écorché' },
+                            { id: 'skeleton-only', label: 'Skeleton Only' },
+                            { id: 'xray-muscles', label: 'X-Ray Muscles' },
+                            { id: 'prime-movers', label: 'Prime Movers' },
+                          ] as const
+                        ).map((preset) => {
+                          const isActivePreset = matchedPreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              data-testid={`z-anatomy-preset-${preset.id}`}
+                              disabled={isLocked}
+                              aria-pressed={isActivePreset}
+                              onClick={() => onApplyZAnatomyPreset(preset.id)}
+                              className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                                isLocked
+                                  ? ui.pillButtonDisabled
+                                  : isActivePreset
+                                    ? ui.pillButtonActive
+                                    : ui.pillButton
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 6 Individual Layer Rows */}
+                    <div className="space-y-1.5">
+                      {Z_ANATOMY_LAYER_KEYS.map((layerKey) => {
+                        const meta = Z_ANATOMY_LAYER_META[layerKey];
+                        const ch = za6.layers[layerKey];
+                        const isVisible = ch.visible && ch.opacity > 0.005;
+                        const displayPct = ch.visible
+                          ? Math.round(ch.opacity * 100)
+                          : 0;
+                        const swatchHex =
+                          za6.colorMode === 'studio'
+                            ? meta.studioHex
+                            : meta.functionalHex;
+
+                        return (
+                          <div
+                            key={layerKey}
+                            data-testid={`z-layer-row-${layerKey}`}
+                            className={`rounded-lg px-2 py-1.5 space-y-1 ${ui.card}`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`z-layer-toggle-${layerKey}`}
+                                disabled={isLocked}
+                                aria-pressed={isVisible}
+                                aria-label={`${
+                                  isVisible ? 'Hide' : 'Show'
+                                } ${meta.label} layer`}
+                                onClick={() => {
+                                  if (isVisible) {
+                                    onChangeZAnatomy6LayerChannel(layerKey, {
+                                      visible: false,
+                                    });
+                                  } else {
+                                    onChangeZAnatomy6LayerChannel(layerKey, {
+                                      visible: true,
+                                      opacity:
+                                        ch.opacity > 0.005 ? ch.opacity : 1,
+                                    });
+                                  }
+                                }}
+                                className={`flex min-w-0 flex-1 items-center gap-1.5 text-left transition-opacity ${
+                                  isLocked
+                                    ? 'opacity-45 cursor-not-allowed'
+                                    : isVisible
+                                      ? 'opacity-100'
+                                      : 'opacity-55 hover:opacity-85'
+                                }`}
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                                  style={{ backgroundColor: swatchHex }}
+                                  aria-hidden="true"
+                                />
+                                {isVisible ? (
+                                  <EyeIcon
+                                    className={`h-3 w-3 shrink-0 ${ui.textPrimary}`}
+                                  />
+                                ) : (
+                                  <EyeOffIcon
+                                    className={`h-3 w-3 shrink-0 ${ui.textMuted}`}
+                                  />
+                                )}
+                                <span
+                                  className={`truncate text-[10.5px] font-medium ${ui.textPrimary}`}
+                                >
+                                  {meta.label}
+                                </span>
+                              </button>
+                              <span
+                                data-testid={`z-layer-pct-${layerKey}`}
+                                className={`shrink-0 font-mono text-[9.5px] tabular-nums ${ui.textMuted}`}
+                              >
+                                {displayPct}%
+                              </span>
+                            </div>
+
+                            <input
+                              id={`z-layer-slider-${layerKey}`}
+                              data-testid={`z-layer-slider-${layerKey}`}
+                              type="range"
+                              aria-label={`${meta.label} opacity`}
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              disabled={isLocked}
+                              value={ch.visible ? ch.opacity : 0}
+                              onChange={(event) => {
+                                if (isLocked) return;
+                                const nextOp = Number(event.target.value);
+                                onChangeZAnatomy6LayerChannel(layerKey, {
+                                  visible: nextOp > 0.005,
+                                  opacity: nextOp,
+                                });
+                              }}
+                              onPointerUp={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              onTouchEnd={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              onKeyUp={() => {
+                                if (!isLocked) onCommitSliderHistory();
+                              }}
+                              className="studio-range disabled:cursor-not-allowed disabled:opacity-55"
+                              style={
+                                {
+                                  '--range-fill': `${displayPct}%`,
+                                } as React.CSSProperties
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Palette Toggle: Functional | Studio Clay */}
+                    <div className="space-y-1 pt-0.5">
+                      <span
+                        className={`block text-[10px] font-medium ${ui.textMuted}`}
+                      >
+                        Palette
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          data-testid="z-anatomy-color-functional"
+                          disabled={isLocked}
+                          aria-pressed={za6.colorMode === 'functional'}
+                          onClick={() => onChangeZAnatomyColorMode('functional')}
+                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                            isLocked
+                              ? ui.pillButtonDisabled
+                              : za6.colorMode === 'functional'
+                                ? ui.pillButtonActive
+                                : ui.pillButton
+                          }`}
+                        >
+                          Functional
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="z-anatomy-color-studio"
+                          disabled={isLocked}
+                          aria-pressed={za6.colorMode === 'studio'}
+                          onClick={() => onChangeZAnatomyColorMode('studio')}
+                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                            isLocked
+                              ? ui.pillButtonDisabled
+                              : za6.colorMode === 'studio'
+                                ? ui.pillButtonActive
+                                : ui.pillButton
+                          }`}
+                        >
+                          Studio Clay
+                        </button>
+                      </div>
+                    </div>
+
+                    <p
+                      className={`pt-0.5 text-[9.5px] leading-tight ${ui.textMuted}`}
+                    >
+                      Atlas: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)
+                    </p>
+                  </div>
+                </AccordionSection>
+              </div>
+            );
+          })() : null}
+
           {/* 2. Pose Presets */}
           <AccordionSection
             id="pose-presets"
@@ -1382,300 +1641,6 @@ export function FloatingSidebar({
               />
             </div>
           </AccordionSection>
-
-          {/* 5. Anatomy Layers (Strict Exclusive 6-Layer Z-Anatomy Deck) */}
-          {(() => {
-            const isEcorcheModel = activeMannequin?.modelId === 'z-anatomy';
-            const ecorcheUnlocked = isEcorcheModel && hasEcorcheAccess();
-            const za6 = clampZAnatomy6Layers(
-              activeMannequin?.zAnatomy6Layers,
-              activeMannequin?.zAnatomyLayers
-            );
-            const activeLayerCount = Z_ANATOMY_LAYER_KEYS.filter((k) => {
-              const ch = za6.layers[k];
-              return ch.visible && ch.opacity > 0.005;
-            }).length;
-            const matchedPreset = detectMatchingZAnatomyPreset(za6);
-            const deckBadge = ecorcheUnlocked ? (
-              <span
-                data-testid="anatomy-layers-unlocked-badge"
-                className="font-mono text-[9.5px] font-semibold"
-              >
-                {matchedPreset === 'skeleton-only'
-                  ? '1/6 Bones'
-                  : matchedPreset === 'xray-muscles'
-                    ? 'X-Ray'
-                    : matchedPreset === 'prime-movers'
-                      ? 'Prime'
-                      : `${activeLayerCount}/6`}
-              </span>
-            ) : (
-              <span
-                data-testid="anatomy-layers-locked-badge"
-                className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold"
-              >
-                <LockIcon className="h-2.5 w-2.5" />
-                Locked
-              </span>
-            );
-
-            return (
-              <AccordionSection
-                id="anatomy-layers"
-                title="Anatomy Layers"
-                icon={<LayersIcon className="h-3.5 w-3.5" />}
-                badge={deckBadge}
-                isOpen={openSections.layers}
-                onToggle={() => toggleSection('layers')}
-                theme={theme}
-              >
-                {ecorcheUnlocked ? (
-                  <div data-testid="z-anatomy-6layer-deck" className="space-y-2.5">
-                    {/* 4 Quick Presets */}
-                    <div className="space-y-1">
-                      <span
-                        className={`block text-[10px] font-medium ${ui.textMuted}`}
-                      >
-                        Sculpted 6-Layer Quick Presets
-                      </span>
-                      <div className="grid grid-cols-2 gap-1">
-                        {(
-                          [
-                            { id: 'full', label: 'Full Écorché' },
-                            { id: 'skeleton-only', label: 'Skeleton Only' },
-                            { id: 'xray-muscles', label: 'X-Ray Muscles' },
-                            { id: 'prime-movers', label: 'Prime Movers' },
-                          ] as const
-                        ).map((preset) => {
-                          const isActivePreset = matchedPreset === preset.id;
-                          return (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              data-testid={`z-anatomy-preset-${preset.id}`}
-                              disabled={isLocked}
-                              aria-pressed={isActivePreset}
-                              onClick={() => onApplyZAnatomyPreset(preset.id)}
-                              className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
-                                isLocked
-                                  ? ui.pillButtonDisabled
-                                  : isActivePreset
-                                    ? ui.pillButtonActive
-                                    : ui.pillButton
-                              }`}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* 6 Individual Layer Rows */}
-                    <div className="space-y-1.5">
-                      {Z_ANATOMY_LAYER_KEYS.map((layerKey) => {
-                        const meta = Z_ANATOMY_LAYER_META[layerKey];
-                        const ch = za6.layers[layerKey];
-                        const isVisible = ch.visible && ch.opacity > 0.005;
-                        const displayPct = ch.visible
-                          ? Math.round(ch.opacity * 100)
-                          : 0;
-                        const swatchHex =
-                          za6.colorMode === 'studio'
-                            ? meta.studioHex
-                            : meta.functionalHex;
-
-                        return (
-                          <div
-                            key={layerKey}
-                            data-testid={`z-layer-row-${layerKey}`}
-                            className={`rounded-lg px-2 py-1.5 space-y-1 ${ui.card}`}
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <button
-                                type="button"
-                                data-testid={`z-layer-toggle-${layerKey}`}
-                                disabled={isLocked}
-                                aria-pressed={isVisible}
-                                aria-label={`${
-                                  isVisible ? 'Hide' : 'Show'
-                                } ${meta.label} layer`}
-                                onClick={() => {
-                                  if (isVisible) {
-                                    onChangeZAnatomy6LayerChannel(layerKey, {
-                                      visible: false,
-                                    });
-                                  } else {
-                                    onChangeZAnatomy6LayerChannel(layerKey, {
-                                      visible: true,
-                                      opacity:
-                                        ch.opacity > 0.005 ? ch.opacity : 1,
-                                    });
-                                  }
-                                }}
-                                className={`flex min-w-0 flex-1 items-center gap-1.5 text-left transition-opacity ${
-                                  isLocked
-                                    ? 'opacity-45 cursor-not-allowed'
-                                    : isVisible
-                                      ? 'opacity-100'
-                                      : 'opacity-55 hover:opacity-85'
-                                }`}
-                              >
-                                <span
-                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
-                                  style={{ backgroundColor: swatchHex }}
-                                  aria-hidden="true"
-                                />
-                                {isVisible ? (
-                                  <EyeIcon
-                                    className={`h-3 w-3 shrink-0 ${ui.textPrimary}`}
-                                  />
-                                ) : (
-                                  <EyeOffIcon
-                                    className={`h-3 w-3 shrink-0 ${ui.textMuted}`}
-                                  />
-                                )}
-                                <span
-                                  className={`truncate text-[10.5px] font-medium ${ui.textPrimary}`}
-                                >
-                                  {meta.label}
-                                </span>
-                              </button>
-                              <span
-                                data-testid={`z-layer-pct-${layerKey}`}
-                                className={`shrink-0 font-mono text-[9.5px] tabular-nums ${ui.textMuted}`}
-                              >
-                                {displayPct}%
-                              </span>
-                            </div>
-
-                            <input
-                              id={`z-layer-slider-${layerKey}`}
-                              data-testid={`z-layer-slider-${layerKey}`}
-                              type="range"
-                              aria-label={`${meta.label} opacity`}
-                              min={0}
-                              max={1}
-                              step={0.01}
-                              disabled={isLocked}
-                              value={ch.visible ? ch.opacity : 0}
-                              onChange={(event) => {
-                                if (isLocked) return;
-                                const nextOp = Number(event.target.value);
-                                onChangeZAnatomy6LayerChannel(layerKey, {
-                                  visible: nextOp > 0.005,
-                                  opacity: nextOp,
-                                });
-                              }}
-                              onPointerUp={() => {
-                                if (!isLocked) onCommitSliderHistory();
-                              }}
-                              onTouchEnd={() => {
-                                if (!isLocked) onCommitSliderHistory();
-                              }}
-                              onKeyUp={() => {
-                                if (!isLocked) onCommitSliderHistory();
-                              }}
-                              className="studio-range disabled:cursor-not-allowed disabled:opacity-55"
-                              style={
-                                {
-                                  '--range-fill': `${displayPct}%`,
-                                } as React.CSSProperties
-                              }
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Palette Toggle: Functional | Studio Clay */}
-                    <div className="space-y-1 pt-0.5">
-                      <span
-                        className={`block text-[10px] font-medium ${ui.textMuted}`}
-                      >
-                        Palette
-                      </span>
-                      <div className="grid grid-cols-2 gap-1">
-                        <button
-                          type="button"
-                          data-testid="z-anatomy-color-functional"
-                          disabled={isLocked}
-                          aria-pressed={za6.colorMode === 'functional'}
-                          onClick={() => onChangeZAnatomyColorMode('functional')}
-                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
-                            isLocked
-                              ? ui.pillButtonDisabled
-                              : za6.colorMode === 'functional'
-                                ? ui.pillButtonActive
-                                : ui.pillButton
-                          }`}
-                        >
-                          Functional
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="z-anatomy-color-studio"
-                          disabled={isLocked}
-                          aria-pressed={za6.colorMode === 'studio'}
-                          onClick={() => onChangeZAnatomyColorMode('studio')}
-                          className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
-                            isLocked
-                              ? ui.pillButtonDisabled
-                              : za6.colorMode === 'studio'
-                                ? ui.pillButtonActive
-                                : ui.pillButton
-                          }`}
-                        >
-                          Studio Clay
-                        </button>
-                      </div>
-                    </div>
-
-                    <p
-                      className={`pt-0.5 text-[9.5px] leading-tight ${ui.textMuted}`}
-                    >
-                      Atlas: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    data-testid="anatomy-layers-locked-card"
-                    className={`rounded-xl p-3 space-y-2.5 text-center ${ui.card}`}
-                  >
-                    <div className="flex flex-col items-center gap-1.5">
-                      <div
-                        className={`flex h-8 w-8 items-center justify-center rounded-full ${ui.pillButtonDisabled}`}
-                      >
-                        <LockIcon className="h-3.5 w-3.5" />
-                      </div>
-                      <span
-                        className={`text-[11px] font-semibold ${ui.textPrimary}`}
-                      >
-                        Sculpted Écorché Exclusive
-                      </span>
-                      <p
-                        className={`text-[10.5px] leading-relaxed ${ui.textMuted}`}
-                      >
-                        6-Layer Anatomy Controls are exclusive to the Sculpted
-                        Écorché model.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="anatomy-switch-sculpted-ecorche-btn"
-                      disabled={isLocked}
-                      onClick={onSwitchToSculptedEcorche}
-                      className={`w-full rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors ${
-                        isLocked ? ui.pillButtonDisabled : ui.pillButtonActive
-                      }`}
-                    >
-                      Switch to Écorché (6-Layer)
-                    </button>
-                  </div>
-                )}
-              </AccordionSection>
-            );
-          })()}
         </div>
 
         <PwaStatusFooter

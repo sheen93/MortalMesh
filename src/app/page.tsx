@@ -286,6 +286,34 @@ const ZERO_IK_SWIVEL: Record<LimbIKHandleId, number> = {
 const TOAST_DURATION_MS = 2500;
 const AUTOSAVE_DEBOUNCE_MS = 600;
 
+function buildCodexCarnisBeamSnapshot(dofParam?: string | null): PoseSnapshot {
+  const parts = (dofParam ?? '')
+    .split(',')
+    .map((s) => Number.parseFloat(s.trim()))
+    .map((n) => (Number.isFinite(n) ? n : 0));
+  const elevationDeg = Math.max(0, Math.min(180, parts[0] ?? 24));
+  const elbowDeg = Math.max(0, Math.min(145, parts[1] ?? 28));
+  const pronationDeg = Math.max(-85, Math.min(85, parts[2] ?? 18));
+
+  const clavicleElev = Math.round(Math.max(0, (elevationDeg - 30) / 3));
+  const upperarmZ = Math.round(Math.max(-90, Math.min(90, 82 - elevationDeg * 0.92)));
+
+  return buildPoseSnapshotFromCanonicalAngles({
+    pelvis: { x: 2, y: 3, z: -2 },
+    spine_01: { x: -1, y: -1, z: 1 },
+    spine_02: { x: -1, y: -1, z: 1 },
+    spine_03: { x: -1, y: -1, z: 1 },
+    neck_01: { x: 4, y: 2, z: 0 },
+    clavicle_l: { x: -4, y: 0, z: -3 },
+    upperarm_l: { x: 10, y: 12, z: -80 },
+    lowerarm_l: { x: 28, y: -12, z: 0 },
+    clavicle_r: { x: clavicleElev, y: 0, z: 2 },
+    upperarm_r: { x: 8, y: -10, z: upperarmZ },
+    lowerarm_r: { x: elbowDeg, y: -pronationDeg, z: 0 },
+    hand_r: { x: -6, y: 0, z: 0 },
+  });
+}
+
 interface TutorialInteractionSignals {
   jointAdjusted: boolean;
   handGestureApplied: boolean;
@@ -779,9 +807,37 @@ export default function HomePage() {
     setCompletedTutorialIds(loadCompletedTutorialDrills());
 
     try {
+      const urlParams = new URLSearchParams(window.location.search);
       const deepLink = decodeSharedPoseParams(window.location.search);
 
-      if (deepLink.kind === 'shared') {
+      if (urlParams.get('from') === 'codex-carnis') {
+        skipNextAutosaveRef.current = true;
+        const beamRegion = urlParams.get('region') ?? 'shoulder-arm';
+        const beamPlate = urlParams.get('plate') ?? 'plate-1';
+        const fig: MannequinRecord = {
+          ...createInitialMannequin('female'),
+          modelId: 'z-anatomy',
+          planarHeadEnabled: false,
+          muscleLayerEnabled: false,
+          activePosePresetId: null,
+          zAnatomy6Layers: cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS),
+          initialSnapshot: buildCodexCarnisBeamSnapshot(urlParams.get('dof')),
+          preserveExactRootPosition: false,
+        };
+        bridgesRef.current.clear();
+        poseByIdRef.current.clear();
+        setMannequins([fig]);
+        setActiveMannequinId('figure-1');
+        setHistoryById({});
+        setStudioProps([]);
+        setSelectedPropId(null);
+        setWorkspaceTier('studio');
+        setSceneLoadId((prev) => prev + 1);
+        showToast(
+          `Loaded Codex Carnis (${beamRegion} · ${beamPlate}) on Écorché 6-Layer`,
+          'success'
+        );
+      } else if (deepLink.kind === 'shared') {
         skipNextAutosaveRef.current = true;
         const matchedPreset = deepLink.posePresetId
           ? getPosePreset(deepLink.posePresetId)
@@ -921,6 +977,47 @@ export default function HomePage() {
       isHydratedRef.current = true;
     }
   }, [applyParsedScene, showToast]);
+
+  // Listen for live same-origin Codex Carnis "Beam to Mortal Mesh" postMessage events
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: string;
+        payload?: { region?: string; plate?: string; dof?: string };
+      } | null;
+      if (!data || data.type !== 'CODEX_CARNIS_BEAM') return;
+
+      const snap = buildCodexCarnisBeamSnapshot(data.payload?.dof);
+      setMannequins((prev) => {
+        const first = prev[0] ?? createInitialMannequin('female');
+        return [
+          {
+            ...first,
+            modelId: 'z-anatomy',
+            planarHeadEnabled: false,
+            muscleLayerEnabled: false,
+            activePosePresetId: null,
+            zAnatomy6Layers: cloneZAnatomy6Layers(DEFAULT_Z_ANATOMY_6_LAYERS),
+            initialSnapshot: snap,
+            preserveExactRootPosition: false,
+          },
+          ...prev.slice(1),
+        ];
+      });
+      setActiveMannequinId('figure-1');
+      poseByIdRef.current.set('figure-1', clonePoseSnapshot(snap));
+      setWorkspaceTier('studio');
+      setSceneLoadId((prev) => prev + 1);
+      showToast(
+        `Beamed ${data.payload?.region ?? 'shoulder-arm'} study to Écorché 6-Layer`,
+        'success'
+      );
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [showToast]);
 
   // Offline-first hydration of Codex progress, prefs & license entitlement
   useEffect(() => {
