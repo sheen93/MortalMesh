@@ -1,251 +1,146 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { ArrowLeft, Check, Copy } from '@/components/codex-carnis/CodexIcons';
 import {
-  ArrowLeft,
-  Copy,
-  Check,
-  CheckCircle2,
-  CircleDashed,
-} from '@/components/codex-carnis/CodexIcons';
-import { SHOULDER_ARM_PACK } from '@/data/codex-carnis/shoulderArmPack';
-import { loadPlateAssets } from '@/lib/codex-carnis/packLoader';
-import { AnatomyStage } from '@/components/codex-carnis/AnatomyStage';
-import type {
-  AngleId,
-  LoadedPlateAssets,
-  PlateAssetKey,
-  PlateId,
-} from '@/types/codexCarnis';
-
-const ALL_LAYER_KEYS: PlateAssetKey[] = [
-  'skin_detailed',
-  'skin_simple',
-  'muscle_detailed',
-  'muscle_simple',
-  'skeleton_detailed',
-  'skeleton_simple',
-  'normal',
-  'edge_map',
-  'archive_1890',
-];
+  WHOLE_BODY_JOINT_ATLAS,
+  WHOLE_BODY_JOINT_ORDER,
+} from '@/data/codex-carnis/wholeBodyJointAtlas';
+import type { WholeBodyJointId } from '@/types/codexCarnis';
 
 export default function CodexCarnisStudioEditorPage() {
-  const [plateId, setPlateId] = useState<PlateId>('plate-1');
-  const [angle, setAngle] = useState<AngleId>('front');
-  const [assets, setAssets] = useState<LoadedPlateAssets>({ images: {}, availableKeys: [] });
-  const [picked, setPicked] = useState<{ x: number; y: number } | null>(null);
+  const [selectedId, setSelectedId] = useState<WholeBodyJointId>('clavicle');
   const [copied, setCopied] = useState(false);
 
-  const plate = SHOULDER_ARM_PACK.plates.find((p) => p.id === plateId) ?? SHOULDER_ARM_PACK.plates[0]!;
+  const spec = WHOLE_BODY_JOINT_ATLAS[selectedId];
 
-  useEffect(() => {
-    let active = true;
-    void loadPlateAssets(SHOULDER_ARM_PACK, plateId, angle).then((res) => {
-      if (active) setAssets(res);
-    });
-    return () => {
-      active = false;
-    };
-  }, [plateId, angle]);
-
-  function copyJsonSnippet() {
-    if (!picked) return;
-    const snippet = JSON.stringify(
-      {
-        id: 'new-landmark',
-        name: 'New Anatomical Landmark',
-        groupName: 'Region Group',
-        x: picked.x,
-        y: picked.y,
-        angles: [angle],
-        palpationCue: 'Add 1-line tactile self-palpation cue here.',
-        edgeType: 'bone-hard',
-        invariant: true,
-      },
-      null,
-      2,
-    );
-    void navigator.clipboard.writeText(snippet);
+  function handleCopySpec() {
+    void navigator.clipboard?.writeText(JSON.stringify(spec, null, 2));
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    setTimeout(() => setCopied(false), 1600);
   }
 
   return (
-    <main className="flex min-h-dvh w-full flex-col bg-walnut-deep p-5 text-vellum-warm overflow-y-auto">
-      <header className="mx-auto mb-4 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 border-b border-brass-aged/30 pb-3">
+    <main className="parchment-stage-bg flex min-h-dvh w-full flex-col overflow-y-auto p-6 text-[var(--cc-ink)]">
+      <header className="mx-auto mb-6 flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 border-b border-[var(--cc-border)] pb-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-brass-aged">
-            Creator Calibration Inspector
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--cc-accent)]">
+            Codex Carnis · 52-Bone Rig Inspector
           </p>
-          <h1 className="font-serif text-2xl font-semibold">
-            Studio Editor — Normalized 0..1000 Coordinate &amp; Drop-In Pack Verifier
+          <h1 className="font-serif text-2xl font-semibold tracking-tight">
+            Whole-Body 12-Joint Calibration Atlas
           </h1>
         </div>
+
         <Link
           href="/codex-carnis"
-          className="inline-flex items-center gap-1.5 rounded-full border border-brass-aged/50 px-4 py-1.5 font-mono text-xs text-brass-aged hover:bg-brass-aged hover:text-walnut-deep"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cc-border)] bg-[var(--cc-surface-strong)] px-4 py-1.5 font-mono text-xs font-semibold text-[var(--cc-ink)] transition hover:border-[var(--cc-accent)]"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Drafting Table
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Codex Carnis
         </Link>
       </header>
 
-      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Interactive Calibration Plate */}
-        <div className="flex flex-col items-center lg:col-span-7">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {SHOULDER_ARM_PACK.plates.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setPlateId(p.id);
-                  setAngle(p.defaultAngle);
-                  setPicked(null);
-                }}
-                className={`rounded-full px-3 py-1 font-mono text-xs ${
-                  p.id === plateId
-                    ? 'bg-brass-aged text-walnut-deep font-semibold'
-                    : 'border border-white/15 text-vellum-warm/75'
-                }`}
-              >
-                Plate {p.numeral}
-              </button>
-            ))}
-
-            {plate.angles.length > 1 && (
-              <div className="ml-2 flex gap-1">
-                {plate.angles.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => setAngle(a.id)}
-                    className={`rounded px-2 py-1 font-mono text-[11px] ${
-                      angle === a.id ? 'bg-col-erase-blue text-white' : 'bg-white/10'
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                ))}
-              </div>
-            )}
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-2 lg:col-span-5">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-[var(--cc-muted)]">
+            12 Canonical Z-Anatomy Study Joints
           </div>
-
-          <AnatomyStage
-            plateId={plateId}
-            angle={angle}
-            dof={{ elevationDeg: 24, elbowDeg: 28, pronationDeg: 18 }}
-            loupe={{
-              x: 500,
-              y: 500,
-              radius: 490,
-              depth: 0.55,
-              feather: 0.9,
-              formDial: 100,
-              mode: 'xray',
-              pinned: true,
-              activeSliceId: null,
-            }}
-            lamp={{ x: 890, y: 110, active: false }}
-            physique="lean"
-            gravity="relaxed"
-            paperTheme="aged-vellum"
-            assets={assets}
-            swingProgress={0}
-            sabotageActive={false}
-            blindXrayLocked={false}
-            showJointCascade={plateId === 'plate-1'}
-            zoom={1}
-            pan={{ x: 0, y: 0 }}
-            onStageClickNormalized={setPicked}
-          >
-            <svg viewBox="0 0 1000 1000" className="h-full w-full">
-              {plate.landmarks
-                .filter((l) => l.angles.includes(angle))
-                .map((l) => (
-                  <g key={l.id}>
-                    <circle cx={l.x} cy={l.y} r={6} fill="#B93A32" />
-                    <text
-                      x={l.x + 10}
-                      y={l.y + 4}
-                      fill="#1E1B18"
-                      fontFamily="ui-monospace, monospace"
-                      fontSize="12"
-                      fontWeight="600"
-                    >
-                      {l.id} ({l.x},{l.y})
-                    </text>
-                  </g>
-                ))}
-              {picked && (
-                <g>
-                  <line x1={picked.x} y1={0} x2={picked.x} y2={1000} stroke="#2E73B8" strokeWidth={1.5} strokeDasharray="6 4" />
-                  <line x1={0} y1={picked.y} x2={1000} y2={picked.y} stroke="#2E73B8" strokeWidth={1.5} strokeDasharray="6 4" />
-                  <circle cx={picked.x} cy={picked.y} r={9} fill="#2E73B8" stroke="#F3ECE0" strokeWidth={2} />
-                </g>
-              )}
-            </svg>
-          </AnatomyStage>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
+            {WHOLE_BODY_JOINT_ORDER.map((id) => {
+              const j = WHOLE_BODY_JOINT_ATLAS[id];
+              const active = id === selectedId;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSelectedId(id)}
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    active
+                      ? 'border-[var(--cc-accent)] bg-[var(--cc-surface-strong)] font-semibold shadow-sm'
+                      : 'border-[var(--cc-border)] bg-[var(--cc-surface)] hover:bg-[var(--cc-surface-strong)]'
+                  }`}
+                >
+                  <div>
+                    <div className="font-serif text-sm">{j.label}</div>
+                    <div className="font-mono text-[9.5px] text-[var(--cc-muted)]">
+                      {j.focusBonePrimary}
+                      {j.focusBoneSecondary ? ` · ${j.focusBoneSecondary}` : ''}
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-[var(--cc-chip-bg)] px-2 py-0.5 font-mono text-[9.5px] text-[var(--cc-muted)]">
+                    {j.sliders.length} DoF
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Right: Telemetry, JSON Copy & Drop-In WebP Asset Status */}
-        <div className="space-y-4 lg:col-span-5">
-          <div className="rounded-xl border border-brass-aged/35 bg-black/30 p-4">
-            <h2 className="font-serif text-lg font-semibold text-brass-aged">
-              Click Plate to Sample Coordinate
-            </h2>
-            <p className="mt-1 text-xs text-vellum-warm/70">
-              Click anywhere on the plate to read exact <code>0..1000</code> normalized coordinates for{' '}
-              <code>manifest.json</code> landmarks, joints, or forensic traps.
-            </p>
-            <div className="mt-3 flex items-center justify-between rounded-lg bg-walnut-deep px-3 py-2 font-mono text-sm">
-              <span>
-                {picked ? `x: ${picked.x},  y: ${picked.y}` : 'Click on plate…'}
-              </span>
+        <div className="space-y-4 lg:col-span-7">
+          <div className="rounded-2xl border border-[var(--cc-border)] bg-[var(--cc-surface-strong)] p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--cc-accent)]">
+                  {spec.regionLabel}
+                </p>
+                <h2 className="font-serif text-xl font-semibold">
+                  {spec.detailedTitle}
+                </h2>
+              </div>
               <button
                 type="button"
-                disabled={!picked}
-                onClick={copyJsonSnippet}
-                className="inline-flex items-center gap-1 rounded bg-brass-aged px-2.5 py-1 text-xs font-semibold text-walnut-deep disabled:opacity-40"
+                onClick={handleCopySpec}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cc-active-bg)] px-3 py-1 font-mono text-[11px] font-semibold text-[var(--cc-active-ink)]"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? 'Copied' : 'Copy JSON'}
+                {copied ? 'Copied JSON' : 'Copy Spec'}
               </button>
             </div>
-          </div>
 
-          <div className="rounded-xl border border-brass-aged/35 bg-black/30 p-4">
-            <h2 className="font-serif text-lg font-semibold text-brass-aged">
-              Drop-In .webp Layer Detection
-            </h2>
-            <p className="mt-1 text-xs text-vellum-warm/70">
-              Folder: <code>public/packs/shoulder-arm/plates/</code> ({assets.availableKeys.length}/9 custom plates detected for <code>{plateId}_{angle}</code>)
+            <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[var(--cc-border)] bg-[var(--cc-surface)] p-3 font-mono text-[11px]">
+              <div>
+                <span className="block text-[9.5px] text-[var(--cc-muted)]">CAMERA YAW</span>
+                <span>{spec.cameraYawDeg}°</span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] text-[var(--cc-muted)]">CAMERA PITCH</span>
+                <span>{spec.cameraPitchDeg}°</span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] text-[var(--cc-muted)]">DISTANCE</span>
+                <span>{spec.cameraDistance} m</span>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--cc-muted)]">
+                AAOS Joint Sliders &amp; Hard-Stop Range
+              </div>
+              {spec.sliders.map((s) => (
+                <div
+                  key={s.key}
+                  className="flex items-center justify-between rounded-lg border border-[var(--cc-border)] px-3 py-2 font-mono text-xs"
+                >
+                  <span>{s.label}</span>
+                  <span className="text-[var(--cc-muted)]">
+                    {s.min}
+                    {s.unit} .. {s.max}
+                    {s.unit} (default {s.defaultValue}
+                    {s.unit})
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-4 text-xs leading-relaxed text-[var(--cc-muted)]">
+              <strong className="text-[var(--cc-ink)]">Study Base Pose:</strong>{' '}
+              {spec.studyPoseNote}
             </p>
-            <ul className="mt-3 space-y-1.5 font-mono text-xs">
-              {ALL_LAYER_KEYS.map((key) => {
-                const present = assets.availableKeys.includes(key);
-                return (
-                  <li
-                    key={key}
-                    className="flex items-center justify-between rounded bg-white/5 px-2.5 py-1.5"
-                  >
-                    <span>
-                      {plateId}_{angle}_{key}.webp
-                    </span>
-                    {present ? (
-                      <span className="inline-flex items-center gap-1 text-sage-stab">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Custom WebP
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-vellum-warm/50">
-                        <CircleDashed className="h-3.5 w-3.5" /> Procedural
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--cc-muted)]">
+              <strong className="text-[var(--cc-ink)]">Palpation:</strong>{' '}
+              {spec.palpationCue}
+            </p>
           </div>
         </div>
       </div>

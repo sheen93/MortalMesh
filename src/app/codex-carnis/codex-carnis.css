@@ -1,132 +1,133 @@
-/* Strictly scoped Codex Carnis parchment atelier styles (zero root Studio bleed) */
+/* Strictly scoped Codex Carnis v2 Full-Bleed 3D Atelier CSS (zero root Studio bleed) */
 
 .codex-carnis-root {
   --font-sans: var(--font-dm-sans), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
   --font-serif: var(--font-cormorant), Georgia, serif;
 
-  --paper-bg: #EFE5CE;
-  --paper-ink: #211C17;
-  --paper-muted: #4A3F33;
-  --paper-border: rgba(58, 46, 33, 0.18);
-  --table-bg: #EFE5CE;
+  /* Default: Aged Parchment (#EFE5CE) */
+  --cc-bg: #EFE5CE;
+  --cc-canvas-grad:
+    radial-gradient(ellipse at center, rgba(118, 92, 58, 0) 58%, rgba(118, 92, 58, 0.16) 100%),
+    radial-gradient(ellipse at 50% 44%, #F5EEDD 0%, #EFE5CE 62%, #E7D9BC 100%);
+  --cc-surface: rgba(250, 244, 230, 0.56);
+  --cc-surface-strong: rgba(250, 244, 230, 0.90);
+  --cc-ink: #211C17;
+  --cc-muted: #524538;
+  --cc-border: rgba(58, 46, 33, 0.20);
+  --cc-chip-bg: rgba(58, 46, 33, 0.08);
+  --cc-accent: #B93A32;
+  --cc-accent-soft: rgba(185, 58, 50, 0.14);
+  --cc-active-bg: #231D18;
+  --cc-active-ink: #FAF4E6;
+  --cc-guide: #3A2E21;
+  --cc-brass: #B5945B;
 
   position: relative;
   width: 100%;
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  background-color: #EFE5CE;
-  color: #211C17;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--cc-bg);
+  color: var(--cc-ink);
   font-family: var(--font-sans);
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
 }
 
-.codex-carnis-root [data-paper-theme="aged-vellum"] {
-  --paper-bg: #F3ECE0;
-  --paper-ink: #1E1B18;
-  --paper-muted: rgba(30, 27, 24, 0.62);
-  --paper-border: rgba(181, 148, 91, 0.42);
-}
-
-.codex-carnis-root [data-paper-theme="indigo-blueprint"] {
-  --paper-bg: #10233B;
-  --paper-ink: #E6EEF8;
-  --paper-muted: rgba(230, 238, 248, 0.68);
-  --paper-border: rgba(121, 167, 211, 0.36);
-}
-
-.codex-carnis-root [data-paper-theme="warm-graphite"] {
-  --paper-bg: #2B2926;
-  --paper-ink: #EFE8DC;
-  --paper-muted: rgba(239, 232, 220, 0.68);
-  --paper-border: rgba(196, 166, 114, 0.36);
-}
-
-/* Full-bleed restrained historical parchment surface */
-.codex-carnis-root .parchment-canvas {
-  background-color: #EFE5CE;
-  background-image:
-    radial-gradient(ellipse at center, rgba(118, 92, 58, 0) 60%, rgba(118, 92, 58, 0.14) 100%),
+.codex-carnis-root [data-paper-theme='aged-parchment'] {
+  --cc-bg: #EFE5CE;
+  --cc-canvas-grad:
+    radial-gradient(ellipse at center, rgba(118, 92, 58, 0) 58%, rgba(118, 92, 58, 0.16) 100%),
     radial-gradient(ellipse at 50% 44%, #F5EEDD 0%, #EFE5CE 62%, #E7D9BC 100%);
+  --cc-surface: rgba(250, 244, 230, 0.56);
+  --cc-surface-strong: rgba(250, 244, 230, 0.90);
+  --cc-ink: #211C17;
+  --cc-muted: #524538;
+  --cc-border: rgba(58, 46, 33, 0.20);
+  --cc-chip-bg: rgba(58, 46, 33, 0.08);
+  --cc-accent: #B93A32;
+  --cc-accent-soft: rgba(185, 58, 50, 0.14);
+  --cc-active-bg: #231D18;
+  --cc-active-ink: #FAF4E6;
+  --cc-guide: #3A2E21;
+  --cc-brass: #B5945B;
 }
 
-/* Ultra-subtle procedural cotton/vellum fiber noise */
+.codex-carnis-root [data-paper-theme='indigo-plate'] {
+  --cc-bg: #10233B;
+  --cc-canvas-grad:
+    radial-gradient(ellipse at center, rgba(8, 18, 32, 0) 55%, rgba(6, 14, 26, 0.45) 100%),
+    radial-gradient(ellipse at 50% 44%, #173152 0%, #10233B 64%, #0B1829 100%);
+  --cc-surface: rgba(18, 39, 66, 0.72);
+  --cc-surface-strong: rgba(14, 31, 53, 0.92);
+  --cc-ink: #EAF1F8;
+  --cc-muted: #9CC2E6;
+  --cc-border: rgba(156, 194, 230, 0.26);
+  --cc-chip-bg: rgba(156, 194, 230, 0.14);
+  --cc-accent: #E06D53;
+  --cc-accent-soft: rgba(224, 109, 83, 0.20);
+  --cc-active-bg: #D4AF6A;
+  --cc-active-ink: #10233B;
+  --cc-guide: #9CC2E6;
+  --cc-brass: #D4AF6A;
+}
+
+.codex-carnis-root [data-paper-theme='warm-graphite'] {
+  --cc-bg: #2B2926;
+  --cc-canvas-grad:
+    radial-gradient(ellipse at center, rgba(16, 15, 13, 0) 55%, rgba(12, 11, 10, 0.48) 100%),
+    radial-gradient(ellipse at 50% 44%, #36332F 0%, #2B2926 64%, #211F1D 100%);
+  --cc-surface: rgba(48, 45, 41, 0.74);
+  --cc-surface-strong: rgba(38, 35, 32, 0.92);
+  --cc-ink: #F3ECE0;
+  --cc-muted: #CBBFA9;
+  --cc-border: rgba(201, 158, 99, 0.28);
+  --cc-chip-bg: rgba(243, 236, 224, 0.12);
+  --cc-accent: #D9534F;
+  --cc-accent-soft: rgba(217, 83, 79, 0.20);
+  --cc-active-bg: #C99E63;
+  --cc-active-ink: #211C17;
+  --cc-guide: #F3ECE0;
+  --cc-brass: #C99E63;
+}
+
+.codex-carnis-root .parchment-stage-bg {
+  background-color: var(--cc-bg);
+  background-image: var(--cc-canvas-grad);
+  color: var(--cc-ink);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
 .codex-carnis-root .parchment-grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='0.048'/%3E%3C/svg%3E");
   pointer-events: none;
 }
 
-/* Featherweight translucent parchment UI controls */
 .codex-carnis-root .parchment-pill {
-  background: rgba(246, 239, 224, 0.88);
+  background: var(--cc-surface-strong);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(58, 46, 33, 0.18);
-  box-shadow: 0 8px 24px rgba(58, 46, 33, 0.08);
-  color: #211C17;
+  border: 1px solid var(--cc-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+  color: var(--cc-ink);
 }
 
 .codex-carnis-root .parchment-popover {
-  background: rgba(248, 242, 229, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(58, 46, 33, 0.22);
-  box-shadow: 0 18px 42px rgba(58, 46, 33, 0.16);
-  color: #211C17;
-}
-
-/* Drafting table classes preserved for /codex-carnis?region=shoulder-arm & /codex-carnis/studio-editor */
-.codex-carnis-root .vellum-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+  background: var(--cc-surface-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--cc-border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.20);
+  color: var(--cc-ink);
 }
 
 .codex-carnis-root .glass-pill {
-  background: rgba(24, 22, 20, 0.76);
+  background: rgba(24, 22, 20, 0.80);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(181, 148, 91, 0.32);
+  border: 1px solid rgba(181, 148, 91, 0.36);
 }
 
-/* Animated construction stroke playback (~420ms) */
-@keyframes codexDrawStroke {
-  from {
-    stroke-dashoffset: 1200;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.codex-carnis-root .animate-codex-stroke {
-  stroke-dasharray: 1200;
-  stroke-dashoffset: 1200;
-  animation: codexDrawStroke 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Kinetic Front <-> Side axis sweep (~380ms) */
-@keyframes angleSwingAxis {
-  0% {
-    opacity: 0;
-    transform: scaleY(0.88);
-  }
-  45% {
-    opacity: 0.72;
-    transform: scaleY(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scaleY(1);
-  }
-}
-
-.codex-carnis-root .animate-angle-axis {
-  transform-origin: center;
-  animation: angleSwingAxis 380ms ease-out forwards;
-}
-
-/* Crisp popover entrance */
 @keyframes popoverFadeUp {
   from {
     opacity: 0;
@@ -140,41 +141,4 @@
 
 .codex-carnis-root .animate-popover-in {
   animation: popoverFadeUp 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Renaissance Fugitive-Flap Entrance */
-@keyframes fugitiveFlapOpen {
-  0% {
-    transform: perspective(1400px) rotateY(0deg);
-    opacity: 1;
-  }
-  70% {
-    transform: perspective(1400px) rotateY(-102deg);
-    opacity: 0.9;
-  }
-  100% {
-    transform: perspective(1400px) rotateY(-118deg);
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
-.codex-carnis-root .fugitive-flap-anim {
-  transform-origin: left center;
-  animation: fugitiveFlapOpen 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Bone-stop crimson hard-lock pulse */
-@keyframes boneStopPulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(185, 58, 50, 0.65);
-  }
-  50% {
-    box-shadow: 0 0 0 12px rgba(185, 58, 50, 0);
-  }
-}
-
-.codex-carnis-root .bone-stop-pulse {
-  animation: boneStopPulse 520ms ease-out;
 }

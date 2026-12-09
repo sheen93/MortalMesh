@@ -1,105 +1,186 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { AlertCircle } from '@/components/codex-carnis/CodexIcons';
 import { JointDiagramSVG } from '@/components/codex-carnis/JointDiagramSVG';
 import { studioFoley } from '@/lib/codex-carnis/audioFoley';
-import type { BoneGroupSpec } from '@/types/codexCarnis';
+import { computeShoulderRhythmTelemetry } from '@/lib/codex-carnis/wholeBodyJointPoser';
+import type { JointDofValues, JointStudySpec } from '@/types/codexCarnis';
 
 interface JointDofMiniDiagramProps {
-  bone: BoneGroupSpec;
+  jointSpec: JointStudySpec;
+  dofValues: JointDofValues;
+  onChangeDof: (key: string, value: number) => void;
   compact?: boolean;
 }
 
-export function JointDofMiniDiagram({ bone, compact = false }: JointDofMiniDiagramProps) {
-  const [jointIdxByBone, setJointIdxByBone] = useState<Record<string, number>>({});
-  const [degByJoint, setDegByJoint] = useState<Record<string, number>>({});
+export function JointDofMiniDiagram({
+  jointSpec,
+  dofValues,
+  onChangeDof,
+  compact = false,
+}: JointDofMiniDiagramProps) {
+  const primarySlider = jointSpec.sliders[0];
+  if (!primarySlider) return null;
 
-  const joints = bone.jointConnections;
-  const activeIdx = Math.min(joints.length - 1, jointIdxByBone[bone.id] ?? 0);
-  const joint = joints[activeIdx] ?? joints[0];
-  if (!joint) return null;
+  const primaryVal = dofValues[primarySlider.key] ?? primarySlider.defaultValue;
+  const atPrimaryStop =
+    primaryVal <= primarySlider.min || primaryVal >= primarySlider.max;
 
-  const currentDeg = degByJoint[joint.id] ?? joint.defaultDeg;
-  const atHardStop = currentDeg <= joint.minDeg || currentDeg >= joint.maxDeg;
+  const shoulderTelemetry =
+    jointSpec.id === 'clavicle'
+      ? computeShoulderRhythmTelemetry(dofValues.elevationDeg ?? 24)
+      : null;
+
+  const pronationVal =
+    jointSpec.id === 'radius-ulna'
+      ? (dofValues.pronationDeg ?? 18)
+      : null;
+
+  const pronationLabel =
+    pronationVal === null
+      ? null
+      : pronationVal < 25
+        ? 'Supinated'
+        : pronationVal < 65
+          ? 'Mid-Hammer'
+          : 'Pronated';
 
   return (
     <div
       data-testid="joint-dof-mini-diagram"
-      className="rounded-xl border border-[#3A2E21]/20 bg-[#FAF4E6]/85 p-2.5 text-[#231D18] shadow-[0_6px_18px_rgba(35,29,24,0.06)]"
+      data-joint-id={jointSpec.id}
+      className="rounded-xl border border-[var(--cc-border)] bg-[var(--cc-surface-strong)] p-2.5 text-[var(--cc-ink)] shadow-[0_6px_18px_rgba(0,0,0,0.08)]"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#4A3F33]">
-          {joint.jointType}
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--cc-muted)]">
+          {jointSpec.jointType}
         </span>
         <span
+          data-testid="joint-primary-readout"
           className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-            atHardStop
-              ? 'bg-[#B83B4B]/14 text-[#9B2C3B]'
-              : 'bg-[#3A2E21]/8 text-[#231D18]'
+            atPrimaryStop
+              ? 'bg-[var(--cc-accent-soft)] text-[var(--cc-accent)]'
+              : 'bg-[var(--cc-chip-bg)] text-[var(--cc-ink)]'
           }`}
         >
-          {currentDeg}°{atHardStop ? ' · STOP' : ''}
+          {primaryVal}
+          {primarySlider.unit}
+          {atPrimaryStop ? ' · STOP' : ''}
         </span>
       </div>
 
-      {joints.length > 1 && (
-        <div className="mt-1.5 flex gap-1">
-          {joints.map((j, idx) => (
-            <button
-              key={j.id}
-              type="button"
-              onClick={() => {
-                studioFoley.playBrassClick();
-                setJointIdxByBone((prev) => ({ ...prev, [bone.id]: idx }));
-              }}
-              className={`rounded-full px-2 py-0.5 font-mono text-[9px] transition ${
-                idx === activeIdx
-                  ? 'bg-[#231D18] text-[#FAF4E6]'
-                  : 'border border-[#3A2E21]/20 text-[#4A3F33] hover:bg-[#3A2E21]/10'
-              }`}
-            >
-              {j.name.split(' ')[0]}
-            </button>
-          ))}
+      {shoulderTelemetry && (
+        <div
+          data-testid="shoulder-rhythm-telemetry"
+          className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[9.5px]"
+        >
+          <span className="rounded bg-[var(--cc-chip-bg)] px-1.5 py-0.5 font-semibold text-[var(--cc-ink)]">
+            GH {shoulderTelemetry.ghDeg}°
+          </span>
+          <span className="rounded bg-[var(--cc-chip-bg)] px-1.5 py-0.5 font-semibold text-[var(--cc-ink)]">
+            SCAP {shoulderTelemetry.scapDeg}°
+          </span>
+          <span className="rounded bg-[var(--cc-chip-bg)] px-1.5 py-0.5 font-semibold text-[var(--cc-ink)]">
+            CLAV +{shoulderTelemetry.clavDeg}°
+          </span>
+          {shoulderTelemetry.atBoneStop && (
+            <span className="rounded bg-[var(--cc-accent-soft)] px-1.5 py-0.5 font-bold text-[var(--cc-accent)]">
+              180° BONE STOP
+            </span>
+          )}
         </div>
       )}
 
-      <div className="mt-2 flex items-center gap-2.5">
-        <JointDiagramSVG kind={joint.schematicKind} deg={currentDeg} compact={compact} />
+      {pronationLabel && (
+        <div
+          data-testid="forearm-crossover-badge"
+          className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[9.5px]"
+        >
+          <span className="rounded bg-[var(--cc-chip-bg)] px-1.5 py-0.5 font-semibold text-[var(--cc-ink)]">
+            {pronationLabel} ({pronationVal}°)
+          </span>
+          {primaryVal <= 0 && (
+            <span className="rounded bg-[var(--cc-accent-soft)] px-1.5 py-0.5 font-bold text-[var(--cc-accent)]">
+              0° OLECRANON STOP
+            </span>
+          )}
+        </div>
+      )}
 
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="truncate font-serif text-sm font-semibold leading-snug text-[#231D18]">
-            {joint.name}
+      <div className="mt-2 flex items-start gap-2.5">
+        <JointDiagramSVG
+          kind={jointSpec.schematicKind}
+          deg={primaryVal}
+          compact={compact}
+        />
+
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="truncate font-serif text-sm font-semibold leading-snug text-[var(--cc-ink)]">
+            {jointSpec.label}
           </div>
-          <div className="font-mono text-[9.5px] leading-tight text-[#4A3F33]">
-            {joint.connectedBones.join(' → ')}
+          <div className="font-mono text-[9.5px] leading-tight text-[var(--cc-muted)]">
+            {jointSpec.connectedBones.join(' → ')}
           </div>
-          <input
-            type="range"
-            aria-label={`${joint.name} degree scrubber`}
-            min={joint.minDeg}
-            max={joint.maxDeg}
-            value={currentDeg}
-            onChange={(e) => {
-              const nextVal = Number(e.target.value);
-              if (nextVal === joint.minDeg || nextVal === joint.maxDeg) {
-                studioFoley.playBoneStopClack();
-              }
-              setDegByJoint((prev) => ({ ...prev, [joint.id]: nextVal }));
-            }}
-            className="h-1.5 w-full cursor-pointer accent-[#B83B4B]"
-          />
-          <div className="flex justify-between font-mono text-[9px] text-[#4A3F33]">
-            <span>{joint.minDeg}°</span>
-            <span>{joint.maxDeg}°</span>
+
+          <div className="space-y-1.5 pt-0.5">
+            {jointSpec.sliders.map((slider) => {
+              const val = dofValues[slider.key] ?? slider.defaultValue;
+              const atStop = val <= slider.min || val >= slider.max;
+              return (
+                <div key={slider.key} className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-1 font-mono text-[9.5px]">
+                    <span className="truncate text-[var(--cc-muted)]">
+                      {slider.label}
+                    </span>
+                    <span
+                      className={`shrink-0 font-semibold ${
+                        atStop ? 'text-[var(--cc-accent)]' : 'text-[var(--cc-ink)]'
+                      }`}
+                    >
+                      {val}
+                      {slider.unit}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    data-testid={`joint-slider-${jointSpec.id}-${slider.key}`}
+                    aria-label={`${jointSpec.label} — ${slider.label}`}
+                    min={slider.min}
+                    max={slider.max}
+                    step={slider.step ?? 1}
+                    value={val}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      if (nextVal <= slider.min || nextVal >= slider.max) {
+                        studioFoley.playBoneStopClack();
+                      }
+                      onChangeDof(slider.key, nextVal);
+                    }}
+                    className="h-1.5 w-full cursor-pointer accent-[var(--cc-accent)]"
+                  />
+                  <div className="flex justify-between font-mono text-[8.5px] text-[var(--cc-muted)]">
+                    <span>
+                      {slider.min}
+                      {slider.unit}
+                    </span>
+                    <span>
+                      {slider.max}
+                      {slider.unit}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      <p className="mt-1.5 flex items-start gap-1 text-[10px] leading-snug text-[#4A3F33]">
-        {atHardStop && <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-[#B83B4B]" />}
-        <span>{joint.hardStopNote}</span>
+      <p className="mt-1.5 flex items-start gap-1 text-[10px] leading-snug text-[var(--cc-muted)]">
+        {atPrimaryStop && (
+          <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-[var(--cc-accent)]" />
+        )}
+        <span>{jointSpec.hardStopNote}</span>
       </p>
     </div>
   );

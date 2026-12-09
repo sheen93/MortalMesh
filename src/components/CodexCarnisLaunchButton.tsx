@@ -8,17 +8,13 @@ import {
 } from '@/utils/codexCarnisLauncher';
 
 interface CodexCarnisLaunchButtonProps {
-  region?: string;
-  plate?: string;
-  angle?: string;
+  joint?: string;
   className?: string;
   compact?: boolean;
 }
 
 export function CodexCarnisLaunchButton({
-  region = 'shoulder-arm',
-  plate = 'plate-1',
-  angle,
+  joint,
   className = '',
   compact = false,
 }: CodexCarnisLaunchButtonProps) {
@@ -37,7 +33,7 @@ export function CodexCarnisLaunchButton({
     return undefined;
   }, []);
 
-  const relativeHref = buildCodexCarnisUrl({ region, plate, angle });
+  const relativeHref = buildCodexCarnisUrl({ joint });
 
   const iconSvg = installedPwa ? (
     <svg
@@ -80,18 +76,16 @@ export function CodexCarnisLaunchButton({
         data-launch-mode="pwa-external"
         onClick={() =>
           launchCodexCarnisExternal({
-            region,
-            plate,
-            angle,
+            joint,
             launchedFrom: 'pwa',
           })
         }
-        title="Open Codex Carnis Atelier in an external browser tab while keeping your 3D scene open"
+        title="Open Codex Carnis 3D Atelier in an external browser tab while keeping your Mortal Mesh scene open"
         className={`inline-flex items-center gap-1.5 rounded-xl border border-[#B5945B]/55 bg-[#1C1714] px-2.5 py-1.5 text-xs font-semibold text-[#F3ECE0] shadow-sm transition hover:border-[#B5945B] hover:bg-[#2A221D] ${className}`}
       >
         {iconSvg}
         <span>{compact ? 'Codex Carnis' : 'Open Codex Carnis'}</span>
-        <span className="hidden sm:inline rounded bg-[#B5945B]/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#E6B38A]">
+        <span className="hidden rounded bg-[#B5945B]/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#E6B38A] sm:inline">
           Opens in Browser
         </span>
       </button>
@@ -105,7 +99,7 @@ export function CodexCarnisLaunchButton({
       rel="noopener noreferrer"
       data-testid="codex-carnis-launch-btn"
       data-launch-mode="in-browser"
-      title="Open Codex Carnis interactive parchment plates & 2-layer 3D Écorché"
+      title="Open Codex Carnis 3D Vitruvian Écorché & Aether Goggles"
       className={`inline-flex items-center gap-1.5 rounded-xl border border-[#B5945B]/55 bg-[#1C1714] px-2.5 py-1.5 text-xs font-semibold text-[#F3ECE0] shadow-sm transition hover:border-[#B5945B] hover:bg-[#2A221D] ${className}`}
     >
       {iconSvg}

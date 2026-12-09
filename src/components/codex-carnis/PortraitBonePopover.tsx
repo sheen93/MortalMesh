@@ -1,91 +1,156 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
-  Eye,
-  Layers,
   Compass,
+  Eye,
+  EyeOff,
+  Layers,
+  Link2,
   RotateCcw,
-  Sparkles,
+  Send,
+  Sun,
   Volume2,
   VolumeX,
   X,
 } from '@/components/codex-carnis/CodexIcons';
 import { JointDofMiniDiagram } from '@/components/codex-carnis/JointDofMiniDiagram';
+import {
+  FINISH_MODES,
+  LAYER_PRESETS,
+  PAPER_THEMES,
+  SUBGROUP_META,
+} from '@/components/codex-carnis/LandscapeWings';
+import {
+  WHOLE_BODY_JOINT_ATLAS,
+  WHOLE_BODY_JOINT_LIST,
+} from '@/data/codex-carnis/wholeBodyJointAtlas';
 import { studioFoley } from '@/lib/codex-carnis/audioFoley';
 import type {
-  BaseAnatomyLayer,
-  BoneGroupSpec,
-  DetailLevel,
-  SkeletonViewAngle,
+  AllJointDofMap,
+  CameraControlMode,
+  PaperThemeId,
+  Preset3DId,
+  StudyLightState,
   TechniqueKey,
+  TwoLayerEcorcheState,
+  VisualGuidesState,
+  WholeBodyJointId,
 } from '@/types/codexCarnis';
 
 interface PortraitTopBarProps {
-  angle: SkeletonViewAngle;
-  xrayActive: boolean;
-  onAngleChange: (next: SkeletonViewAngle) => void;
-  onToggleXRay: () => void;
+  paperTheme: PaperThemeId;
+  onPaperThemeChange: (next: PaperThemeId) => void;
+  cameraMode: CameraControlMode;
+  onToggleCameraMode: () => void;
+  onRotateStep: (deltaDeg: number) => void;
+  goggleActive: boolean;
+  onToggleGoggle: () => void;
 }
 
 export function PortraitTopBar({
-  angle,
-  xrayActive,
-  onAngleChange,
-  onToggleXRay,
+  paperTheme,
+  onPaperThemeChange,
+  cameraMode,
+  onToggleCameraMode,
+  onRotateStep,
+  goggleActive,
+  onToggleGoggle,
 }: PortraitTopBarProps) {
   return (
     <header
       data-testid="portrait-top-bar"
-      className="z-20 flex w-full shrink-0 items-center justify-between gap-1.5 px-2.5 pt-2.5 pb-1 lg:hidden"
+      className="z-20 flex w-full shrink-0 items-center justify-between gap-1 px-2 pt-2 pb-1 lg:hidden"
     >
-      <div className="parchment-pill flex shrink-0 items-center rounded-full px-2.5 sm:px-3.5 py-1">
+      <div className="parchment-pill flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1">
         <span
           data-testid="brand-title"
-          className="font-serif text-[15px] sm:text-base font-semibold tracking-wide whitespace-nowrap text-[#231D18]"
+          className="whitespace-nowrap font-serif text-sm font-semibold tracking-wide text-[var(--cc-ink)]"
         >
           Codex Carnis
         </span>
+        <div className="flex items-center gap-1" role="group" aria-label="Paper theme">
+          {PAPER_THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              data-testid={`portrait-theme-${t.id}`}
+              title={t.label}
+              onClick={() => {
+                studioFoley.playBrassClick();
+                onPaperThemeChange(t.id);
+              }}
+              className={`h-3.5 w-3.5 rounded-full border transition ${
+                paperTheme === t.id
+                  ? 'scale-110 border-[var(--cc-accent)] ring-1 ring-[var(--cc-accent)]'
+                  : 'border-black/30 opacity-80'
+              }`}
+              style={{ backgroundColor: t.swatch }}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="flex min-w-0 items-center gap-1">
-        <div className="parchment-pill flex shrink-0 rounded-full p-0.5 font-mono text-[9.5px] sm:text-[10px]">
-          {(['front', 'side', 'back'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              data-testid={`portrait-angle-${v}`}
-              onClick={() => {
-                studioFoley.playBrassClick();
-                onAngleChange(v);
-              }}
-              className={`rounded-full px-2 sm:px-2.5 py-1 capitalize transition ${
-                angle === v
-                  ? 'bg-[#231D18] font-semibold text-[#FAF4E6]'
-                  : 'text-[#4A3F33]'
-              }`}
-            >
-              {v}
-            </button>
-          ))}
+        <div className="parchment-pill flex shrink-0 items-center rounded-full p-0.5 font-mono text-[10px]">
+          <button
+            type="button"
+            data-testid="portrait-rotate-left"
+            title="Rotate Left -45°"
+            onClick={() => {
+              studioFoley.playBrassClick();
+              onRotateStep(-45);
+            }}
+            className="rounded-full px-1.5 py-1 text-[var(--cc-ink)]"
+          >
+            ⟲
+          </button>
+          <button
+            type="button"
+            data-testid="portrait-rotate-right"
+            title="Rotate Right +45°"
+            onClick={() => {
+              studioFoley.playBrassClick();
+              onRotateStep(45);
+            }}
+            className="rounded-full px-1.5 py-1 text-[var(--cc-ink)]"
+          >
+            ⟳
+          </button>
+          <button
+            type="button"
+            data-testid="portrait-free-move"
+            onClick={() => {
+              studioFoley.playBrassClick();
+              onToggleCameraMode();
+            }}
+            className={`rounded-full px-1.5 py-1 font-semibold transition ${
+              cameraMode === 'free'
+                ? 'bg-[var(--cc-active-bg)] text-[var(--cc-active-ink)]'
+                : 'text-[var(--cc-muted)]'
+            }`}
+          >
+            Free
+          </button>
         </div>
 
         <button
           type="button"
           data-testid="portrait-aether-toggle-btn"
-          title="Aether-Peel Goggles (G)"
+          title="Aether Goggles (G)"
           onClick={() => {
             studioFoley.playBrassClick();
-            onToggleXRay();
+            onToggleGoggle();
           }}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 sm:px-2.5 py-1.5 font-mono text-[9.5px] sm:text-[10px] font-semibold transition ${
-            xrayActive
-              ? 'border-[#B83B4B] bg-[#B83B4B] text-[#FAF4E6]'
-              : 'parchment-pill text-[#231D18]'
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1.5 font-mono text-[9.5px] font-semibold transition ${
+            goggleActive
+              ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)] text-[#FAF4E6]'
+              : 'parchment-pill text-[var(--cc-ink)]'
           }`}
         >
           <Eye className="h-3 w-3 shrink-0" />
-          <span>Aether Goggles</span>
+          <span className="hidden min-[400px]:inline">Goggles</span>
         </button>
       </div>
     </header>
@@ -93,309 +158,461 @@ export function PortraitTopBar({
 }
 
 interface PortraitBonePopoverProps {
-  bone: BoneGroupSpec | null;
-  angle: SkeletonViewAngle;
-  detailLevel: DetailLevel;
-  onDetailLevelChange: (next: DetailLevel) => void;
+  activeJointId: WholeBodyJointId | null;
+  dofMap: AllJointDofMap;
+  onChangeDof: (jointId: WholeBodyJointId, key: string, value: number) => void;
   onClose: () => void;
 }
 
 export function PortraitBonePopover({
-  bone,
-  angle,
-  detailLevel,
-  onDetailLevelChange,
+  activeJointId,
+  dofMap,
+  onChangeDof,
   onClose,
 }: PortraitBonePopoverProps) {
-  if (!bone) return null;
+  if (!activeJointId) return null;
 
-  const anchor =
-    angle === 'side'
-      ? bone.calloutAnchorSide
-      : angle === 'back'
-        ? bone.calloutAnchorBack
-        : bone.calloutAnchorFront;
-  const placeOnRight = anchor.x < 500;
-  const placeBelow = anchor.y < 360;
+  const spec = WHOLE_BODY_JOINT_ATLAS[activeJointId];
+  const dofValues = dofMap[activeJointId];
 
   return (
     <div
       data-testid="portrait-bone-popover"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      className={`animate-popover-in parchment-popover fixed inset-x-3 bottom-16 z-30 max-h-[39dvh] overflow-y-auto rounded-2xl border border-[#3A2E21]/25 p-3 shadow-[0_12px_32px_rgba(35,29,24,0.14)] sm:w-80 lg:hidden ${
-        placeOnRight ? 'sm:left-auto sm:right-4' : 'sm:left-4 sm:right-auto'
-      } ${placeBelow ? 'sm:top-auto sm:bottom-[4.5rem]' : 'sm:top-16 sm:bottom-auto'}`}
+      className="animate-popover-in parchment-popover pointer-events-auto absolute bottom-16 left-2.5 right-2.5 z-30 mx-auto max-h-[42dvh] max-w-md overflow-y-auto rounded-2xl p-3 text-[var(--cc-ink)] lg:hidden"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-mono text-[9px] uppercase tracking-widest text-[#9B2C3B]">
-            {bone.regionLabel}
+          <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[var(--cc-accent)]">
+            {spec.regionLabel}
           </div>
-          <h3 className="font-serif text-lg font-semibold leading-snug text-[#231D18]">
-            {detailLevel === 'detailed' ? bone.detailedName : bone.simplifiedName}
+          <h3 className="truncate font-serif text-base font-semibold leading-tight text-[var(--cc-ink)]">
+            {spec.detailedTitle}
           </h3>
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onDetailLevelChange(detailLevel === 'simplified' ? 'detailed' : 'simplified');
-            }}
-            className="rounded-full border border-[#3A2E21]/20 px-2 py-0.5 font-mono text-[9px] text-[#4A3F33]"
-          >
-            {detailLevel === 'simplified' ? 'Simple' : 'Detailed'}
-          </button>
-          <button
-            type="button"
-            aria-label="Close bone details"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onClose();
-            }}
-            className="rounded-full p-1 text-[#4A3F33] hover:bg-[#3A2E21]/10 hover:text-[#231D18]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="portrait-full-body-close"
+          onClick={() => {
+            studioFoley.playBrassClick();
+            onClose();
+          }}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--cc-active-bg)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--cc-active-ink)]"
+        >
+          <span>Full Body</span>
+          <X className="h-3 w-3" />
+        </button>
       </div>
 
-      <p className="mt-1.5 text-xs leading-snug text-[#231D18]">
-        {angle === 'back' ? bone.posteriorNote : bone.shapeCue}
+      <p className="mt-1 text-[11px] leading-snug text-[var(--cc-muted)]">
+        <strong className="text-[var(--cc-accent)]">Feel It Yourself:</strong>{' '}
+        {spec.palpationCue}
       </p>
 
       <div className="mt-2">
-        <JointDofMiniDiagram bone={bone} compact />
+        <JointDofMiniDiagram
+          jointSpec={spec}
+          dofValues={dofValues}
+          onChangeDof={(key, val) => onChangeDof(activeJointId, key, val)}
+          compact
+        />
       </div>
-
-      <p className="mt-2 text-[11px] leading-snug text-[#4A3F33]">
-        <strong className="text-[#9B2C3B]">Feel It Yourself: </strong>
-        {bone.palpationCue}
-      </p>
-
-      <p className="mt-2 border-t border-[#3A2E21]/12 pt-1.5 font-mono text-[9px] text-[#4A3F33]/75">
-        Anatomy Mesh: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)
-      </p>
     </div>
   );
 }
 
 interface PortraitBottomDockProps {
-  baseLayer: BaseAnatomyLayer;
+  layers: TwoLayerEcorcheState;
+  onLayersChange: (next: TwoLayerEcorcheState) => void;
+  onSelectPreset: (preset: Exclude<Preset3DId, 'custom'>) => void;
   technique: TechniqueKey | null;
-  showVitruvian: boolean;
-  showEightHeadGrid: boolean;
-  showJoints: boolean;
-  foleyOn: boolean;
-  onBaseLayerChange: (next: BaseAnatomyLayer) => void;
   onTechniqueChange: (next: TechniqueKey | null) => void;
-  onToggleVitruvian: () => void;
-  onToggleEightHeadGrid: () => void;
-  onToggleJoints: () => void;
-  onToggleFoley: () => void;
+  guides: VisualGuidesState;
+  onToggleGuide: (key: keyof VisualGuidesState) => void;
+  activeJointId: WholeBodyJointId | null;
+  onSelectJoint: (id: WholeBodyJointId | null) => void;
+  lamp: StudyLightState;
+  onToggleLamp: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   onResetView: () => void;
+  mortalMeshHref: string;
 }
 
-type DockTray = 'none' | 'layer' | 'guides' | 'technique';
-
-const METHOD_DISPLAY: Record<TechniqueKey, string> = {
-  loomis: 'Loomis',
-  bridgman: 'Bridgman',
-  vilppu: 'Vilppu',
-};
-
 export function PortraitBottomDock({
-  baseLayer,
+  layers,
+  onLayersChange,
+  onSelectPreset,
   technique,
-  showVitruvian,
-  showEightHeadGrid,
-  showJoints,
-  foleyOn,
-  onBaseLayerChange,
   onTechniqueChange,
-  onToggleVitruvian,
-  onToggleEightHeadGrid,
-  onToggleJoints,
-  onToggleFoley,
+  guides,
+  onToggleGuide,
+  activeJointId,
+  onSelectJoint,
+  lamp,
+  onToggleLamp,
+  soundEnabled,
+  onToggleSound,
   onResetView,
+  mortalMeshHref,
 }: PortraitBottomDockProps) {
-  const [tray, setTray] = useState<DockTray>('none');
-  const activeMethodLabel = technique ? METHOD_DISPLAY[technique] : 'Method';
+  const [drawer, setDrawer] = useState<'none' | 'joints' | 'layers' | 'guides'>('none');
+
+  const toggleDrawer = (target: 'joints' | 'layers' | 'guides') => {
+    studioFoley.playBrassClick();
+    setDrawer((prev) => (prev === target ? 'none' : target));
+  };
 
   return (
-    <footer
+    <div
       data-testid="portrait-bottom-dock"
-      className="relative z-20 flex h-14 w-full shrink-0 items-center justify-center px-2 lg:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex flex-col items-center px-2 lg:hidden"
     >
-      {/* Floating Sub-Menu Trays (position: absolute — ZERO vertical layout shift!) */}
-      {tray === 'layer' && (
-        <div
-          data-testid="portrait-tray-layer"
-          className="animate-popover-in parchment-pill absolute bottom-[calc(100%+6px)] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full p-1 font-mono text-[10px]"
-        >
-          {(
-            [
-              { id: 'skeleton', label: 'Bone' },
-              { id: 'muscle', label: 'Muscle' },
-              { id: 'skin', label: 'Skin' },
-              { id: 'all3', label: 'All 3' },
-            ] as const
-          ).map(({ id, label }) => (
+      {drawer !== 'none' && (
+        <div className="animate-popover-in parchment-popover pointer-events-auto mb-2 max-h-[44dvh] w-full max-w-md overflow-y-auto rounded-2xl p-3 text-[var(--cc-ink)]">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--cc-muted)]">
+              {drawer === 'joints'
+                ? '12 Joints & Landmarks'
+                : drawer === 'layers'
+                  ? '2-Layer 3D Anatomy & Finish'
+                  : 'Guides & Construction'}
+            </span>
             <button
-              key={id}
               type="button"
-              data-testid={`portrait-layer-${id}`}
-              onClick={() => {
-                if (id === 'all3') {
-                  studioFoley.playTriLayerShutterClick(true);
-                } else {
-                  studioFoley.playLayerDetentClick();
-                }
-                onBaseLayerChange(id);
-                setTray('none');
-              }}
-              className={`whitespace-nowrap rounded-full px-3 py-1 ${
-                baseLayer === id
-                  ? id === 'all3'
-                    ? 'bg-[#B83B4B] font-semibold text-[#FAF4E6]'
-                    : 'bg-[#231D18] text-[#FAF4E6]'
-                  : 'text-[#4A3F33]'
-              }`}
+              onClick={() => setDrawer('none')}
+              className="rounded-full p-1 text-[var(--cc-muted)]"
             >
-              {label}
+              <X className="h-3.5 w-3.5" />
             </button>
-          ))}
+          </div>
+
+          {drawer === 'joints' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              {WHOLE_BODY_JOINT_LIST.map((j) => {
+                const active = activeJointId === j.id;
+                return (
+                  <button
+                    key={j.id}
+                    type="button"
+                    data-testid={`portrait-joint-${j.id}`}
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onSelectJoint(active ? null : j.id);
+                      setDrawer('none');
+                    }}
+                    className={`rounded-lg border px-2 py-1.5 text-left font-mono text-[10px] transition ${
+                      active
+                        ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)] font-semibold text-[#FAF4E6]'
+                        : 'border-[var(--cc-border)] bg-[var(--cc-surface)] text-[var(--cc-ink)]'
+                    }`}
+                  >
+                    {j.label.replace(/\s*\(.*?\)/, '')}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {drawer === 'layers' && (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-1">
+                {LAYER_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onSelectPreset(p.id);
+                    }}
+                    className={`rounded-lg border px-2 py-1 font-mono text-[10px] ${
+                      layers.activePreset === p.id
+                        ? 'border-[var(--cc-active-bg)] bg-[var(--cc-active-bg)] font-semibold text-[var(--cc-active-ink)]'
+                        : 'border-[var(--cc-border)] text-[var(--cc-ink)]'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5 font-mono text-[10px]">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLayersChange({
+                        ...layers,
+                        skeletonVisible: !layers.skeletonVisible,
+                        activePreset: 'custom',
+                      })
+                    }
+                    className="inline-flex w-20 items-center gap-1"
+                  >
+                    {layers.skeletonVisible ? (
+                      <Eye className="h-3.5 w-3.5 text-[var(--cc-accent)]" />
+                    ) : (
+                      <EyeOff className="h-3.5 w-3.5 opacity-50" />
+                    )}
+                    <span>Skeleton</span>
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(layers.skeletonOpacity * 100)}
+                    onChange={(e) =>
+                      onLayersChange({
+                        ...layers,
+                        skeletonVisible: Number(e.target.value) > 0,
+                        skeletonOpacity: Number(e.target.value) / 100,
+                        activePreset: 'custom',
+                      })
+                    }
+                    className="h-1.5 flex-1 accent-[var(--cc-accent)]"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLayersChange({
+                        ...layers,
+                        muscleVisible: !layers.muscleVisible,
+                        activePreset: 'custom',
+                      })
+                    }
+                    className="inline-flex w-20 items-center gap-1"
+                  >
+                    {layers.muscleVisible ? (
+                      <Eye className="h-3.5 w-3.5 text-[var(--cc-accent)]" />
+                    ) : (
+                      <EyeOff className="h-3.5 w-3.5 opacity-50" />
+                    )}
+                    <span>Muscles</span>
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(layers.muscleOpacity * 100)}
+                    onChange={(e) =>
+                      onLayersChange({
+                        ...layers,
+                        muscleVisible: Number(e.target.value) > 0,
+                        muscleOpacity: Number(e.target.value) / 100,
+                        activePreset: 'custom',
+                      })
+                    }
+                    className="h-1.5 flex-1 accent-[var(--cc-accent)]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1">
+                {SUBGROUP_META.map((sg) => {
+                  const st = layers.subgroups[sg.key];
+                  return (
+                    <button
+                      key={sg.key}
+                      type="button"
+                      onClick={() =>
+                        onLayersChange({
+                          ...layers,
+                          activePreset: 'custom',
+                          subgroups: {
+                            ...layers.subgroups,
+                            [sg.key]: { ...st, visible: !st.visible },
+                          },
+                        })
+                      }
+                      className={`flex flex-col items-center gap-0.5 rounded-lg border py-1 font-mono text-[8.5px] ${
+                        st.visible
+                          ? 'border-[var(--cc-border)] bg-[var(--cc-surface)]'
+                          : 'border-transparent opacity-45'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: sg.color }}
+                      />
+                      <span className="truncate">{sg.label.slice(0, 5)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                {FINISH_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onLayersChange({ ...layers, finish: m.id })}
+                    className={`rounded-lg border py-1 font-mono text-[9.5px] ${
+                      layers.finish === m.id
+                        ? 'border-[var(--cc-active-bg)] bg-[var(--cc-active-bg)] font-semibold text-[var(--cc-active-ink)]'
+                        : 'border-[var(--cc-border)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {drawer === 'guides' && (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { key: null, label: 'Off' },
+                    { key: 'loomis', label: 'Loomis' },
+                    { key: 'bridgman', label: 'Bridgman' },
+                    { key: 'vilppu', label: 'Vilppu' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onTechniqueChange(t.key);
+                    }}
+                    className={`rounded-lg border py-1 font-mono text-[10px] ${
+                      technique === t.key
+                        ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)] font-semibold text-[#FAF4E6]'
+                        : 'border-[var(--cc-border)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { key: 'vitruvian', label: 'Vitruvian' },
+                    { key: 'eightHead', label: '8-Head' },
+                    { key: 'joints', label: 'Joints' },
+                  ] as const
+                ).map((g) => (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => onToggleGuide(g.key)}
+                    className={`rounded-lg border py-1 font-mono text-[10px] ${
+                      guides[g.key]
+                        ? 'border-[var(--cc-accent)] bg-[var(--cc-surface)] font-semibold'
+                        : 'border-[var(--cc-border)] opacity-60'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleSound}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--cc-border)] py-1 font-mono text-[10px] text-[var(--cc-ink)]"
+              >
+                {soundEnabled ? (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>Tactile Foley Sound: On</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5 opacity-60" />
+                    <span>Tactile Foley Sound: Muted</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {tray === 'guides' && (
-        <div
-          data-testid="portrait-tray-guides"
-          className="animate-popover-in parchment-pill absolute bottom-[calc(100%+6px)] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full p-1 font-mono text-[10px]"
-        >
-          <button
-            type="button"
-            data-testid="portrait-guide-vitruvian"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onToggleVitruvian();
-            }}
-            className={`whitespace-nowrap rounded-full px-2.5 py-1 ${
-              showVitruvian ? 'bg-[#231D18] text-[#FAF4E6]' : 'text-[#4A3F33]'
-            }`}
-          >
-            Vitruvian
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onToggleEightHeadGrid();
-            }}
-            className={`whitespace-nowrap rounded-full px-2.5 py-1 ${
-              showEightHeadGrid ? 'bg-[#231D18] text-[#FAF4E6]' : 'text-[#4A3F33]'
-            }`}
-          >
-            8-Head
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onToggleJoints();
-            }}
-            className={`whitespace-nowrap rounded-full px-2.5 py-1 ${
-              showJoints ? 'bg-[#B83B4B] text-[#FAF4E6]' : 'text-[#4A3F33]'
-            }`}
-          >
-            Joints
-          </button>
-        </div>
-      )}
-
-      {tray === 'technique' && (
-        <div
-          data-testid="portrait-tray-method"
-          className="animate-popover-in parchment-pill absolute bottom-[calc(100%+6px)] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full p-1 font-mono text-[10px]"
-        >
-          {([null, 'loomis', 'bridgman', 'vilppu'] as const).map((t) => (
-            <button
-              key={t ?? 'off'}
-              type="button"
-              data-testid={`portrait-method-opt-${t ?? 'off'}`}
-              onClick={() => {
-                studioFoley.playGraphiteScratch(0.14);
-                onTechniqueChange(t);
-                setTray('none');
-              }}
-              className={`whitespace-nowrap rounded-full px-2.5 py-1 capitalize ${
-                technique === t ? 'bg-[#355E8C] text-[#FAF4E6]' : 'text-[#4A3F33]'
-              }`}
-            >
-              {t ?? 'Off'}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Single-line zero-wrap bottom dock (NO duplicate X-Ray!) */}
-      <div className="parchment-pill flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-full px-2 py-1 font-mono text-[10px]">
+      {/* Slim Bottom Pill Bar */}
+      <div className="parchment-pill pointer-events-auto flex max-w-full items-center gap-0.5 rounded-full px-1.5 py-1">
         <button
           type="button"
-          data-testid="portrait-layer-btn"
-          onClick={() => setTray((t) => (t === 'layer' ? 'none' : 'layer'))}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 ${
-            tray === 'layer' ? 'bg-[#231D18] text-[#FAF4E6]' : 'text-[#4A3F33]'
+          data-testid="dock-joints-btn"
+          onClick={() => toggleDrawer('joints')}
+          className={`flex items-center gap-1 rounded-full px-2 py-1.5 font-mono text-[10px] font-medium ${
+            drawer === 'joints'
+              ? 'bg-[var(--cc-active-bg)] text-[var(--cc-active-ink)]'
+              : 'text-[var(--cc-ink)]'
           }`}
         >
-          <Layers className="h-3 w-3" /> Layer
+          <Link2 className="h-3 w-3" />
+          <span>Joints</span>
         </button>
 
         <button
           type="button"
-          data-testid="portrait-guides-btn"
-          onClick={() => setTray((t) => (t === 'guides' ? 'none' : 'guides'))}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 ${
-            tray === 'guides' ? 'bg-[#231D18] text-[#FAF4E6]' : 'text-[#4A3F33]'
+          data-testid="dock-layers-btn"
+          onClick={() => toggleDrawer('layers')}
+          className={`flex items-center gap-1 rounded-full px-2 py-1.5 font-mono text-[10px] font-medium ${
+            drawer === 'layers'
+              ? 'bg-[var(--cc-active-bg)] text-[var(--cc-active-ink)]'
+              : 'text-[var(--cc-ink)]'
           }`}
         >
-          <Compass className="h-3 w-3" /> Guides
+          <Layers className="h-3 w-3" />
+          <span>Layers</span>
         </button>
 
         <button
           type="button"
-          data-testid="portrait-method-btn"
-          onClick={() => setTray((t) => (t === 'technique' ? 'none' : 'technique'))}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 ${
-            tray === 'technique' || technique ? 'bg-[#355E8C] text-[#FAF4E6]' : 'text-[#4A3F33]'
+          data-testid="dock-guides-btn"
+          onClick={() => toggleDrawer('guides')}
+          className={`flex items-center gap-1 rounded-full px-2 py-1.5 font-mono text-[10px] font-medium ${
+            drawer === 'guides' || technique
+              ? 'bg-[var(--cc-active-bg)] text-[var(--cc-active-ink)]'
+              : 'text-[var(--cc-ink)]'
           }`}
         >
-          <Sparkles className="h-3 w-3" /> {activeMethodLabel}
+          <Compass className="h-3 w-3" />
+          <span>{technique ? technique : 'Guides'}</span>
         </button>
 
         <button
           type="button"
-          aria-label={foleyOn ? 'Mute sound' : 'Enable sound'}
-          onClick={onToggleFoley}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[#4A3F33] hover:text-[#231D18]"
-        >
-          {foleyOn ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
-        </button>
-
-        <button
-          type="button"
-          aria-label="Reset view"
+          data-testid="dock-light-btn"
           onClick={() => {
-            setTray('none');
-            onResetView();
+            studioFoley.playBrassClick();
+            onToggleLamp();
           }}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[#4A3F33] hover:text-[#231D18]"
+          title="Study Light"
+          className={`flex items-center gap-1 rounded-full px-1.5 py-1.5 font-mono text-[10px] font-medium ${
+            lamp.active ? 'bg-[#C98B32] text-[#1E1710]' : 'text-[var(--cc-ink)]'
+          }`}
         >
-          <RotateCcw className="h-3 w-3" /> Reset
+          <Sun className="h-3.5 w-3.5" />
         </button>
+
+        <button
+          type="button"
+          onClick={onResetView}
+          title="Reset View"
+          className="rounded-full px-1.5 py-1.5 text-[var(--cc-ink)]"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+
+        <Link
+          href={mortalMeshHref}
+          data-testid="portrait-beam-link"
+          onClick={() => studioFoley.playBrassClick()}
+          className="flex items-center gap-1 rounded-full bg-[var(--cc-accent)] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[#FAF4E6]"
+        >
+          <Send className="h-3 w-3" />
+          <span>Beam</span>
+        </Link>
       </div>
-    </footer>
+    </div>
   );
 }

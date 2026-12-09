@@ -1,60 +1,133 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
+  ChevronDown,
+  ChevronRight,
+  Compass,
   Eye,
+  EyeOff,
   Grid,
   Link2,
-  Compass,
   RotateCcw,
+  Send,
+  Sun,
   Volume2,
   VolumeX,
-  Send,
-  Wrench,
-  ZoomIn,
-  ZoomOut,
-  Layers,
 } from '@/components/codex-carnis/CodexIcons';
-import { CONSTRUCTION_STEPS, FULL_BODY_BONE_LIST } from '@/data/codex-carnis/fullBodySkeletonPack';
 import { JointDofMiniDiagram } from '@/components/codex-carnis/JointDofMiniDiagram';
+import {
+  CONSTRUCTION_STEPS,
+  WHOLE_BODY_JOINT_ATLAS,
+  WHOLE_BODY_JOINT_LIST,
+} from '@/data/codex-carnis/wholeBodyJointAtlas';
 import { studioFoley } from '@/lib/codex-carnis/audioFoley';
 import type {
-  BaseAnatomyLayer,
-  BoneGroupId,
-  BoneGroupSpec,
-  DetailLevel,
-  SkeletonViewAngle,
+  AllJointDofMap,
+  CameraControlMode,
+  MuscleSubgroupKey,
+  PaperThemeId,
+  Preset3DId,
+  StudyLightState,
+  SurfaceFinish3D,
   TechniqueKey,
-  XRayGoggleState,
+  TwoLayerEcorcheState,
+  VisualGuidesState,
+  WholeBodyJointId,
 } from '@/types/codexCarnis';
 
-interface LandscapeLeftWingProps {
-  angle: SkeletonViewAngle;
-  activeBone: BoneGroupSpec;
-  selectedBoneId: BoneGroupId | null;
-  hoveredBoneId: BoneGroupId | null;
-  detailLevel: DetailLevel;
-  onHoverBone: (id: BoneGroupId | null) => void;
-  onSelectBone: (id: BoneGroupId) => void;
-}
+export const PAPER_THEMES: Array<{
+  id: PaperThemeId;
+  label: string;
+  swatch: string;
+}> = [
+  { id: 'aged-parchment', label: 'Aged Parchment', swatch: '#EFE5CE' },
+  { id: 'indigo-plate', label: 'Indigo Plate', swatch: '#10233B' },
+  { id: 'warm-graphite', label: 'Warm Graphite', swatch: '#2B2926' },
+];
+
+export const SUBGROUP_META: Array<{
+  key: MuscleSubgroupKey;
+  label: string;
+  color: string;
+}> = [
+  { key: 'flexor', label: 'Flexors', color: '#C76743' },
+  { key: 'extensor', label: 'Extensors', color: '#3E638C' },
+  { key: 'stabilizer', label: 'Stabilizers', color: '#4E7B61' },
+  { key: 'spiral', label: 'Spirals', color: '#C98B32' },
+  { key: 'tendon', label: 'Tendons', color: '#7E9A9A' },
+];
+
+export const LAYER_PRESETS: Array<{
+  id: Exclude<Preset3DId, 'custom'>;
+  label: string;
+}> = [
+  { id: 'full-ecorche', label: 'Full Écorché' },
+  { id: 'skeleton-only', label: 'Skeleton Only' },
+  { id: 'xray-study', label: 'X-Ray Study' },
+  { id: 'prime-movers', label: 'Prime Movers' },
+];
+
+export const FINISH_MODES: Array<{ id: SurfaceFinish3D; label: string }> = [
+  { id: 'functional-ink', label: 'Functional Ink' },
+  { id: 'archival-clay', label: 'Archival Clay' },
+  { id: 'notan', label: '2-Value Notan' },
+];
 
 function StepMiniDiagram({ step }: { step: 1 | 2 | 3 | 4 }) {
   return (
-    <svg viewBox="0 0 64 72" className="h-12 w-11 shrink-0">
-      <rect x="10" y="6" width="44" height="60" fill="#FAF4E6" stroke="#4E7B61" strokeWidth="1.2" />
+    <svg viewBox="0 0 64 72" className="h-11 w-10 shrink-0">
+      <rect
+        x="10"
+        y="6"
+        width="44"
+        height="60"
+        fill="#FAF4E6"
+        stroke="#4E7B61"
+        strokeWidth="1.2"
+      />
       {step >= 2 && (
         <>
           {[13.5, 21, 28.5, 36, 43.5, 51, 58.5].map((y) => (
-            <line key={y} x1="10" y1={y} x2="54" y2={y} stroke="rgba(53,94,140,0.45)" strokeWidth="0.8" />
+            <line
+              key={y}
+              x1="10"
+              y1={y}
+              x2="54"
+              y2={y}
+              stroke="rgba(53,94,140,0.45)"
+              strokeWidth="0.8"
+            />
           ))}
-          <ellipse cx="32" cy="10" rx="5" ry="4" fill="rgba(53,94,140,0.22)" stroke="#355E8C" strokeWidth="1" />
+          <ellipse
+            cx="32"
+            cy="10"
+            rx="5"
+            ry="4"
+            fill="rgba(53,94,140,0.22)"
+            stroke="#355E8C"
+            strokeWidth="1"
+          />
         </>
       )}
       {step >= 3 && (
         <>
-          <ellipse cx="32" cy="24" rx="9" ry="10" fill="rgba(199,103,67,0.22)" stroke="#355E8C" strokeWidth="1.1" />
-          <polygon points="24,36 40,36 37,43 27,43" fill="rgba(184,59,75,0.22)" stroke="#B83B4B" strokeWidth="1.1" />
+          <ellipse
+            cx="32"
+            cy="24"
+            rx="9"
+            ry="10"
+            fill="rgba(199,103,67,0.22)"
+            stroke="#355E8C"
+            strokeWidth="1.1"
+          />
+          <polygon
+            points="24,36 40,36 37,43 27,43"
+            fill="rgba(184,59,75,0.22)"
+            stroke="#B83B4B"
+            strokeWidth="1.1"
+          />
         </>
       )}
       {step === 4 && (
@@ -73,71 +146,79 @@ function StepMiniDiagram({ step }: { step: 1 | 2 | 3 | 4 }) {
   );
 }
 
-/**
- * Left Open-Parchment Marginalia Wing (Landscape >= 1024px)
- */
+interface LandscapeLeftWingProps {
+  activeJointId: WholeBodyJointId | null;
+  activeStep: number | null;
+  onSelectJoint: (id: WholeBodyJointId | null) => void;
+  onToggleStep: (step: number) => void;
+}
+
 export function LandscapeLeftWing({
-  angle,
-  activeBone,
-  selectedBoneId,
-  hoveredBoneId,
-  detailLevel,
-  onHoverBone,
-  onSelectBone,
+  activeJointId,
+  activeStep,
+  onSelectJoint,
+  onToggleStep,
 }: LandscapeLeftWingProps) {
-  const highlightedId = hoveredBoneId ?? selectedBoneId ?? activeBone.id;
+  const [hoveredId, setHoveredId] = useState<WholeBodyJointId | null>(null);
+  const marginaliaSpec =
+    WHOLE_BODY_JOINT_ATLAS[hoveredId ?? activeJointId ?? 'ribcage'];
 
   return (
     <aside
       data-testid="landscape-left-wing"
-      className="hidden lg:flex h-full min-h-0 flex-col justify-between gap-2.5 overflow-y-auto px-4 py-3 text-[#231D18]"
+      className="hidden h-full min-h-0 flex-col justify-between gap-2.5 overflow-y-auto px-4 py-3 text-[var(--cc-ink)] lg:flex"
     >
       {/* Archival Folio Wordmark */}
-      <header className="border-b border-[#3A2E21]/18 pb-2">
+      <header className="border-b border-[var(--cc-border)] pb-2">
         <div className="flex items-baseline justify-between gap-2">
-          <h1 className="font-serif text-2xl font-semibold tracking-wide text-[#231D18]">
+          <h1 className="font-serif text-2xl font-semibold tracking-wide text-[var(--cc-ink)]">
             CODEX CARNIS
           </h1>
-          <span className="font-mono text-[10px] uppercase tracking-widest text-[#9B2C3B]">
-            Folio I
+          <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--cc-accent)]">
+            Folio II
           </span>
         </div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#4A3F33]">
-          Vitruvian Canon · Simplified Anatomy
+        <p className="font-mono text-[10px] uppercase tracking-[0.13em] text-[var(--cc-muted)]">
+          Vitruvian Canon · Live 52-Bone Écorché
         </p>
       </header>
 
-      {/* Interactive 12-Bone Callout Index (Syncs with Leader Lines on Stage) */}
-      <section aria-label="12 Anatomical Bone Groups">
-        <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#4A3F33]">
-          <span>Skeletal Callouts</span>
-          <span className="text-[#9B2C3B]">Hover or Click</span>
+      {/* 12 Skeletal & Joint Callouts */}
+      <section aria-label="12 Anatomical Joint Studies">
+        <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--cc-muted)]">
+          <span>Skeletal &amp; Joint Callouts</span>
+          <span className="text-[var(--cc-accent)]">Click to Focus 3D</span>
         </div>
         <div className="grid grid-cols-2 gap-1">
-          {FULL_BODY_BONE_LIST.map((bone) => {
-            const active = highlightedId === bone.id;
+          {WHOLE_BODY_JOINT_LIST.map((joint) => {
+            const isSelected = activeJointId === joint.id;
+            const isHighlighted = (hoveredId ?? activeJointId) === joint.id;
             return (
               <button
-                key={bone.id}
+                key={joint.id}
                 type="button"
-                onMouseEnter={() => onHoverBone(bone.id)}
-                onMouseLeave={() => onHoverBone(null)}
+                data-testid={`callout-${joint.id}`}
+                aria-pressed={isSelected}
+                onMouseEnter={() => setHoveredId(joint.id)}
+                onMouseLeave={() => setHoveredId(null)}
                 onClick={() => {
                   studioFoley.playBrassClick();
-                  onSelectBone(bone.id);
+                  onSelectJoint(isSelected ? null : joint.id);
                 }}
                 className={`group flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-left transition ${
-                  active
-                    ? 'border-[#B83B4B] bg-[#FAF4E6]/90 text-[#231D18] shadow-sm'
-                    : 'border-transparent hover:border-[#3A2E21]/18 hover:bg-[#FAF4E6]/50 text-[#4A3F33]'
+                  isHighlighted
+                    ? 'border-[var(--cc-accent)] bg-[var(--cc-surface-strong)] text-[var(--cc-ink)] shadow-sm'
+                    : 'border-transparent text-[var(--cc-muted)] hover:border-[var(--cc-border)] hover:bg-[var(--cc-surface)]'
                 }`}
               >
                 <span className="truncate text-[11px] font-medium">
-                  {bone.simplifiedName.replace(/\s*\(.*?\)/, '')}
+                  {joint.label.replace(/\s*\(.*?\)/, '')}
                 </span>
                 <span
                   className={`h-1.5 w-3 shrink-0 rounded-full transition ${
-                    active ? 'bg-[#B83B4B]' : 'bg-[#B83B4B]/35 group-hover:bg-[#B83B4B]/75'
+                    isSelected
+                      ? 'bg-[var(--cc-accent)]'
+                      : 'bg-[var(--cc-accent)]/35 group-hover:bg-[var(--cc-accent)]/75'
                   }`}
                 />
               </button>
@@ -146,53 +227,79 @@ export function LandscapeLeftWing({
         </div>
       </section>
 
-      {/* Active Bone / Joint Marginalia Card */}
-      <section className="rounded-xl border border-[#3A2E21]/18 bg-[#FAF4E6]/75 p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="font-mono text-[9px] uppercase tracking-widest text-[#9B2C3B]">
-              {activeBone.regionLabel}
-            </p>
-            <h2 className="font-serif text-lg font-semibold leading-tight text-[#231D18]">
-              {detailLevel === 'detailed'
-                ? activeBone.detailedName
-                : activeBone.simplifiedName}
-            </h2>
+      {/* Regional Marginalia & Palpation Note */}
+      <section
+        data-testid="region-marginalia-card"
+        className="rounded-xl border border-[var(--cc-border)] bg-[var(--cc-surface-strong)] p-3 shadow-[0_4px_16px_rgba(0,0,0,0.06)]"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--cc-accent)]">
+            {marginaliaSpec.regionLabel}
           </div>
+          {activeJointId !== null && (
+            <button
+              type="button"
+              data-testid="left-full-body-btn"
+              onClick={() => {
+                studioFoley.playBrassClick();
+                onSelectJoint(null);
+              }}
+              className="rounded-full bg-[var(--cc-active-bg)] px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--cc-active-ink)]"
+            >
+              Full Body
+            </button>
+          )}
         </div>
-
-        <p className="mt-1.5 text-xs leading-snug text-[#231D18]">
-          {angle === 'back' ? activeBone.posteriorNote : activeBone.shapeCue}
+        <h2 className="mt-0.5 font-serif text-lg font-semibold leading-tight text-[var(--cc-ink)]">
+          {marginaliaSpec.detailedTitle}
+        </h2>
+        <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--cc-muted)]">
+          {marginaliaSpec.shapeCue}
         </p>
-
-        <div className="mt-2 border-t border-[#3A2E21]/12 pt-1.5 text-[11px] leading-snug text-[#4A3F33]">
-          <strong className="font-semibold text-[#9B2C3B]">Feel It Yourself: </strong>
-          {activeBone.palpationCue}
-        </div>
+        <p className="mt-2 border-t border-[var(--cc-border)] pt-1.5 text-[11px] leading-relaxed text-[var(--cc-muted)]">
+          <strong className="text-[var(--cc-accent)]">Feel It Yourself:</strong>{' '}
+          {marginaliaSpec.palpationCue}
+        </p>
+        <p className="mt-1.5 font-mono text-[9.5px] leading-snug text-[var(--cc-muted)] opacity-90">
+          {marginaliaSpec.studyPoseNote}
+        </p>
       </section>
 
-      {/* 4-Step Mini Construction Strip */}
+      {/* 4-Step Proportion Construction Cards */}
       <section aria-label="4-Step Proportion Construction">
-        <div className="mb-1 font-mono text-[9px] uppercase tracking-widest text-[#4A3F33]">
+        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cc-muted)]">
           Proportion Construction
         </div>
         <div className="grid grid-cols-2 gap-1.5">
-          {CONSTRUCTION_STEPS.map((s) => (
-            <div
-              key={s.step}
-              className="flex items-center gap-1.5 rounded-lg border border-[#3A2E21]/14 bg-[#FAF4E6]/60 p-1.5"
-            >
-              <StepMiniDiagram step={s.step} />
-              <div className="min-w-0">
-                <div className="font-mono text-[9px] font-semibold text-[#9B2C3B]">
-                  {s.step}. {s.title}
+          {CONSTRUCTION_STEPS.map((c) => {
+            const isStepActive = activeStep === c.step;
+            return (
+              <button
+                key={c.step}
+                type="button"
+                data-testid={`construction-step-${c.step}`}
+                onClick={() => {
+                  studioFoley.playBrassClick();
+                  onToggleStep(c.step);
+                }}
+                className={`flex items-center gap-1.5 rounded-lg border p-1.5 text-left transition ${
+                  isStepActive
+                    ? 'border-[var(--cc-accent)] bg-[var(--cc-surface-strong)] shadow-sm'
+                    : 'border-[var(--cc-border)] bg-[var(--cc-surface)] hover:bg-[var(--cc-surface-strong)]'
+                }`}
+              >
+                <StepMiniDiagram step={c.step as 1 | 2 | 3 | 4} />
+                <div className="min-w-0">
+                  <div className="font-mono text-[9.5px] font-semibold text-[var(--cc-ink)]">
+                    {c.step}. {c.title}
+                  </div>
+                  <div className="text-[9.5px] leading-tight text-[var(--cc-muted)]">
+                    {c.subtitle}
+                  </div>
                 </div>
-                <div className="text-[10px] leading-tight text-[#4A3F33]">
-                  {s.subtitle}
-                </div>
-              </div>
-            </div>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </section>
     </aside>
@@ -200,360 +307,612 @@ export function LandscapeLeftWing({
 }
 
 interface LandscapeRightWingProps {
-  angle: SkeletonViewAngle;
-  baseLayer: BaseAnatomyLayer;
-  detailLevel: DetailLevel;
-  technique: TechniqueKey | null;
-  showVitruvian: boolean;
-  showEightHeadGrid: boolean;
-  showJoints: boolean;
-  xray: XRayGoggleState;
-  activeBone: BoneGroupSpec;
-  zoom: number;
-  foleyOn: boolean;
-  onAngleChange: (next: SkeletonViewAngle) => void;
-  onBaseLayerChange: (next: BaseAnatomyLayer) => void;
-  onDetailLevelChange: (next: DetailLevel) => void;
-  onTechniqueChange: (next: TechniqueKey | null) => void;
-  onToggleVitruvian: () => void;
-  onToggleEightHeadGrid: () => void;
-  onToggleJoints: () => void;
-  onXRayChange: (next: XRayGoggleState) => void;
-  onZoomChange: (next: number) => void;
+  paperTheme: PaperThemeId;
+  onPaperThemeChange: (next: PaperThemeId) => void;
+  layers: TwoLayerEcorcheState;
+  onLayersChange: (next: TwoLayerEcorcheState) => void;
+  onSelectPreset: (preset: Exclude<Preset3DId, 'custom'>) => void;
+  cameraMode: CameraControlMode;
+  onToggleCameraMode: () => void;
+  onRotateStep: (deltaDeg: number) => void;
+  onStartHoldOrbit: (dir: -1 | 1) => void;
+  onStopHoldOrbit: () => void;
   onResetView: () => void;
-  onToggleFoley: () => void;
-  onBeamToMortalMesh: () => void;
+  goggleActive: boolean;
+  onToggleGoggle: () => void;
+  technique: TechniqueKey | null;
+  onTechniqueChange: (next: TechniqueKey | null) => void;
+  guides: VisualGuidesState;
+  onToggleGuide: (key: keyof VisualGuidesState) => void;
+  activeJointId: WholeBodyJointId | null;
+  onSelectJoint: (id: WholeBodyJointId | null) => void;
+  dofMap: AllJointDofMap;
+  onChangeDof: (jointId: WholeBodyJointId, key: string, value: number) => void;
+  lamp: StudyLightState;
+  onToggleLamp: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  mortalMeshHref: string;
 }
 
-const TECHNIQUES: Array<{ id: TechniqueKey | null; label: string }> = [
-  { id: null, label: 'Off' },
-  { id: 'loomis', label: 'Loomis' },
-  { id: 'bridgman', label: 'Bridgman' },
-  { id: 'vilppu', label: 'Vilppu' },
-];
-
-/**
- * Right Open-Parchment Studio Wing (Landscape >= 1024px)
- */
 export function LandscapeRightWing({
-  angle,
-  baseLayer,
-  detailLevel,
-  technique,
-  showVitruvian,
-  showEightHeadGrid,
-  showJoints,
-  xray,
-  activeBone,
-  zoom,
-  foleyOn,
-  onAngleChange,
-  onBaseLayerChange,
-  onDetailLevelChange,
-  onTechniqueChange,
-  onToggleVitruvian,
-  onToggleEightHeadGrid,
-  onToggleJoints,
-  onXRayChange,
-  onZoomChange,
+  paperTheme,
+  onPaperThemeChange,
+  layers,
+  onLayersChange,
+  onSelectPreset,
+  cameraMode,
+  onToggleCameraMode,
+  onRotateStep,
+  onStartHoldOrbit,
+  onStopHoldOrbit,
   onResetView,
-  onToggleFoley,
-  onBeamToMortalMesh,
+  goggleActive,
+  onToggleGoggle,
+  technique,
+  onTechniqueChange,
+  guides,
+  onToggleGuide,
+  activeJointId,
+  onSelectJoint,
+  dofMap,
+  onChangeDof,
+  lamp,
+  onToggleLamp,
+  soundEnabled,
+  onToggleSound,
+  mortalMeshHref,
 }: LandscapeRightWingProps) {
-  const xrayLayerLabel =
-    xray.depth < 0.25 ? 'Skin' : xray.depth < 0.75 ? 'Muscle' : 'Bone';
+  const [subgroupsOpen, setSubgroupsOpen] = useState(false);
+
+  const focusedJointId: WholeBodyJointId = activeJointId ?? 'clavicle';
+  const focusedSpec = WHOLE_BODY_JOINT_ATLAS[focusedJointId];
+  const focusedDof = dofMap[focusedJointId];
+
+  const holdTimerRef = React.useRef<number | null>(null);
+  const heldOrbitRef = React.useRef(false);
+
+  const beginRotatePress = (dir: -1 | 1) => {
+    heldOrbitRef.current = false;
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = window.setTimeout(() => {
+      heldOrbitRef.current = true;
+      onStartHoldOrbit(dir);
+    }, 220);
+  };
+
+  const endRotatePress = (deltaDeg: number) => {
+    if (holdTimerRef.current) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (heldOrbitRef.current) {
+      onStopHoldOrbit();
+      heldOrbitRef.current = false;
+    } else {
+      studioFoley.playBrassClick();
+      onRotateStep(deltaDeg);
+    }
+  };
 
   return (
     <aside
       data-testid="landscape-right-wing"
-      className="hidden lg:flex h-full min-h-0 flex-col justify-between gap-2.5 overflow-y-auto px-4 py-3 text-[#231D18]"
+      className="hidden h-full min-h-0 flex-col justify-between gap-2 overflow-y-auto px-4 py-3 text-[var(--cc-ink)] lg:flex"
     >
-      {/* Top Controls: Front / Side / Back + X-Ray Goggle */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-1 rounded-full border border-[#3A2E21]/20 bg-[#FAF4E6]/75 p-0.5 font-mono text-[11px]">
-            {(['front', 'side', 'back'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                data-testid={`angle-${v}-btn`}
-                onClick={() => {
-                  studioFoley.playBrassClick();
-                  onAngleChange(v);
-                }}
-                className={`flex-1 rounded-full px-2.5 py-1 capitalize transition ${
-                  angle === v
-                    ? 'bg-[#231D18] font-semibold text-[#FAF4E6]'
-                    : 'text-[#4A3F33] hover:text-[#231D18]'
-                }`}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            data-testid="aether-toggle-btn"
-            title="Aether-Peel Goggles (G)"
-            onClick={() => {
-              studioFoley.playBrassClick();
-              onXRayChange({ ...xray, active: !xray.active });
-            }}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[11px] font-semibold transition ${
-              xray.active
-                ? 'border-[#B83B4B] bg-[#B83B4B] text-[#FAF4E6] shadow-sm'
-                : 'border-[#3A2E21]/25 bg-[#FAF4E6]/80 text-[#231D18] hover:border-[#B83B4B]'
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            <span>Aether Goggles</span>
-            <kbd className="rounded border border-current/30 px-1 text-[9px] opacity-80">G</kbd>
-          </button>
-        </div>
-
-        {/* Slim Archival Optical Status Pill while Aether-Peel Goggles are active */}
-        {xray.active && (
-          <div
-            data-testid="landscape-aether-controls"
-            className="animate-popover-in flex items-center justify-between gap-2 rounded-full border border-[#B83B4B]/40 bg-[#FAF4E6]/85 px-3 py-1.5 font-mono text-[10px]"
-          >
-            <span className="font-semibold text-[#9B2C3B]">
-              {xray.triLayerMode ? 'All 3 Layers' : xrayLayerLabel} · {xray.opticZoom.toFixed(1)}×
-            </span>
-            <span className="text-[9px] text-[#4A3F33]">3L button (T) · inner ring · zoom</span>
-          </div>
-        )}
-
-        {/* Base Layer + Detail Mode */}
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <div className="mb-1 flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-[#4A3F33]">
-              <Layers className="h-3 w-3" /> Base Layer
-            </div>
-            <div className="flex rounded-lg border border-[#3A2E21]/18 bg-[#FAF4E6]/70 p-0.5 font-mono text-[9.5px]">
-              {(
-                [
-                  { id: 'skeleton', label: 'Bone' },
-                  { id: 'muscle', label: 'Muscle' },
-                  { id: 'skin', label: 'Skin' },
-                  { id: 'all3', label: 'All 3' },
-                ] as const
-              ).map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`layer-${id}-btn`}
-                  onClick={() => {
-                    if (id === 'all3') {
-                      studioFoley.playTriLayerShutterClick(true);
-                    } else {
-                      studioFoley.playLayerDetentClick();
-                    }
-                    onBaseLayerChange(id);
-                  }}
-                  className={`flex-1 whitespace-nowrap rounded-md py-1 transition ${
-                    baseLayer === id
-                      ? id === 'all3'
-                        ? 'bg-[#B83B4B] font-semibold text-[#FAF4E6]'
-                        : 'bg-[#231D18] font-semibold text-[#FAF4E6]'
-                      : 'text-[#4A3F33] hover:text-[#231D18]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-[#4A3F33]">
-              Detail Mode
-            </div>
-            <div className="flex rounded-lg border border-[#3A2E21]/18 bg-[#FAF4E6]/70 p-0.5 font-mono text-[10px]">
-              {(['simplified', 'detailed'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => {
-                    studioFoley.playBrassClick();
-                    onDetailLevelChange(lvl);
-                  }}
-                  className={`flex-1 rounded-md py-1 capitalize transition ${
-                    detailLevel === lvl
-                      ? 'bg-[#231D18] font-semibold text-[#FAF4E6]'
-                      : 'text-[#4A3F33] hover:text-[#231D18]'
-                  }`}
-                >
-                  {lvl === 'simplified' ? 'Simple' : 'Detail'}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Technique Construction Overlay */}
-        <div>
-          <div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-[#4A3F33]">
-            Construction Method
-          </div>
-          <div className="flex rounded-lg border border-[#3A2E21]/18 bg-[#FAF4E6]/70 p-0.5 font-mono text-[10px]">
-            {TECHNIQUES.map((t) => (
-              <button
-                key={t.label}
-                type="button"
-                data-testid={`technique-${t.id ?? 'off'}-btn`}
-                onClick={() => {
-                  studioFoley.playGraphiteScratch(0.16);
-                  onTechniqueChange(t.id);
-                }}
-                className={`flex-1 rounded-md py-1 transition ${
-                  technique === t.id
-                    ? 'bg-[#355E8C] font-semibold text-[#FAF4E6]'
-                    : 'text-[#4A3F33] hover:text-[#231D18]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Visual Guides */}
-        <div>
-          <div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-[#4A3F33]">
-            Visual Guides
-          </div>
-          <div className="flex gap-1.5 font-mono text-[10px]">
+        {/* 1. Turntable Orbit / Free Move / Reset + Aether Goggles */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
-              data-testid="guide-vitruvian-btn"
+              data-testid="cam-rotate-left"
+              title="Rotate turntable left -45° (hold for continuous orbit)"
+              onPointerDown={() => beginRotatePress(-1)}
+              onPointerUp={() => endRotatePress(-45)}
+              onPointerCancel={() => {
+                if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+                onStopHoldOrbit();
+              }}
+              className="parchment-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10.5px] font-semibold transition hover:border-[var(--cc-accent)]"
+            >
+              <span>⟲</span>
+              <span>Left</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="cam-rotate-right"
+              title="Rotate turntable right +45° (hold for continuous orbit)"
+              onPointerDown={() => beginRotatePress(1)}
+              onPointerUp={() => endRotatePress(45)}
+              onPointerCancel={() => {
+                if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+                onStopHoldOrbit();
+              }}
+              className="parchment-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10.5px] font-semibold transition hover:border-[var(--cc-accent)]"
+            >
+              <span>⟳</span>
+              <span>Right</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="cam-free-move-toggle"
+              aria-pressed={cameraMode === 'free'}
               onClick={() => {
                 studioFoley.playBrassClick();
-                onToggleVitruvian();
+                onToggleCameraMode();
               }}
-              className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1 transition ${
-                showVitruvian
-                  ? 'border-[#3A2E21]/40 bg-[#FAF4E6]/90 font-semibold text-[#231D18]'
-                  : 'border-[#3A2E21]/15 text-[#4A3F33]'
+              className={`rounded-full border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition ${
+                cameraMode === 'free'
+                  ? 'border-[var(--cc-active-bg)] bg-[var(--cc-active-bg)] text-[var(--cc-active-ink)]'
+                  : 'border-[var(--cc-border)] bg-[var(--cc-surface)] text-[var(--cc-muted)]'
               }`}
             >
-              <Compass className="h-3 w-3" /> Vitruvian
+              Free Move
             </button>
+
             <button
               type="button"
+              data-testid="cam-reset-btn"
+              title="Reset view (R)"
               onClick={() => {
                 studioFoley.playBrassClick();
-                onToggleEightHeadGrid();
+                onResetView();
               }}
-              className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1 transition ${
-                showEightHeadGrid
-                  ? 'border-[#3A2E21]/40 bg-[#FAF4E6]/90 font-semibold text-[#231D18]'
-                  : 'border-[#3A2E21]/15 text-[#4A3F33]'
-              }`}
-            >
-              <Grid className="h-3 w-3" /> 8-Head
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                studioFoley.playBrassClick();
-                onToggleJoints();
-              }}
-              className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1 transition ${
-                showJoints
-                  ? 'border-[#B83B4B]/50 bg-[#FAF4E6]/90 font-semibold text-[#9B2C3B]'
-                  : 'border-[#3A2E21]/15 text-[#4A3F33]'
-              }`}
-            >
-              <Link2 className="h-3 w-3" /> Joints
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Live Archival Bone-Silhouette Joint Mini-Diagram */}
-      <JointDofMiniDiagram bone={activeBone} />
-
-      {/* Bottom Zoom & Studio Utilities */}
-      <div className="space-y-2 border-t border-[#3A2E21]/18 pt-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center rounded-full border border-[#3A2E21]/20 bg-[#FAF4E6]/75 px-1.5 py-0.5 font-mono text-[10px]">
-            <button
-              type="button"
-              aria-label="Zoom out"
-              onClick={() => onZoomChange(Math.max(1, Number((zoom - 0.5).toFixed(2))))}
-              className="p-1 text-[#4A3F33] hover:text-[#231D18]"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <span className="w-11 text-center font-semibold">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              aria-label="Zoom in"
-              data-testid="zoom-in-btn"
-              onClick={() => onZoomChange(Math.min(4.0, Number((zoom + 0.5).toFixed(2))))}
-              className="p-1 text-[#4A3F33] hover:text-[#231D18]"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Reset view"
-              title="Reset zoom & pan (R)"
-              onClick={onResetView}
-              className="ml-0.5 border-l border-[#3A2E21]/18 pl-1.5 pr-1 text-[#4A3F33] hover:text-[#231D18]"
+              className="parchment-pill inline-flex items-center gap-1 rounded-full px-2 py-1 font-mono text-[10.5px] font-medium"
             >
               <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onToggleFoley}
-              title={foleyOn ? 'Mute Studio Foley' : 'Enable Studio Foley'}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#3A2E21]/20 bg-[#FAF4E6]/75 text-[#4A3F33] hover:text-[#231D18]"
+              data-testid="aether-goggles-toggle"
+              aria-pressed={goggleActive}
+              onClick={() => {
+                studioFoley.playBrassClick();
+                onToggleGoggle();
+              }}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10.5px] font-semibold transition ${
+                goggleActive
+                  ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)] text-[#FAF4E6]'
+                  : 'parchment-pill text-[var(--cc-ink)] hover:border-[var(--cc-accent)]'
+              }`}
             >
-              {foleyOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <Eye className="h-3.5 w-3.5" />
+              <span>Aether Goggles [G]</span>
             </button>
-            <Link
-              href="/codex-carnis/studio-editor"
-              title="Studio Pack & Coordinate Verifier"
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#3A2E21]/20 bg-[#FAF4E6]/75 text-[#4A3F33] hover:text-[#231D18]"
-            >
-              <Wrench className="h-3.5 w-3.5" />
-            </Link>
+
+            {activeJointId !== null && (
+              <button
+                type="button"
+                data-testid="right-full-body-btn"
+                onClick={() => {
+                  studioFoley.playBrassClick();
+                  onSelectJoint(null);
+                }}
+                className="rounded-full bg-[var(--cc-active-bg)] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[var(--cc-active-ink)]"
+              >
+                ← Full Body
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        {/* 2. 3-Color Background Switcher + Surface Finish */}
+        <div className="rounded-xl border border-[var(--cc-border)] bg-[var(--cc-surface)] p-2 space-y-2">
+          <div>
+            <div className="mb-1 flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-[var(--cc-muted)]">
+              <span>Paper Backdrop</span>
+              <span>{PAPER_THEMES.find((t) => t.id === paperTheme)?.label}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {PAPER_THEMES.map((theme) => {
+                const active = paperTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    data-testid={`paper-theme-${theme.id}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onPaperThemeChange(theme.id);
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1 font-mono text-[9.5px] transition ${
+                      active
+                        ? 'border-[var(--cc-accent)] bg-[var(--cc-surface-strong)] font-semibold text-[var(--cc-ink)] shadow-sm'
+                        : 'border-[var(--cc-border)] text-[var(--cc-muted)] hover:bg-[var(--cc-surface-strong)]'
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-black/25"
+                      style={{ backgroundColor: theme.swatch }}
+                    />
+                    <span className="truncate">{theme.label.split(' ')[1]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-[var(--cc-muted)]">
+              3D Surface Finish
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {FINISH_MODES.map((m) => {
+                const active = layers.finish === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`finish-${m.id}`}
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onLayersChange({ ...layers, finish: m.id });
+                    }}
+                    className={`rounded-lg border px-1.5 py-1 font-mono text-[9.5px] transition ${
+                      active
+                        ? 'border-[var(--cc-active-bg)] bg-[var(--cc-active-bg)] font-semibold text-[var(--cc-active-ink)]'
+                        : 'border-[var(--cc-border)] bg-[var(--cc-surface-strong)] text-[var(--cc-muted)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Strict 2-Layer Controls (Skeleton + Muscles + 5 Functional Subgroups) */}
+        <div
+          data-testid="two-layer-controls"
+          className="rounded-xl border border-[var(--cc-border)] bg-[var(--cc-surface)] p-2 space-y-2"
+        >
+          <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-[var(--cc-muted)]">
+            <span>2-Layer Écorché</span>
+            <span>Skel + Muscles</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1">
+            {LAYER_PRESETS.map((p) => {
+              const active = layers.activePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`layer-preset-${p.id}`}
+                  onClick={() => {
+                    studioFoley.playBrassClick();
+                    onSelectPreset(p.id);
+                  }}
+                  className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                    active
+                      ? 'border-[var(--cc-active-bg)] bg-[var(--cc-active-bg)] font-semibold text-[var(--cc-active-ink)]'
+                      : 'border-[var(--cc-border)] bg-[var(--cc-surface-strong)] text-[var(--cc-muted)]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Skeleton Row */}
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between font-mono text-[10px]">
+              <button
+                type="button"
+                data-testid="layer-skeleton-eye"
+                onClick={() => {
+                  studioFoley.playBrassClick();
+                  onLayersChange({
+                    ...layers,
+                    skeletonVisible: !layers.skeletonVisible,
+                    activePreset: 'custom',
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--cc-ink)]"
+              >
+                {layers.skeletonVisible ? (
+                  <Eye className="h-3.5 w-3.5 text-[var(--cc-accent)]" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5 opacity-50" />
+                )}
+                <span>Skeleton</span>
+              </button>
+              <span className="text-[var(--cc-muted)]">
+                {Math.round((layers.skeletonVisible ? layers.skeletonOpacity : 0) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              data-testid="layer-skeleton-slider"
+              aria-label="Skeleton layer opacity"
+              min={0}
+              max={100}
+              value={Math.round(layers.skeletonOpacity * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                onLayersChange({
+                  ...layers,
+                  skeletonVisible: v > 0.01,
+                  skeletonOpacity: v,
+                  activePreset: 'custom',
+                });
+              }}
+              className="h-1.5 w-full cursor-pointer accent-[var(--cc-accent)]"
+            />
+          </div>
+
+          {/* Muscles Row */}
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between font-mono text-[10px]">
+              <button
+                type="button"
+                data-testid="layer-muscle-eye"
+                onClick={() => {
+                  studioFoley.playBrassClick();
+                  onLayersChange({
+                    ...layers,
+                    muscleVisible: !layers.muscleVisible,
+                    activePreset: 'custom',
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--cc-ink)]"
+              >
+                {layers.muscleVisible ? (
+                  <Eye className="h-3.5 w-3.5 text-[var(--cc-accent)]" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5 opacity-50" />
+                )}
+                <span>Muscles</span>
+              </button>
+              <span className="text-[var(--cc-muted)]">
+                {Math.round((layers.muscleVisible ? layers.muscleOpacity : 0) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              data-testid="layer-muscle-slider"
+              aria-label="Muscles layer opacity"
+              min={0}
+              max={100}
+              value={Math.round(layers.muscleOpacity * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                onLayersChange({
+                  ...layers,
+                  muscleVisible: v > 0.01,
+                  muscleOpacity: v,
+                  activePreset: 'custom',
+                });
+              }}
+              className="h-1.5 w-full cursor-pointer accent-[var(--cc-accent)]"
+            />
+          </div>
+
+          {/* Collapsible 5 Functional Subgroups */}
+          <div className="border-t border-[var(--cc-border)] pt-1.5">
+            <button
+              type="button"
+              data-testid="toggle-muscle-subgroups"
+              onClick={() => setSubgroupsOpen((o) => !o)}
+              className="flex w-full items-center justify-between font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[var(--cc-muted)] hover:text-[var(--cc-ink)]"
+            >
+              <span>5 Functional Subgroups</span>
+              {subgroupsOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {subgroupsOpen && (
+              <div className="mt-1.5 space-y-1">
+                {SUBGROUP_META.map((sg) => {
+                  const state = layers.subgroups[sg.key];
+                  return (
+                    <div key={sg.key} className="flex items-center gap-2 font-mono text-[9.5px]">
+                      <button
+                        type="button"
+                        data-testid={`subgroup-eye-${sg.key}`}
+                        onClick={() =>
+                          onLayersChange({
+                            ...layers,
+                            activePreset: 'custom',
+                            subgroups: {
+                              ...layers.subgroups,
+                              [sg.key]: { ...state, visible: !state.visible },
+                            },
+                          })
+                        }
+                        className="flex w-20 items-center gap-1 truncate text-left"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: sg.color,
+                            opacity: state.visible ? 1 : 0.28,
+                          }}
+                        />
+                        <span className={state.visible ? 'text-[var(--cc-ink)]' : 'opacity-45'}>
+                          {sg.label}
+                        </span>
+                      </button>
+                      <input
+                        type="range"
+                        data-testid={`subgroup-slider-${sg.key}`}
+                        min={0}
+                        max={100}
+                        value={Math.round(state.opacity * 100)}
+                        onChange={(e) =>
+                          onLayersChange({
+                            ...layers,
+                            activePreset: 'custom',
+                            subgroups: {
+                              ...layers.subgroups,
+                              [sg.key]: {
+                                visible: Number(e.target.value) > 0,
+                                opacity: Number(e.target.value) / 100,
+                              },
+                            },
+                          })
+                        }
+                        className="h-1 flex-1 cursor-pointer accent-[var(--cc-accent)]"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 4. Construction Method & Visual Guides */}
+        <div className="space-y-1.5">
+          <div>
+            <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-[var(--cc-muted)]">
+              Construction Method
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  { key: null, label: 'Off' },
+                  { key: 'loomis', label: 'Loomis' },
+                  { key: 'bridgman', label: 'Bridgman' },
+                  { key: 'vilppu', label: 'Vilppu' },
+                ] as const
+              ).map((t) => {
+                const active = technique === t.key;
+                return (
+                  <button
+                    key={t.label}
+                    type="button"
+                    data-testid={`technique-${t.key ?? 'off'}`}
+                    onClick={() => {
+                      studioFoley.playBrassClick();
+                      onTechniqueChange(t.key);
+                    }}
+                    className={`rounded-lg border py-1 font-mono text-[10px] transition ${
+                      active
+                        ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)] font-semibold text-[#FAF4E6]'
+                        : 'border-[var(--cc-border)] bg-[var(--cc-surface)] text-[var(--cc-ink)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { key: 'vitruvian', label: 'Vitruvian', Icon: Compass },
+                { key: 'eightHead', label: '8-Head', Icon: Grid },
+                { key: 'joints', label: 'Joints', Icon: Link2 },
+              ] as const
+            ).map(({ key, label, Icon }) => {
+              const active = guides[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`guide-${key}`}
+                  onClick={() => {
+                    studioFoley.playBrassClick();
+                    onToggleGuide(key);
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1 font-mono text-[10px] transition ${
+                    active
+                      ? 'border-[var(--cc-accent)] bg-[var(--cc-surface-strong)] font-semibold text-[var(--cc-ink)]'
+                      : 'border-[var(--cc-border)] text-[var(--cc-muted)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 5. Live 3D Articulated Joint Mechanics Mini-Diagram */}
+        <JointDofMiniDiagram
+          jointSpec={focusedSpec}
+          dofValues={focusedDof}
+          compact
+          onChangeDof={(key, val) => {
+            if (activeJointId === null) {
+              onSelectJoint(focusedJointId);
+            }
+            onChangeDof(focusedJointId, key, val);
+          }}
+        />
+      </div>
+
+      {/* 6. Bottom Study Light + Sound + Beam to Mortal Mesh + Attribution */}
+      <div className="space-y-1.5 border-t border-[var(--cc-border)] pt-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
+            data-testid="study-light-toggle"
+            aria-pressed={lamp.active}
             onClick={() => {
               studioFoley.playBrassClick();
-              onBeamToMortalMesh();
+              onToggleLamp();
             }}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#B83B4B]/45 bg-[#B83B4B]/10 px-3 py-1.5 font-mono text-[10px] font-semibold text-[#9B2C3B] transition hover:bg-[#B83B4B] hover:text-[#FAF4E6]"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+              lamp.active
+                ? 'border-[#C98B32] bg-[#C98B32] text-[#1E1710]'
+                : 'parchment-pill text-[var(--cc-ink)]'
+            }`}
           >
-            <Send className="h-3 w-3" /> Beam to Mortal Mesh
+            <Sun className="h-3 w-3" />
+            <span>Study Light</span>
           </button>
-          <Link
-            href="/codex-carnis?region=shoulder-arm"
-            className="rounded-full border border-[#3A2E21]/20 bg-[#FAF4E6]/70 px-2.5 py-1.5 font-mono text-[10px] text-[#4A3F33] transition hover:text-[#231D18]"
+
+          <button
+            type="button"
+            data-testid="sound-toggle"
+            onClick={onToggleSound}
+            title={soundEnabled ? 'Mute tactile audio foley' : 'Enable tactile audio foley'}
+            className="parchment-pill rounded-full p-1.5"
           >
-            Shoulder Study →
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 opacity-55" />
+            )}
+          </button>
+
+          <Link
+            href={mortalMeshHref}
+            data-testid="beam-to-mortal-mesh"
+            onClick={() => studioFoley.playBrassClick()}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--cc-accent)]/45 bg-[var(--cc-accent-soft)] px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--cc-accent)] transition hover:bg-[var(--cc-accent)] hover:text-[#FAF4E6]"
+          >
+            <Send className="h-3 w-3" />
+            <span>Beam to Mortal Mesh</span>
           </Link>
         </div>
 
-        <p
-          data-testid="z-anatomy-attribution"
-          className="pt-0.5 text-center font-mono text-[9px] tracking-tight text-[#4A3F33]/75"
-        >
-          Anatomy Mesh: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)
-        </p>
+        <div className="flex items-center justify-between font-mono text-[8.5px] text-[var(--cc-muted)]">
+          <span>Anatomy Mesh: Z-Anatomy (CC BY-SA 4.0)</span>
+          <Link
+            href="/codex-carnis/studio-editor"
+            className="underline decoration-[var(--cc-border)] underline-offset-2 hover:text-[var(--cc-ink)]"
+          >
+            Atlas Specs
+          </Link>
+        </div>
       </div>
     </aside>
   );

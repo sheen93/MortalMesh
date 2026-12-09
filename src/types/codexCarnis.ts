@@ -1,207 +1,16 @@
-export type PlateId = 'plate-1' | 'plate-2' | 'plate-3';
-export type AngleId = 'front' | 'three-quarter' | 'back' | 'foreshortened';
-export type PaperTheme = 'aged-vellum' | 'indigo-blueprint' | 'warm-graphite';
-export type LoupeMode = 'xray' | 'edge-hierarchy' | 'notan' | 'caliper';
-export type TechniqueKey = 'loomis' | 'bridgman' | 'vilppu';
-export type PhysiqueMorph = 'lean' | 'fuller' | 'aging';
-export type GravityLoad = 'relaxed' | 'heavy';
-export type PencilGameMode = 'off' | 'blind-xray' | 'autopsy';
+export type PaperThemeId = 'aged-parchment' | 'indigo-plate' | 'warm-graphite';
 
-export type PlateAssetKey =
-  | 'skin_detailed'
-  | 'skin_simple'
-  | 'muscle_detailed'
-  | 'muscle_simple'
-  | 'skeleton_detailed'
-  | 'skeleton_simple'
-  | 'normal'
-  | 'edge_map'
-  | 'archive_1890';
+export type SurfaceFinish3D = 'functional-ink' | 'archival-clay' | 'notan';
 
-export interface NormalizedPoint {
-  x: number; // 0..1000
-  y: number; // 0..1000
-}
+export type CameraControlMode = 'free' | 'locked';
 
-export interface BonyLandmarkPin {
-  id: string;
-  name: string;
-  groupName: string;
-  x: number;
-  y: number;
-  angles: AngleId[];
-  palpationCue: string;
-  edgeType: 'bone-hard' | 'muscle-firm' | 'fat-soft';
-  invariant: boolean;
-}
+export type MuscleSubgroupKey =
+  | 'flexor'
+  | 'extensor'
+  | 'stabilizer'
+  | 'spiral'
+  | 'tendon';
 
-export interface JointControlSpec {
-  id: 'elevation' | 'elbow' | 'pronation';
-  label: string;
-  minDeg: number;
-  maxDeg: number;
-  defaultDeg: number;
-  hardStopSide: 'min' | 'max';
-  hardStopDeg: number;
-  hardStopMessage: string;
-  pivot: NormalizedPoint;
-  arcRadius: number;
-}
-
-export interface CrossSectionCompartment {
-  id: string;
-  name: string;
-  groupName: string;
-  color: string;
-  path: string; // SVG path in 0..200 viewBox
-  isBone?: boolean;
-  isFat?: boolean;
-}
-
-export interface CrossSectionSlice {
-  id: string;
-  label: string;
-  yNormalized: number; // 0..1000 horizontal slice Y line
-  xStart: number;
-  xEnd: number;
-  clinicalNote: string;
-  compartments: CrossSectionCompartment[];
-}
-
-export interface ForensicTrap {
-  id: string;
-  plateId: PlateId;
-  title: string;
-  lieSummary: string;
-  truthSummary: string;
-  hotspot: {
-    x: number;
-    y: number;
-    radius: number;
-  };
-  defaultDof: {
-    elevationDeg: number;
-    elbowDeg: number;
-    pronationDeg: number;
-  };
-}
-
-export interface AngleFrameSpec {
-  id: AngleId;
-  label: string;
-  assets: Partial<Record<PlateAssetKey, string>>;
-}
-
-export interface PlateSpec {
-  id: PlateId;
-  numeral: 'I' | 'II' | 'III';
-  title: string;
-  subtitle: string;
-  biomechanicalFocus: string;
-  angles: AngleFrameSpec[];
-  defaultAngle: AngleId;
-  joints: JointControlSpec[];
-  landmarks: BonyLandmarkPin[];
-  crossSections: CrossSectionSlice[];
-  forensicTrap: ForensicTrap | null;
-  supportsFleshMorph?: boolean;
-  supportsGravityLoad?: boolean;
-  supportsTendonHarp?: boolean;
-  supportsJointCascade?: boolean;
-  isMasterDuelArena?: boolean;
-}
-
-export interface PackManifest {
-  id: string;
-  name: string;
-  latinSubtitle: string;
-  version: string;
-  coordinateSpace: {
-    width: number;
-    height: number;
-  };
-  targetPlateResolution: number;
-  plates: PlateSpec[];
-}
-
-export interface RegionRegistryEntry {
-  id: string;
-  name: string;
-  latinTitle: string;
-  plateCount: number;
-  status: 'active' | 'drop-in-slot';
-  manifestUrl: string;
-  summary: string;
-}
-
-export interface LoupeState {
-  x: number; // 0..1000
-  y: number; // 0..1000
-  radius: number; // in 0..1000 normalized units
-  depth: number; // 0.0 (Skin) -> 0.5 (Muscle) -> 1.0 (Skeleton)
-  feather: number; // 0.0 -> 1.0 opacity feathering
-  formDial: number; // 0 (Simplified) -> 100 (Detailed)
-  mode: LoupeMode;
-  pinned: boolean;
-  activeSliceId: string | null;
-}
-
-export interface LampState {
-  x: number; // 0..1000
-  y: number; // 0..1000
-  active: boolean; // false = parked at corner neutral study light
-}
-
-export interface DofState {
-  elevationDeg: number; // 0..180 (Plate I)
-  elbowDeg: number; // 0..145 (Plate II)
-  pronationDeg: number; // 0..90 (Plate II: 0=Supinated, 45=Mid-Hammer, 90=Pronated)
-}
-
-export interface TechniqueOverlayState {
-  active: TechniqueKey | null;
-  masterDuel: boolean;
-  duelLayout: 'side-by-side' | 'ghost-overlay';
-  duelStep: number; // 1..5
-  remixActive: boolean;
-  remixPair: [TechniqueKey, TechniqueKey];
-  remixOpacity: [number, number]; // 0..1
-}
-
-export interface RemixRecipe {
-  id: string;
-  name: string;
-  pair: [TechniqueKey, TechniqueKey];
-  opacity: [number, number];
-  createdAt: string;
-}
-
-export interface ClippedSheet {
-  id: string;
-  label: string;
-  createdAt: string;
-  thumbnailDataUrl: string;
-  regionId: string;
-  plateId: PlateId;
-  angle: AngleId;
-  dof: DofState;
-  loupe: LoupeState;
-  lamp: LampState;
-  physique: PhysiqueMorph;
-  gravity: GravityLoad;
-  technique: TechniqueOverlayState;
-  stageMode?: StageViewMode;
-  state3d?: {
-    cameraFocus: CameraFocus3D;
-    camera?: Camera3DState;
-    layers: Layer3DState;
-  };
-}
-
-export type StageViewMode = '2.5d' | '3d';
-export type Palette3DMode = 'functional-ink' | 'archival-clay';
-export type CameraFocus3D = 'full-body' | 'plate-1' | 'plate-2' | 'plate-3';
-export type MuscleSubgroupKey = 'flexor' | 'extensor' | 'stabilizer' | 'spiral' | 'tendon';
 export type Preset3DId =
   | 'full-ecorche'
   | 'skeleton-only'
@@ -209,64 +18,18 @@ export type Preset3DId =
   | 'prime-movers'
   | 'custom';
 
-export type MuscleSubgroupState = Record<
-  MuscleSubgroupKey,
-  { visible: boolean; opacity: number }
->;
+export type TechniqueKey = 'loomis' | 'bridgman' | 'vilppu';
 
-export interface Layer3DState {
-  skeletonVisible: boolean;
-  skeletonOpacity: number;
-  muscleVisible: boolean;
-  muscleOpacity: number;
-  subgroups: MuscleSubgroupState;
-  paletteMode: Palette3DMode;
-  activePreset: Preset3DId;
-}
-
-export interface Camera3DState {
-  position: [number, number, number];
-  target: [number, number, number];
-}
-
-export interface WaxSealRecord {
-  plateId: PlateId;
-  bestAccuracy: number;
-  earnedAt: string;
-}
-
-export interface LoadedPlateAssets {
-  images: Partial<Record<PlateAssetKey, HTMLImageElement>>;
-  availableKeys: PlateAssetKey[];
-}
-
-export interface TechniqueStroke {
-  id: string;
-  step: number; // 1..5
-  d: string;
-  strokeColor: string;
-  strokeWidth: number;
-  dashArray?: string;
-  opacity?: number;
-  marginNote: string;
-}
-
-export interface TechniqueSpec {
-  key: TechniqueKey;
-  name: string;
-  shortTitle: string;
-  era: string;
-  philosophy: string;
-  signaturePrimitives: string[];
-  clinicalWhisper: string;
-  accentColor: string;
-  stepLabels: [string, string, string, string, string];
-  plateStrokes: Record<PlateId, TechniqueStroke[]>;
-}
-
-/* ==========================================================================
- * Iteration 1 — Full-Body Historical Parchment & Simplified Interactive Skeleton
- * ========================================================================== */
+export type JointSchematicKind =
+  | 'shoulder-rhythm'
+  | 'elbow-hinge'
+  | 'forearm-pivot'
+  | 'hip-ball'
+  | 'knee-hinge'
+  | 'ankle-hinge'
+  | 'wrist-hinge'
+  | 'neck-tilt'
+  | 'thoracic-flex';
 
 export type BoneGroupId =
   | 'cranium'
@@ -282,62 +45,189 @@ export type BoneGroupId =
   | 'tibia-fibula'
   | 'feet';
 
-export type SkeletonViewAngle = 'front' | 'side' | 'back';
-export type BaseAnatomyLayer = 'skeleton' | 'muscle' | 'skin' | 'all3';
-export type DetailLevel = 'simplified' | 'detailed';
-
-export type JointSchematicKind =
-  | 'neck-tilt'
-  | 'shoulder-rhythm'
-  | 'thoracic-flex'
-  | 'elbow-hinge'
-  | 'forearm-pivot'
-  | 'wrist-hinge'
-  | 'hip-ball'
-  | 'knee-hinge'
-  | 'ankle-hinge';
-
-export interface BoneJointConnection {
-  id: string;
-  name: string;
-  connectedBones: string[];
-  jointType: string;
-  minDeg: number;
-  maxDeg: number;
-  defaultDeg: number;
-  hardStopNote: string;
-  schematicKind: JointSchematicKind;
-}
-
-export interface BoneGroupSpec {
-  id: BoneGroupId;
-  simplifiedName: string;
-  detailedName: string;
-  regionLabel: string;
-  shapeCue: string;
-  posteriorNote: string;
-  palpationCue: string;
-  calloutAnchorFront: NormalizedPoint;
-  calloutAnchorSide: NormalizedPoint;
-  calloutAnchorBack: NormalizedPoint;
-  labelSide: 'left' | 'right';
-  jointConnections: BoneJointConnection[];
-  miniDiagramCaption: string;
-}
+export type WholeBodyJointId = BoneGroupId;
 
 export interface ConstructionStepSpec {
-  step: 1 | 2 | 3 | 4;
+  step: number;
   title: string;
   subtitle: string;
 }
 
-export interface XRayGoggleState {
+export interface JointDofSliderSpec {
+  key: string;
+  label: string;
+  shortLabel: string;
+  min: number;
+  max: number;
+  defaultValue: number;
+  unit: '°' | '%';
+  step?: number;
+  hardStopNote?: string;
+  showShoulderRhythm?: boolean;
+  readoutHints?: string;
+}
+
+export interface JointStudySpec {
+  id: WholeBodyJointId;
+  label: string;
+  detailedTitle: string;
+  regionLabel: string;
+  shapeCue: string;
+  palpationCue: string;
+  posteriorNote: string;
+  jointType: string;
+  connectedBones: string[];
+  schematicKind: JointSchematicKind;
+  hardStopNote: string;
+  focusBonePrimary: string;
+  focusBoneSecondary?: string;
+  focusYOffset?: number;
+  cameraYawDeg: number;
+  cameraPitchDeg: number;
+  cameraDistance: number;
+  studyPoseNote: string;
+  sliders: JointDofSliderSpec[];
+}
+
+export type JointDofValues = Record<string, number>;
+
+export type AllJointDofMap = Record<WholeBodyJointId, JointDofValues>;
+
+export interface MuscleSubgroupState {
+  visible: boolean;
+  opacity: number;
+}
+
+export interface TwoLayerEcorcheState {
+  skeletonVisible: boolean;
+  skeletonOpacity: number;
+  muscleVisible: boolean;
+  muscleOpacity: number;
+  subgroups: Record<MuscleSubgroupKey, MuscleSubgroupState>;
+  finish: SurfaceFinish3D;
+  activePreset: Preset3DId;
+}
+
+export interface AetherGoggle3DState {
   active: boolean;
-  x: number; // SVG viewBox X
-  y: number; // SVG viewBox Y
-  radius: number;
-  depth: number; // 0.0 (Skin) -> 0.5 (Muscle) -> 1.0 (Skeleton)
-  triLayerMode: boolean; // Simultaneous 3-layer concentric inspection mode
-  opticZoom: number; // 1.0..3.0 optical lens magnification
+  /** Normalized horizontal center within stage viewport (0..1) */
+  nx: number;
+  /** Normalized vertical center within stage viewport (0..1) */
+  ny: number;
+  /** 2-Layer peel depth: 0.0 = Full Surface Muscle, 0.5 = Prime Movers, 1.0 = Pure Skeleton */
+  depth: number;
+  /** Real-time optical WebGL camera magnification (1.0x .. 3.0x) */
+  opticZoom: number;
+  /** Left Leica shutter X-Ray Tri-View toggle (100% Skel + 45% Prime Movers + 18% Stabilizers) */
+  xrayMode: boolean;
+  /** Position lock toggle */
   pinned: boolean;
+}
+
+export interface StudyLightState {
+  active: boolean;
+  /** Normalized X across stage (0..1) */
+  nx: number;
+  /** Normalized Y across stage (0..1) */
+  ny: number;
+}
+
+export interface VisualGuidesState {
+  vitruvian: boolean;
+  eightHead: boolean;
+  joints: boolean;
+}
+
+export interface Camera3DState {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface ProjectedPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface BoundingBox2D {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface SkinSliceWidths {
+  headHalfW: number;
+  neckHalfW: number;
+  shoulderHalfW: number;
+  chestHalfW: number;
+  waistHalfW: number;
+  pelvisHalfW: number;
+  upperArmHalfW: number;
+  forearmHalfW: number;
+  thighHalfW: number;
+  kneeHalfW: number;
+  calfHalfW: number;
+  ankleHalfW: number;
+}
+
+export type SilhouetteOrientation = 'front' | 'side' | 'back';
+
+export interface ProjectedRigLandmarks {
+  orientation: SilhouetteOrientation;
+  crown: ProjectedPoint;
+  headCenter: ProjectedPoint;
+  chin: ProjectedPoint;
+  neck: ProjectedPoint;
+  sternalNotch: ProjectedPoint;
+  chestCenter: ProjectedPoint;
+  xiphoid: ProjectedPoint;
+  waist: ProjectedPoint;
+  pelvisCenter: ProjectedPoint;
+  pubis: ProjectedPoint;
+  clavicleL: ProjectedPoint;
+  clavicleR: ProjectedPoint;
+  shoulderL: ProjectedPoint;
+  shoulderR: ProjectedPoint;
+  elbowL: ProjectedPoint;
+  elbowR: ProjectedPoint;
+  wristL: ProjectedPoint;
+  wristR: ProjectedPoint;
+  handTipL: ProjectedPoint;
+  handTipR: ProjectedPoint;
+  hipL: ProjectedPoint;
+  hipR: ProjectedPoint;
+  kneeL: ProjectedPoint;
+  kneeR: ProjectedPoint;
+  ankleL: ProjectedPoint;
+  ankleR: ProjectedPoint;
+  footTipL: ProjectedPoint;
+  footTipR: ProjectedPoint;
+  scapulaL: ProjectedPoint;
+  scapulaR: ProjectedPoint;
+  skinBounds: BoundingBox2D;
+  skeletonBounds: BoundingBox2D;
+  skinSlices: SkinSliceWidths;
+}
+
+export interface ProjectedJointPin {
+  id: string;
+  boneId: WholeBodyJointId;
+  x: number;
+  y: number;
+  label: string;
+}
+
+export interface ProjectedStageOverlay {
+  width: number;
+  height: number;
+  landmarks: ProjectedRigLandmarks;
+  pins: ProjectedJointPin[];
+  crownY: number;
+  solesY: number;
+  centerX: number;
+  umbilicusY: number;
+  vitruvianRadius: number;
+  yawDeg: number;
+  pitchDeg: number;
 }

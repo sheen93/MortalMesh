@@ -228,7 +228,7 @@ export function CodexWorkspace({
               </span>
             )}
 
-            <CodexCarnisLaunchButton region="shoulder-arm" plate="plate-1" />
+            <CodexCarnisLaunchButton />
 
             <button
               type="button"

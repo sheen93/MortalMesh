@@ -1,7 +1,5 @@
 export interface CodexCarnisLaunchParams {
-  region?: string;
-  plate?: string;
-  angle?: string;
+  joint?: string;
   launchedFrom?: string;
   absolute?: boolean;
 }
@@ -36,12 +34,11 @@ export function isInstalledPwaMode(): boolean {
 
 export function buildCodexCarnisUrl(params: CodexCarnisLaunchParams = {}): string {
   const sp = new URLSearchParams();
-  sp.set('region', params.region ?? 'shoulder-arm');
-  sp.set('plate', params.plate ?? 'plate-1');
-  if (params.angle) sp.set('angle', params.angle);
+  if (params.joint) sp.set('joint', params.joint);
   if (params.launchedFrom) sp.set('launchedFrom', params.launchedFrom);
 
-  const relative = `/codex-carnis?${sp.toString()}`;
+  const qs = sp.toString();
+  const relative = qs ? `/codex-carnis?${qs}` : '/codex-carnis';
   if (!params.absolute) return relative;
 
   const customOrigin = process.env.NEXT_PUBLIC_CODEX_CARNIS_ORIGIN?.trim();

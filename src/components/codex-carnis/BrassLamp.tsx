@@ -1,42 +1,52 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Sun, RotateCcw } from '@/components/codex-carnis/CodexIcons';
+import { RotateCcw, Sun } from '@/components/codex-carnis/CodexIcons';
 import { studioFoley } from '@/lib/codex-carnis/audioFoley';
-import type { LampState } from '@/types/codexCarnis';
+import type { StudyLightState } from '@/types/codexCarnis';
 
 interface BrassLampProps {
-  lamp: LampState;
-  onChange: (next: LampState) => void;
+  lamp: StudyLightState;
+  onChange: (next: StudyLightState) => void;
   stageRectRef: React.RefObject<HTMLDivElement | null>;
+  onDragActiveChange?: (dragging: boolean) => void;
 }
 
-const PARKED_POS = { x: 890, y: 110 };
+export const DEFAULT_STUDY_LIGHT_POS = { nx: 0.82, ny: 0.16 };
 
-export function BrassLamp({ lamp, onChange, stageRectRef }: BrassLampProps) {
+export function BrassLamp({
+  lamp,
+  onChange,
+  stageRectRef,
+  onDragActiveChange,
+}: BrassLampProps) {
   const [dragging, setDragging] = useState(false);
+
+  if (!lamp.active) return null;
 
   function updateFromClient(clientX: number, clientY: number) {
     const el = stageRectRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const nx = Math.max(40, Math.min(960, ((clientX - rect.left) / rect.width) * 1000));
-    const ny = Math.max(40, Math.min(960, ((clientY - rect.top) / rect.height) * 1000));
-    const nearCorner = Math.hypot(nx - PARKED_POS.x, ny - PARKED_POS.y) < 55;
+    const nx = Math.max(0.06, Math.min(0.94, (clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.max(0.06, Math.min(0.92, (clientY - rect.top) / Math.max(1, rect.height)));
     onChange({
-      x: nearCorner ? PARKED_POS.x : Math.round(nx),
-      y: nearCorner ? PARKED_POS.y : Math.round(ny),
-      active: !nearCorner,
+      active: true,
+      nx: Number(nx.toFixed(3)),
+      ny: Number(ny.toFixed(3)),
     });
   }
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDragging(true);
-    if (!lamp.active) {
-      studioFoley.playBrassClick();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events in headless environments
     }
+    setDragging(true);
+    onDragActiveChange?.(true);
+    studioFoley.playBrassClick();
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
@@ -45,78 +55,96 @@ export function BrassLamp({ lamp, onChange, stageRectRef }: BrassLampProps) {
     updateFromClient(e.clientX, e.clientY);
   }
 
-  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+  function endDrag(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragging) return;
     e.stopPropagation();
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    setDragging(false);
-    if (!lamp.active) {
-      studioFoley.playBrassClick();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore stale release
     }
+    setDragging(false);
+    onDragActiveChange?.(false);
   }
 
   function handlePark() {
     studioFoley.playBrassClick();
-    onChange({ x: PARKED_POS.x, y: PARKED_POS.y, active: false });
+    onChange({
+      active: true,
+      nx: DEFAULT_STUDY_LIGHT_POS.nx,
+      ny: DEFAULT_STUDY_LIGHT_POS.ny,
+    });
   }
 
-  const azDeg = Math.round((Math.atan2(lamp.y - 500, lamp.x - 500) * 180) / Math.PI);
+  const azDeg = Math.round(
+    (Math.atan2(lamp.ny - 0.5, lamp.nx - 0.5) * 180) / Math.PI,
+  );
 
   return (
-    <div className="pointer-events-none absolute inset-0">
-      {/* Subtle raking-light direction ray when active */}
-      {lamp.active && (
-        <svg viewBox="0 0 1000 1000" className="pointer-events-none absolute inset-0 h-full w-full">
-          <line
-            x1={lamp.x}
-            y1={lamp.y}
-            x2={500}
-            y2={500}
-            stroke="rgba(181, 148, 91, 0.42)"
-            strokeWidth={1.6}
-            strokeDasharray="6 6"
-          />
-        </svg>
-      )}
+    <div
+      data-testid="study-light-overlay"
+      className="pointer-events-none absolute inset-0 z-20"
+    >
+      {/* Subtle raking-light direction ray */}
+      <svg
+        data-testid="study-light-ray"
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      >
+        <line
+          x1={lamp.nx * 1000}
+          y1={lamp.ny * 1000}
+          x2={500}
+          y2={500}
+          stroke="var(--cc-brass)"
+          strokeOpacity={0.48}
+          strokeWidth={1.6}
+          strokeDasharray="6 6"
+        />
+      </svg>
 
-      {/* Draggable Brass Sun Handle */}
+      {/* Draggable Antiqued Brass Sun Puck */}
       <div
+        data-testid="study-light-puck"
+        data-nx={lamp.nx}
+        data-ny={lamp.ny}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         onDoubleClick={handlePark}
-        title="Drag Brass Lamp to sweep raking light. Double-click or drag to corner magnet for neutral study light."
-        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 transition-shadow ${
-          dragging ? 'cursor-grabbing scale-110' : 'cursor-grab'
+        title="Drag Study Light puck to sweep 3D raking key light & Notan shadow terminator. Double-click to reset."
+        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 select-none transition-transform ${
+          dragging ? 'scale-110 cursor-grabbing' : 'cursor-grab'
         }`}
         style={{
-          left: `${lamp.x / 10}%`,
-          top: `${lamp.y / 10}%`,
+          left: `${lamp.nx * 100}%`,
+          top: `${lamp.ny * 100}%`,
+          touchAction: 'none',
         }}
       >
-        <div
-          className={`flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-xl transition ${
-            lamp.active
-              ? 'border-amber-spiral bg-brass-aged text-walnut-deep shadow-[0_0_24px_rgba(201,139,50,0.65)]'
-              : 'border-brass-aged/80 bg-walnut-deep/90 text-brass-aged hover:bg-walnut-deep'
-          }`}
-        >
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#D4AF6A] bg-[#C98B32] text-[#1E1710] shadow-[0_0_24px_rgba(201,139,50,0.65)]">
           <Sun className="h-5 w-5" />
         </div>
 
-        <div className="glass-pill mt-1 flex items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9px] text-vellum-warm">
-          <span>{lamp.active ? `RAKE ${azDeg}°` : 'STUDY LIGHT'}</span>
-          {lamp.active && (
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={handlePark}
-              title="Return to corner magnet"
-              className="text-brass-aged hover:text-vellum-warm"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          )}
+        <div className="glass-pill mt-1 flex items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[#F5EEDD] shadow-md">
+          <span>RAKE {azDeg}°</span>
+          <button
+            type="button"
+            data-testid="study-light-reset-btn"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePark();
+            }}
+            title="Reset Study Light to neutral studio rake"
+            className="text-[#E6C584] hover:text-white"
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+          </button>
         </div>
       </div>
     </div>
