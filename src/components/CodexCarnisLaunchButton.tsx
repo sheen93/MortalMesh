@@ -101,6 +101,8 @@ export function CodexCarnisLaunchButton({
   return (
     <a
       href={relativeHref}
+      target="_blank"
+      rel="noopener noreferrer"
       data-testid="codex-carnis-launch-btn"
       data-launch-mode="in-browser"
       title="Open Codex Carnis interactive parchment plates & 2-layer 3D Écorché"
