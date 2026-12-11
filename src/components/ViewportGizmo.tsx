@@ -350,6 +350,7 @@ export function ViewportGizmo({
         <div
           role="region"
           aria-label="3D Viewport Orientation Cube"
+          data-tour="viewcube"
           onPointerMove={handleStagePointerMove}
           onPointerUp={(event) => {
             event.stopPropagation();
@@ -505,6 +506,7 @@ export function ViewportGizmo({
           <button
             type="button"
             data-testid="compact-camera-trigger"
+            data-tour="camera-lens-pill"
             aria-expanded={compactCameraOpen}
             aria-label="Camera perspective options"
             onClick={() => {
@@ -579,6 +581,7 @@ export function ViewportGizmo({
               <button
                 key={pill.id}
                 type="button"
+                data-tour={pill.id === 'fisheye' ? 'lens-fisheye' : undefined}
                 aria-pressed={isSelected}
                 title={pill.description}
                 onClick={() => handleSelectPresetClick(pill.id)}
@@ -664,6 +667,7 @@ export function ViewportGizmo({
                 <button
                   key={pill.id}
                   type="button"
+                  data-tour={pill.id === 'fisheye' ? 'lens-fisheye' : undefined}
                   aria-pressed={isSelected}
                   onClick={() => handleSelectPresetClick(pill.id)}
                   className={`h-7 rounded-lg font-mono text-[10px] font-semibold transition-colors ${

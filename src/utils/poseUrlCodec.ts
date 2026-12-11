@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HAND_GESTURE_BY_ID, buildHandGestureBones } from '@/data/handGestures';
 import { clampJointAngles, getJointSpec } from '@/data/jointLimits';
 import {
-  isTutorialDrillId,
+  resolveTutorialDrillId,
   type TutorialDrillId,
 } from '@/data/appTutorialCurriculum';
 import {
@@ -599,12 +599,13 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
   if (mode === 'tutorial') {
     const rawDrill = params.get('drill');
     if (rawDrill !== null) {
-      if (!isTutorialDrillId(rawDrill)) {
+      const resolvedDrill = resolveTutorialDrillId(rawDrill);
+      if (!resolvedDrill) {
         return { kind: 'invalid', error: `Unknown tutorial step "${rawDrill}"` };
       }
       return {
         kind: 'tutorial',
-        drillId: rawDrill,
+        drillId: resolvedDrill,
       };
     }
     return {
@@ -651,12 +652,13 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
 
     const rawDrill = params.get('drill');
     if (rawDrill !== null) {
-      if (!isTutorialDrillId(rawDrill)) {
+      const resolvedDrill = resolveTutorialDrillId(rawDrill);
+      if (!resolvedDrill) {
         return { kind: 'invalid', error: `Unknown tutorial step "${rawDrill}"` };
       }
       return {
         kind: 'tutorial',
-        drillId: rawDrill,
+        drillId: resolvedDrill,
       };
     }
 

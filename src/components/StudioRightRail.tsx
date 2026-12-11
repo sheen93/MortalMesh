@@ -404,6 +404,7 @@ export function StudioRightRail({
                   <button
                     type="button"
                     data-lighting-subtab="lighting"
+                    data-tour="lighting-subtab-lighting"
                     aria-pressed={lightingSubTab === 'lighting'}
                     onClick={() => setLightingSubTab('lighting')}
                     className={`flex items-center justify-center gap-1 rounded-[7px] px-2 py-1 text-[10.5px] font-medium transition-all ${
@@ -418,6 +419,7 @@ export function StudioRightRail({
                   <button
                     type="button"
                     data-lighting-subtab="drawing"
+                    data-tour="lighting-subtab-drawing"
                     aria-pressed={lightingSubTab === 'drawing'}
                     onClick={() => setLightingSubTab('drawing')}
                     className={`flex items-center justify-center gap-1 rounded-[7px] px-2 py-1 text-[10.5px] font-medium transition-all ${
@@ -463,6 +465,7 @@ export function StudioRightRail({
                     <div className={`border-t pt-2 space-y-2 ${ui.hairline}`}>
                       <ToggleSwitch
                         id="rail-notan-toggle"
+                        dataTour="toggle-notan"
                         label="2-Value Shadow (Notan)"
                         checked={keyLight.notanEnabled}
                         onChange={() =>
@@ -592,6 +595,9 @@ export function StudioRightRail({
                               key={styleId}
                               type="button"
                               data-drawing-style={styleId}
+                              data-tour={
+                                styleId === 'comic-ink' ? 'shader-comic-ink' : undefined
+                              }
                               aria-pressed={active}
                               title={meta.description}
                               onClick={() =>
@@ -620,6 +626,9 @@ export function StudioRightRail({
                               key={opt.id}
                               type="button"
                               data-constructive-mode={opt.id}
+                              data-tour={
+                                opt.id === 'overlay' ? 'toggle-constructive' : undefined
+                              }
                               aria-pressed={active}
                               title={opt.title}
                               onClick={() =>
@@ -746,6 +755,7 @@ export function StudioRightRail({
               <div className="space-y-2.5">
                 <ToggleSwitch
                   id="rail-head-ruler-toggle"
+                  dataTour="toggle-head-ruler"
                   label="Head-Unit Ruler"
                   checked={showHeadRuler}
                   onChange={onToggleHeadRuler}
@@ -1003,6 +1013,7 @@ export function StudioRightRail({
       >
         <button
           type="button"
+          data-tour="rail-physics"
           onClick={() => onToggleTab('physics')}
           title="Physics & Floor"
           aria-label="Physics & Floor"
@@ -1026,6 +1037,7 @@ export function StudioRightRail({
 
         <button
           type="button"
+          data-tour="rail-lighting"
           onClick={() => onToggleTab('lighting')}
           title="Lighting & Value"
           aria-label="Studio Lighting"
@@ -1049,6 +1061,7 @@ export function StudioRightRail({
 
         <button
           type="button"
+          data-tour="rail-guides"
           onClick={() => onToggleTab('guides')}
           title="Guides & Ref"
           aria-label="Guides & Ref"
@@ -1072,6 +1085,7 @@ export function StudioRightRail({
 
         <button
           type="button"
+          data-tour="rail-theme"
           onClick={() => onToggleTab('theme')}
           title={`Studio Theme (${theme.label})`}
           aria-label="Studio Theme"

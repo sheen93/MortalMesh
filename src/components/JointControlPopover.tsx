@@ -376,6 +376,7 @@ export function JointControlPopover({
                           type="button"
                           role="tab"
                           data-testid={`hand-tab-${tab.id}`}
+                          data-tour={tab.id === 'wrist' ? 'popover-tab-wrist' : undefined}
                           aria-selected={active}
                           onClick={() => setHandTab(tab.id)}
                           className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
@@ -577,6 +578,13 @@ export function JointControlPopover({
                         key={gesture.id}
                         type="button"
                         data-hand-gesture={gesture.id}
+                        data-tour={
+                          gesture.id === 'peace'
+                            ? 'gesture-peace'
+                            : gesture.id === 'fist'
+                              ? 'gesture-fist'
+                              : undefined
+                        }
                         aria-pressed={isSelected}
                         title={gesture.description}
                         onClick={() => onApplyHandGesture(handSide, gesture.id)}
@@ -957,6 +965,7 @@ export function JointControlPopover({
                       type="button"
                       role="tab"
                       data-testid={`hand-tab-${tab.id}`}
+                      data-tour={tab.id === 'wrist' ? 'popover-tab-wrist' : undefined}
                       aria-selected={active}
                       onClick={() => setHandTab(tab.id)}
                       className={`rounded-md py-1 text-[10.5px] font-medium transition-colors ${
@@ -1026,6 +1035,13 @@ export function JointControlPopover({
                         key={gesture.id}
                         type="button"
                         data-hand-gesture={gesture.id}
+                        data-tour={
+                          gesture.id === 'peace'
+                            ? 'gesture-peace'
+                            : gesture.id === 'fist'
+                              ? 'gesture-fist'
+                              : undefined
+                        }
                         aria-pressed={isSelected}
                         title={gesture.description}
                         onClick={() => onApplyHandGesture(handSide, gesture.id)}

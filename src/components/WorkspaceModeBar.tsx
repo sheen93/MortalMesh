@@ -64,6 +64,7 @@ export function WorkspaceModeBar({
             aria-selected={active}
             aria-pressed={active}
             data-testid={`tier-btn-${opt.id}`}
+            data-tour={`tab-${opt.id}`}
             title={opt.title}
             onClick={() => onSelectTier(opt.id)}
             className={`flex items-center gap-0.5 sm:gap-1 rounded-[9px] px-1.5 py-1 text-[9.5px] max-[380px]:px-1 max-[380px]:text-[9px] sm:px-2.5 sm:text-[11px] font-semibold whitespace-nowrap transition-all duration-150 ${

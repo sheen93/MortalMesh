@@ -285,6 +285,8 @@ export function FloatingSidebar({
       >
         <button
           type="button"
+          data-testid="sidebar-toggle-btn"
+          data-tour="sidebar-toggle"
           onClick={() => onToggleOpen(true)}
           aria-expanded={false}
           aria-controls="sidebar-controls-panel"
@@ -585,6 +587,11 @@ export function FloatingSidebar({
                                         key={item.id}
                                         type="button"
                                         data-model-id={item.id}
+                                        data-tour={
+                                          item.id === 'z-anatomy'
+                                            ? 'model-ecorche'
+                                            : undefined
+                                        }
                                         disabled={fig.locked}
                                         aria-pressed={selectedModel}
                                         title={
@@ -698,6 +705,7 @@ export function FloatingSidebar({
                               <button
                                 type="button"
                                 data-testid="proportions-toggle"
+                                data-tour="proportions-head-toggle"
                                 aria-expanded={isProportionsOpen}
                                 onClick={() =>
                                   setIsProportionsOpen((prev) => !prev)
@@ -724,7 +732,10 @@ export function FloatingSidebar({
                               </button>
 
                               {isProportionsOpen && (
-                                <div className="mt-1.5 space-y-2 px-0.5 pb-1">
+                                <div
+                                  data-tour="proportions-expanded"
+                                  className="mt-1.5 space-y-2 px-0.5 pb-1"
+                                >
                                   <div className="flex items-center gap-1">
                                     {PROPORTION_PRESET_ORDER.map((presetId) => {
                                       const preset =
@@ -918,6 +929,7 @@ export function FloatingSidebar({
                                       <ToggleSwitch
                                         id={`planar-head-${fig.id}`}
                                         testId="anatomy-planar-head-toggle"
+                                        dataTour="planar-head-toggle"
                                         label="Planar Head"
                                         description="Asaro facial planes, SCM, trapezius & clavicles"
                                         checked={Boolean(fig.planarHeadEnabled)}
@@ -1031,6 +1043,11 @@ export function FloatingSidebar({
                               key={preset.id}
                               type="button"
                               data-testid={`z-anatomy-preset-${preset.id}`}
+                              data-tour={
+                                preset.id === 'xray-muscles'
+                                  ? 'anatomy-preset-xray'
+                                  : undefined
+                              }
                               disabled={isLocked}
                               aria-pressed={isActivePreset}
                               onClick={() => onApplyZAnatomyPreset(preset.id)}
@@ -1130,6 +1147,11 @@ export function FloatingSidebar({
                             <input
                               id={`z-layer-slider-${layerKey}`}
                               data-testid={`z-layer-slider-${layerKey}`}
+                              data-tour={
+                                layerKey === 'muscle_flexor'
+                                  ? 'anatomy-layer-flexors'
+                                  : undefined
+                              }
                               type="range"
                               aria-label={`${meta.label} opacity`}
                               min={0}
@@ -1234,6 +1256,7 @@ export function FloatingSidebar({
             <button
               type="button"
               data-testid="open-photo-to-pose-btn"
+              data-tour="photo-to-pose-btn"
               onClick={onOpenPhotoToPose}
               title="Reconstruct 3D pose & hand gestures directly from a reference photo (100% on-device)"
               className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors ${ui.pillButton}`}
@@ -1257,6 +1280,7 @@ export function FloatingSidebar({
                 <SearchIcon className={`h-3.5 w-3.5 shrink-0 ${ui.textMuted}`} />
                 <input
                   type="text"
+                  data-tour="pose-search-or-preset"
                   value={poseQuery}
                   onChange={(event) => setPoseQuery(event.target.value)}
                   onKeyDown={(event) => {
@@ -1396,6 +1420,7 @@ export function FloatingSidebar({
             <div className={`border-t pt-2.5 ${ui.hairline}`}>
               <button
                 type="button"
+                data-tour="dock-mirror"
                 disabled={isLocked}
                 onClick={onMirrorPose}
                 title={

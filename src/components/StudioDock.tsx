@@ -14,6 +14,7 @@ import type {
 import {
   CameraIcon,
   ChevronDownIcon,
+  CompassIcon,
   HelpCircleIcon,
   JointNodesIcon,
   LayersIcon,
@@ -22,7 +23,6 @@ import {
   RedoIcon,
   RotateCcwIcon,
   SegmentedControl,
-  SparklesIcon,
   ToggleSwitch,
   UndoIcon,
   UnlockIcon,
@@ -380,6 +380,7 @@ export function StudioDock({
           <button
             type="button"
             data-testid="ik-lock-body-toggle"
+            data-tour="dock-lock-body"
             aria-pressed={ikLockBody}
             title={
               ikLockBody
@@ -421,6 +422,7 @@ export function StudioDock({
               <button
                 key={modeOpt.id}
                 type="button"
+                data-tour={`dock-mode-${modeOpt.id}`}
                 aria-pressed={isSelected}
                 title={modeOpt.title}
                 onClick={() => onChangeControlMode(modeOpt.id)}
@@ -491,6 +493,7 @@ export function StudioDock({
 
           <button
             type="button"
+            data-tour="dock-move"
             disabled={activeMannequinLocked}
             aria-pressed={!activeMannequinLocked && moveBodyEnabled}
             title="Toggle world body translation gizmo (G)"
@@ -546,6 +549,7 @@ export function StudioDock({
         >
           <button
             type="button"
+            data-tour="dock-undo"
             disabled={!canUndo}
             aria-label="Undo pose edit"
             title="Undo (Ctrl+Z)"
@@ -576,6 +580,7 @@ export function StudioDock({
 
           <button
             type="button"
+            data-tour="dock-reset"
             disabled={activeMannequinLocked}
             title="Reset active figure to T-Pose"
             onClick={() => {
@@ -605,6 +610,7 @@ export function StudioDock({
         >
           <button
             type="button"
+            data-tour="dock-snapshot"
             aria-expanded={isSnapshotOpen}
             title="Export PNG Snapshot"
             onClick={onToggleSnapshot}
@@ -619,9 +625,10 @@ export function StudioDock({
           <button
             type="button"
             data-testid="dock-tutorial-btn"
-            aria-label="Interactive Tutorial"
+            data-tour="dock-help"
+            aria-label="Studio Manual and Interactive Tour"
             aria-expanded={isStudioHelpOpen && studioHelpTab === 'tutorial'}
-            title={`Interactive Tutorial (${completedTutorialCount}/${totalTutorialCount})`}
+            title={`Studio Manual & Tour (${completedTutorialCount}/${totalTutorialCount})`}
             onClick={() => onOpenStudioHelp('tutorial')}
             className={`relative hidden sm:flex ${dockIconBox} items-center justify-center rounded-xl transition-all duration-150 ${
               isStudioHelpOpen && studioHelpTab === 'tutorial'
@@ -629,11 +636,13 @@ export function StudioDock({
                 : ui.dockButton
             }`}
           >
-            <SparklesIcon className="h-3.5 w-3.5" />
+            <CompassIcon className="h-3.5 w-3.5" />
             {completedTutorialCount < totalTutorialCount && (
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+                className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${
+                  studioTheme === 'light' ? 'bg-[#B45309]' : 'bg-[#E5A93C]'
+                }`}
               />
             )}
           </button>
@@ -641,9 +650,10 @@ export function StudioDock({
           <button
             type="button"
             data-testid="dock-shortcuts-btn"
+            data-tour={viewport.isMobile ? 'dock-help' : undefined}
             aria-label={
               viewport.isMobile
-                ? 'Tutorial and keyboard shortcuts'
+                ? 'Studio Manual and keyboard shortcuts'
                 : 'Keyboard shortcuts'
             }
             aria-expanded={
@@ -652,7 +662,7 @@ export function StudioDock({
             }
             title={
               viewport.isMobile
-                ? 'Tutorial & Keyboard Shortcuts (?)'
+                ? 'Studio Manual & Shortcuts (?)'
                 : 'Keyboard Shortcuts (?)'
             }
             onClick={() => onOpenStudioHelp('shortcuts')}
@@ -667,7 +677,9 @@ export function StudioDock({
               <span
                 data-testid="dock-tutorial-dot"
                 aria-hidden="true"
-                className="sm:hidden absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+                className={`sm:hidden absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${
+                  studioTheme === 'light' ? 'bg-[#B45309]' : 'bg-[#E5A93C]'
+                }`}
               />
             )}
           </button>

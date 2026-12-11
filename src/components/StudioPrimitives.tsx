@@ -269,6 +269,25 @@ export function SparklesIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
   );
 }
 
+export function CompassIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="m10.35 5.65-1.3 3.4-3.4 1.3 1.3-3.4 3.4-1.3Z" />
+      <circle cx="8" cy="8" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function OrbitIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
   return (
     <svg
@@ -1287,6 +1306,7 @@ export function BookOpenIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
 interface ToggleSwitchProps {
   id?: string;
   testId?: string;
+  dataTour?: string;
   label: string;
   description?: string;
   checked: boolean;
@@ -1298,6 +1318,7 @@ interface ToggleSwitchProps {
 export function ToggleSwitch({
   id,
   testId,
+  dataTour,
   label,
   description,
   checked,
@@ -1310,6 +1331,7 @@ export function ToggleSwitch({
     <button
       id={id}
       data-testid={testId}
+      data-tour={dataTour}
       type="button"
       role="switch"
       aria-checked={checked}

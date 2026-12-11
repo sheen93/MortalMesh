@@ -161,6 +161,7 @@ export function CodexWorkspace({
               role="tab"
               aria-selected={activeView === 'chapters' || activeView === 'sheets'}
               data-testid="codex-tab-chapters"
+              data-tour="codex-subtab-chapters"
               onClick={() => selectPrimarySubTab('chapters')}
               className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'chapters' || activeView === 'sheets'
@@ -177,6 +178,7 @@ export function CodexWorkspace({
               role="tab"
               aria-selected={activeView === 'gym'}
               data-testid="codex-tab-gym"
+              data-tour="codex-subtab-gym"
               onClick={() => selectPrimarySubTab('gym')}
               className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'gym' ? ui.segmentedItemActive : ui.segmentedItem
@@ -191,6 +193,7 @@ export function CodexWorkspace({
               role="tab"
               aria-selected={activeView === 'studies'}
               data-testid="codex-tab-studies"
+              data-tour="codex-subtab-studies"
               onClick={() => selectPrimarySubTab('studies')}
               className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'studies'

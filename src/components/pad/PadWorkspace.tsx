@@ -1056,6 +1056,7 @@ export function PadWorkspace({
             key={t.id}
             type="button"
             data-testid={`pad-tool-${t.id}`}
+            data-tour={t.id === 'pencil' ? 'pad-tool-pencil' : undefined}
             aria-label={t.label}
             aria-pressed={selected}
             title={t.label}
@@ -1176,6 +1177,7 @@ export function PadWorkspace({
               <button
                 type="button"
                 data-testid="pad-export-btn"
+                data-tour="pad-export-btn"
                 aria-label="Export study"
                 aria-expanded={isExportOpen}
                 onClick={() => {
@@ -1257,6 +1259,7 @@ export function PadWorkspace({
                 <button
                   type="button"
                   data-testid="pad-xray-check-btn"
+                  data-tour="pad-xray-btn"
                   aria-pressed={isPadVellum ? vellumXRayActive : xRayConfig.active}
                   onClick={() => void handleToggleXRayCheck()}
                   className={`flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap ${
@@ -1396,6 +1399,7 @@ export function PadWorkspace({
               <button
                 type="button"
                 data-testid="pad-xray-check-btn"
+                data-tour="pad-xray-btn"
                 aria-pressed={isPadVellum ? vellumXRayActive : xRayConfig.active}
                 onClick={() => void handleToggleXRayCheck()}
                 className={`flex items-center gap-1 rounded-lg px-2 lg:px-2.5 py-1 text-[10.5px] font-semibold whitespace-nowrap ${
@@ -1430,6 +1434,7 @@ export function PadWorkspace({
               <button
                 type="button"
                 data-testid="pad-export-btn"
+                data-tour="pad-export-btn"
                 aria-expanded={isExportOpen}
                 onClick={() => {
                   setIsBrushPopoverOpen(false);
@@ -1596,6 +1601,7 @@ export function PadWorkspace({
                 <button
                   type="button"
                   data-testid="xray-score-eye-btn"
+                  data-tour="pad-score-eye-btn"
                   disabled={eyeScoringBusy}
                   onClick={() => void handleScoreMyEye()}
                   className={`flex items-center gap-1 rounded-md px-1.5 sm:px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
@@ -1625,7 +1631,7 @@ export function PadWorkspace({
           )}
 
           {/* Pure Drawing Canvas Rect + Floating Layer Pill & Corner Zoom Pill */}
-          <div ref={canvasBoxRef} className="relative flex-1 min-w-0 min-h-0">
+          <div ref={canvasBoxRef} data-tour="pad-canvas" className="relative flex-1 min-w-0 min-h-0">
             <PadCanvas
               document={doc}
               activeLayer={activeLayer}
@@ -1673,6 +1679,7 @@ export function PadWorkspace({
               <button
                 type="button"
                 data-testid="pad-floating-layer-pill"
+                data-tour="pad-layer-pill"
                 data-active-layer={activeLayer}
                 data-layer-switching={isLayerSwitchingAnim ? 'true' : 'false'}
                 aria-expanded={isLayersPopoverOpen}

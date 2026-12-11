@@ -32,7 +32,10 @@ import {
   type GymSessionConfig,
   type GymStepTransitionPayload,
 } from '@/components/school/GestureGym';
-import { TutorialOverlayBar } from '@/components/school/TutorialOverlayBar';
+import {
+  TutorialCoachOverlay,
+  type BoneViewportProjection,
+} from '@/components/school/TutorialCoachOverlay';
 import {
   ShortcutsModal,
   type StudioHelpTab,
@@ -223,6 +226,7 @@ import {
   cloneZAnatomy6Layers,
   createInitialMannequin,
   DEFAULT_Z_ANATOMY_6_LAYERS,
+  detectMatchingZAnatomyPreset,
   MAX_MANNEQUINS,
   pickNextFinish,
   pickNextSpawnOffset,
@@ -323,6 +327,7 @@ interface TutorialInteractionSignals {
   lightingPresetChanged: boolean;
   proportionOrMassChanged: boolean;
   anatomyOrStyleChanged: boolean;
+  flexorLayerAdjusted: boolean;
   photoToPoseOrRefOpened: boolean;
   padZoomUsed: boolean;
   padLassoUsed: boolean;
@@ -343,6 +348,7 @@ const DEFAULT_TUTORIAL_SIGNALS: TutorialInteractionSignals = {
   lightingPresetChanged: false,
   proportionOrMassChanged: false,
   anatomyOrStyleChanged: false,
+  flexorLayerAdjusted: false,
   photoToPoseOrRefOpened: false,
   padZoomUsed: false,
   padLassoUsed: false,
@@ -2167,6 +2173,9 @@ export default function HomePage() {
         })
       );
       markTutorialSignal('anatomyOrStyleChanged');
+      if (layerKey === 'muscle_flexor') {
+        markTutorialSignal('flexorLayerAdjusted');
+      }
     },
     [activeMannequin, markTutorialSignal]
   );
@@ -3313,7 +3322,10 @@ export default function HomePage() {
       });
       setKeyLight(lit);
 
-      setControlMode(drillId === 'ik-chest-head-lock' ? 'ik' : 'fk');
+      setControlMode('fk');
+      setSelectedBoneName(null);
+      setSelectedIKHandle(null);
+      setActiveHandGestureId(null);
       setIkPinFeet(true);
       setIkLockBody(false);
       setJointsDisplay('core');
@@ -3343,7 +3355,7 @@ export default function HomePage() {
         pendingCameraRestoreRef.current = view;
       }
 
-      if (drill.surface === 'pad') {
+      if (drill.initialSurface === 'pad') {
         const nextPadLayout: PadLayoutMode =
           drill.padLayout === 'vellum'
             ? 'vellum'
@@ -3395,9 +3407,15 @@ export default function HomePage() {
       const next = [...prev, drillId];
       saveCompletedTutorialDrills(next);
       const drill = getTutorialDrill(drillId);
-      showToast(`Step ${drill.index} complete!`, 'success');
+      showToast(`Module ${drill.code} complete`, 'success');
       return next;
     });
+  }, [showToast]);
+
+  const handleResetTutorialProgress = useCallback(() => {
+    setCompletedTutorialIds([]);
+    saveCompletedTutorialDrills([]);
+    showToast('Tutorial progress cleared', 'success');
   }, [showToast]);
 
   const handleGetSpatialEyeMetrics = useCallback(
@@ -4317,18 +4335,13 @@ export default function HomePage() {
     exitSandboxAndRestore('Returned to Living Machine Codex', 'codex');
   }, [exitSandboxAndRestore]);
 
-  const handleResetTutorialDrill = useCallback(() => {
-    if (!activeTutorialDrillId) return;
-    launchTutorialDrill(activeTutorialDrillId);
-  }, [activeTutorialDrillId, launchTutorialDrill]);
-
   const handleNextTutorialDrill = useCallback(() => {
     if (!activeTutorialDrillId) return;
     const nextDrill = getNextTutorialDrill(activeTutorialDrillId);
     if (nextDrill) {
       launchTutorialDrill(nextDrill.id);
     } else {
-      exitSandboxAndRestore('App Tutorial complete!');
+      exitSandboxAndRestore('Studio tour complete');
     }
   }, [activeTutorialDrillId, launchTutorialDrill, exitSandboxAndRestore]);
 
@@ -4570,176 +4583,56 @@ export default function HomePage() {
     showToast,
   ]);
 
-  const handleTutorialHelperAction = useCallback(
-    (variant: 'primary' | 'secondary') => {
-      const drillId = activeTutorialDrillIdRef.current;
-      if (!drillId) return;
+  const projectBoneToViewport = useCallback(
+    (boneName: string): BoneViewportProjection | null => {
+      const bridge = bridgesRef.current.get(activeMannequin.id);
+      const canvasEl = document.querySelector(
+        '[data-testid="studio-3d-pane"] canvas'
+      ) as HTMLCanvasElement | null;
+      if (!bridge || !canvasEl) return null;
 
-      if (drillId === 'fk-arc-hands') {
-        if (variant === 'primary') {
-          handleApplyHandGesture('r', 'peace');
-        } else {
-          commandSeqRef.current += 1;
-          setJointAngleCommand({
-            boneName: 'upperarm_r',
-            angles: { x: 18, y: 12, z: -26 },
-            seq: commandSeqRef.current,
-          });
-          markTutorialSignal('jointAdjusted');
-          showToast('Rotated upper arm in FK', 'success');
-        }
-        return;
-      }
+      const worldPos = bridge.getBoneWorldPosition(boneName);
+      if (!worldPos) return null;
 
-      if (drillId === 'ik-chest-head-lock') {
-        setControlMode('ik');
-        if (variant === 'primary') {
-          setIkLockBody(true);
-          setSelectedIKHandle('chest');
-          markTutorialSignal('ikLockBodyUsed');
-          markTutorialSignal('ikHandleInteracted');
-          commandSeqRef.current += 1;
-          setJointAngleCommand({
-            boneName: 'spine_02',
-            angles: { x: 14, y: 8, z: 0 },
-            seq: commandSeqRef.current,
-          });
-          markTutorialSignal('jointAdjusted');
-          showToast('Body Locked + Chest reticle flexed', 'success');
-        } else {
-          setIkLockBody(false);
-          setSelectedIKHandle('pelvis');
-          markTutorialSignal('ikHandleInteracted');
-          commandSeqRef.current += 1;
-          setJointAngleCommand({
-            boneName: 'thigh_l',
-            angles: { x: -32, y: 0, z: 4 },
-            seq: commandSeqRef.current,
-          });
-          markTutorialSignal('jointAdjusted');
-          showToast('Pelvis IK crouch previewed', 'success');
-        }
-        return;
-      }
+      const flip = workspaceTier === 'pad' && padFlipHorizontal;
+      const [proj] = bridge.projectWorldPoints(
+        [{ id: boneName, worldPos }],
+        flip
+      );
+      if (!proj) return null;
 
-      if (drillId === 'viewcube-fisheye') {
-        if (variant === 'primary') {
-          handleSelectCameraPreset('fisheye');
-          handleChangeLensCurvature(75);
-          showToast('Fisheye lens set to 75%', 'success');
-        } else {
-          cameraBridgeRef.current?.setView(
-            { position: [2.15, 0.58, 3.05], target: [0, 0.95, 0] },
-            true
-          );
-          markTutorialSignal('cameraChanged');
-          showToast('Snapped dynamic 3/4 low view', 'success');
-        }
-        return;
-      }
+      const rect = canvasEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
 
-      if (drillId === 'rembrandt-notan') {
-        if (variant === 'primary') {
-          handleSelectLightingPreset('chiaroscuro');
-          handleChangeKeyLight({ notanEnabled: true });
-          showToast('Chiaroscuro + 2-Value Notan enabled', 'success');
-        } else {
-          handleSelectLightingPreset('rembrandt');
-          setActiveRightRailTab('lighting');
-        }
-        return;
-      }
+      const x = rect.left + proj.screenX * rect.width;
+      const y = rect.top + proj.screenY * rect.height;
+      const inBounds =
+        proj.visible &&
+        x >= rect.left + 8 &&
+        x <= rect.right - 8 &&
+        y >= rect.top + 8 &&
+        y <= rect.bottom - 8;
 
-      if (drillId === 'proportions-ecorche') {
-        if (variant === 'primary') {
-          if (activeMannequin.modelId === 'z-anatomy') {
-            handleChangeMannequinModel(activeMannequin.id, 'mannequin-3');
-          }
-          handleApplyProportionPreset(activeMannequin.id, 'heroic');
-          handleApplyBodyMassPreset(activeMannequin.id, 'athletic');
-          setMannequins((prev) =>
-            prev.map((m) =>
-              m.id === activeMannequin.id
-                ? {
-                    ...m,
-                    planarHeadEnabled: true,
-                    muscleLayerEnabled: false,
-                  }
-                : m
-            )
-          );
-          handleFrameBust();
-          markTutorialSignal('proportionOrMassChanged');
-          showToast('Applied Heroic 8.5H + Athletic + Planar Head', 'success');
-        } else {
-          handleSwitchToSculptedEcorche();
-          handleChangeDrawing({ drawingStyle: 'comic-ink' });
-          markTutorialSignal('anatomyOrStyleChanged');
-          showToast('Switched to Écorché 6-Layer + Comic Ink', 'success');
-        }
-        return;
-      }
-
-      if (drillId === 'photo-pose-ref') {
-        if (variant === 'primary') {
-          handleOpenPhotoToPose(null);
-        } else {
-          setActiveRightRailTab('guides');
-          markTutorialSignal('photoToPoseOrRefOpened');
-        }
-        return;
-      }
-
-      if (drillId === 'pad-vellum-layers-zoom') {
-        padBridgeRef.current?.setZoom(1.75);
-        markTutorialSignal('padZoomUsed');
-        showToast('Vellum zoomed 175% (3D + 2D locked 1:1)', 'success');
-        return;
-      }
-
-      if (drillId === 'pad-lasso-xray-eye') {
-        padBridgeRef.current?.setXRayCheck({ active: true, source: 'skeleton' });
-        markTutorialSignal('padXRayUsed');
-        return;
-      }
-
-      if (drillId === 'export-psd-svg-timelapse') {
-        handleExportBlueprintSvg({ transparent: false });
-        return;
-      }
-
-      if (drillId === 'share-link-offline') {
-        if (variant === 'primary') {
-          void handleSharePoseLink();
-        } else {
-          markTutorialSignal('offlineChecked');
-          showToast(
-            pwa.offlineReady
-              ? 'Offline PWA cache ready'
-              : 'Caching offline assets locally',
-            'success'
-          );
-        }
-      }
+      return { x, y, visible: proj.visible, inBounds };
     },
-    [
-      activeMannequin.id,
-      handleApplyBodyMassPreset,
-      handleApplyHandGesture,
-      handleApplyProportionPreset,
-      handleChangeDrawing,
-      handleChangeKeyLight,
-      handleChangeLensCurvature,
-      handleExportBlueprintSvg,
-      handleFrameBust,
-      handleOpenPhotoToPose,
-      handleSelectCameraPreset,
-      handleSelectLightingPreset,
-      handleSharePoseLink,
-      markTutorialSignal,
-      pwa.offlineReady,
-      showToast,
-    ]
+    [activeMannequin.id, padFlipHorizontal, workspaceTier]
+  );
+
+  const handleCenterTutorialBoneView = useCallback(
+    (boneName: string) => {
+      const bridge = bridgesRef.current.get(activeMannequin.id);
+      if (!bridge || !cameraBridgeRef.current) return;
+      const worldPos = bridge.getBoneWorldPosition(boneName);
+      if (!worldPos) return;
+      cameraBridgeRef.current.setView(
+        {
+          position: [worldPos[0] + 0.14, worldPos[1] + 0.14, worldPos[2] + 2.65],
+          target: [worldPos[0], worldPos[1], worldPos[2]],
+        },
+        true
+      );
+    },
+    [activeMannequin.id]
   );
 
   const handleEscape = useCallback(() => {
@@ -4855,8 +4748,48 @@ export default function HomePage() {
 
   const handleSelectWorkspaceTier = useCallback(
     (nextTier: WorkspaceTier) => {
-      if (isSandboxModeRef.current) {
+      if (isSandboxModeRef.current && activeTutorialDrillIdRef.current === null) {
         exitSandboxAndRestore(undefined, nextTier);
+        return;
+      }
+
+      if (activeTutorialDrillIdRef.current !== null) {
+        setIsPoseLibraryOpen(false);
+        setIsPhotoToPoseOpen(false);
+        setIsSnapshotOpen(false);
+        setIsStudioHelpOpen(false);
+        setIsJointsPopoverOpen(false);
+        setActiveRightRailTab(null);
+        setIsHudMinimized(false);
+        setIsSidebarOpen(false);
+        handleCloseContextualPopover();
+        if (nextTier === 'pad') {
+          const nextPadLayout: PadLayoutMode = viewport.isMobile ? 'vellum' : 'split';
+          setPadLayoutOverride(nextPadLayout);
+          setSplitRatio(0.5);
+          setLeftHandedFlip(false);
+          setPadFlipHorizontal(false);
+          setVellumOpacity(0.35);
+          setVellumInteraction('draw');
+          setVellumXRayActive(false);
+          const padBridge = padBridgeRef.current;
+          if (padBridge) {
+            padBridge.clearPad(true);
+            padBridge.resetZoom();
+            padBridge.setTool('pencil');
+            padBridge.setActiveLayer('construction');
+            padBridge.setXRayCheck({ active: false });
+            padBridge.setLandmarkPinMode(false, null);
+          }
+          setWorkspaceTier('pad');
+        } else if (nextTier === 'codex') {
+          setPadLayoutOverride(null);
+          setCodexSubTab('chapters');
+          setWorkspaceTier('codex');
+        } else {
+          setPadLayoutOverride(null);
+          setWorkspaceTier('studio');
+        }
         return;
       }
 
@@ -4921,6 +4854,7 @@ export default function HomePage() {
       handleCloseContextualPopover,
       vellumXRayActive,
       shouldAutoCollapseSidebar,
+      viewport.isMobile,
     ]
   );
 
@@ -5333,8 +5267,6 @@ export default function HomePage() {
   const activeTutorialDrill = activeTutorialDrillId
     ? getTutorialDrill(activeTutorialDrillId)
     : null;
-  const isStudioTutorialActive = activeTutorialDrill?.surface === 'studio';
-  const isPadTutorialActive = activeTutorialDrill?.surface === 'pad';
   const isGestureGymActive = activeGymSession !== null;
   const isGymPadActive =
     activeGymSession !== null && activeGymSession.sketchMode === 'pad';
@@ -5351,33 +5283,23 @@ export default function HomePage() {
     viewport.isMobile &&
     activeCodexSession.pocketSurface === 'studio';
   const showPadWorkspace =
-    inPadTier || isPadTutorialActive || isGymPadActive || isCodexPadActive;
+    inPadTier || isGymPadActive || isCodexPadActive;
   const inPadVellum = showPadWorkspace && effectivePadLayout === 'vellum';
   const containStudioInPane =
     showPadWorkspace ||
-    isStudioTutorialActive ||
     isCodexStudioOnly ||
     isCodexLearnActive;
   const padHeaderHeightPx = viewport.isMobile ? 76 : 44;
-  const tutorialBarHeightPx = viewport.isMobile
-    ? isStudioTutorialActive
-      ? 52
-      : 48
-    : 44;
   const gymHudHeightPx = viewport.isMobile ? 96 : 58;
-  const activePadTopOffsetPx = isPadTutorialActive
-    ? padHeaderHeightPx + tutorialBarHeightPx
-    : isGymPadActive
-      ? gymHudHeightPx
-      : isCodexPadActive
-        ? padHeaderHeightPx + codexBarHeightPx
-        : isCodexLearnActive || isCodexStudioOnly
-          ? codexBarHeightPx
-          : showPadWorkspace
-            ? padHeaderHeightPx
-            : isStudioTutorialActive
-              ? tutorialBarHeightPx
-              : 0;
+  const activePadTopOffsetPx = isGymPadActive
+    ? gymHudHeightPx
+    : isCodexPadActive
+      ? padHeaderHeightPx + codexBarHeightPx
+      : isCodexLearnActive || isCodexStudioOnly
+        ? codexBarHeightPx
+        : showPadWorkspace
+          ? padHeaderHeightPx
+          : 0;
   const studioModeBarOffsetPx = 0;
   const vellumRightToolstripInsetPx = 0;
   const dockBottomOffsetPx = inPadVellum
@@ -5393,16 +5315,66 @@ export default function HomePage() {
     [inPadVellum, vellumZoomSync]
   );
 
+  const activeZAnatomyPreset = useMemo(
+    () =>
+      activeMannequin.modelId === 'z-anatomy'
+        ? detectMatchingZAnatomyPreset(
+            clampZAnatomy6Layers(
+              activeMannequin.zAnatomy6Layers,
+              activeMannequin.zAnatomyLayers
+            )
+          )
+        : null,
+    [
+      activeMannequin.modelId,
+      activeMannequin.zAnatomy6Layers,
+      activeMannequin.zAnatomyLayers,
+    ]
+  );
+
   const tutorialTelemetryBase = useMemo<
-    Omit<TutorialTelemetry, 'padTelemetry'>
+    Omit<TutorialTelemetry, 'padTelemetry' | 'domPresence'>
   >(
     () => ({
       ...tutorialSignals,
       controlMode,
+      ikLockBody,
+      selectedBoneName,
+      selectedIKHandle,
+      activeHandGestureId,
       activePreset,
       notanEnabled: keyLight.notanEnabled,
+      drawingStyle: drawing.drawingStyle,
+      constructiveMode: drawing.constructiveMode,
+      showHeadRuler,
+      isSidebarOpen,
+      activeRightRailTab,
+      activeModelId: activeMannequin.modelId,
+      planarHeadEnabled: Boolean(activeMannequin.planarHeadEnabled),
+      activeZAnatomyPreset,
+      workspaceTier,
+      codexSubTab,
     }),
-    [tutorialSignals, controlMode, activePreset, keyLight.notanEnabled]
+    [
+      tutorialSignals,
+      controlMode,
+      ikLockBody,
+      selectedBoneName,
+      selectedIKHandle,
+      activeHandGestureId,
+      activePreset,
+      keyLight.notanEnabled,
+      drawing.drawingStyle,
+      drawing.constructiveMode,
+      showHeadRuler,
+      isSidebarOpen,
+      activeRightRailTab,
+      activeMannequin.modelId,
+      activeMannequin.planarHeadEnabled,
+      activeZAnatomyPreset,
+      workspaceTier,
+      codexSubTab,
+    ]
   );
 
   useEffect(() => {
@@ -5521,10 +5493,14 @@ export default function HomePage() {
         toast={toast}
         studioTheme={studioTheme}
         topOffsetPx={
-          activePadTopOffsetPx > 0 ? activePadTopOffsetPx + 8 : undefined
+          activePadTopOffsetPx > 0
+            ? activePadTopOffsetPx + 8
+            : activeTutorialDrill
+              ? 92
+              : undefined
         }
       />
-      {!showPadWorkspace && !isStudioTutorialActive && !isCodexLabActive && (
+      {!showPadWorkspace && !isCodexLabActive && (
         <WorkspaceModeBar
           tier={workspaceTier}
           onSelectTier={handleSelectWorkspaceTier}
@@ -5594,6 +5570,7 @@ export default function HomePage() {
         completedDrillIds={completedTutorialIds}
         highlightedDrillId={highlightedDrillId}
         onStartDrill={launchTutorialDrill}
+        onResetProgress={handleResetTutorialProgress}
         onOpenCodex={() => {
           setIsStudioHelpOpen(false);
           setCodexSubTab('chapters');
@@ -5601,7 +5578,6 @@ export default function HomePage() {
         }}
       />
       {workspaceTier === 'codex' &&
-        !activeTutorialDrillId &&
         !activeGymSession &&
         !isCodexLabActive && (
           <CodexWorkspace
@@ -5766,16 +5742,23 @@ export default function HomePage() {
         }}
       />
       {activeTutorialDrill && (
-        <TutorialOverlayBar
+        <TutorialCoachOverlay
           drill={activeTutorialDrill}
           studioTheme={studioTheme}
-          topOffsetPx={isPadTutorialActive ? padHeaderHeightPx : 0}
-          barHeightPx={tutorialBarHeightPx}
+          completedDrillIds={completedTutorialIds}
+          workspaceTier={workspaceTier}
           isCompact={viewport.isMobile}
+          padHeaderHeightPx={padHeaderHeightPx}
           padBridge={padBridgeRef.current}
           telemetryBase={tutorialTelemetryBase}
-          onTriggerHelper={handleTutorialHelperAction}
-          onResetDrill={handleResetTutorialDrill}
+          cameraRestSeq={cameraRestSeq}
+          poseCommitVersion={poseCommitVersion}
+          sceneLoadId={sceneLoadId}
+          bridgeReadyVersion={bridgeReadyVersion}
+          viewportWidth={viewport.width}
+          viewportHeight={viewport.height}
+          projectBoneToViewport={projectBoneToViewport}
+          onCenterBoneView={handleCenterTutorialBoneView}
           onNextDrill={handleNextTutorialDrill}
           onExitTutorial={() =>
             exitSandboxAndRestore('Returned to your workspace')
@@ -6204,7 +6187,7 @@ export default function HomePage() {
         headerHeightPx={padHeaderHeightPx}
         topOffsetPx={activePadTopOffsetPx}
         hideTopHeader={isGymPadActive}
-        pauseAutosave={isPadTutorialActive || isGymPadActive || isCodexPadActive}
+        pauseAutosave={activeTutorialDrillId !== null || isGymPadActive || isCodexPadActive}
         canvasOverlayNode={
           activeCodexSession && isCodexPadActive ? (
             <PadLabTemplates

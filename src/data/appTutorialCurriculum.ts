@@ -1,41 +1,82 @@
-import type { CameraPreset, PoseControlMode } from '@/types/anatomy';
-import type { PadLayoutMode, PadStrokeTelemetry } from '@/types/pad';
+import type { RightRailTab } from '@/components/StudioRightRail';
+import type { MannequinModelId } from '@/data/modelCatalog';
+import type {
+  CameraPreset,
+  PoseControlMode,
+} from '@/types/anatomy';
+import type { ConstructiveMode, DrawingStyleId } from '@/types/drawing';
+import type { PadLayoutMode, PadStrokeTelemetry, WorkspaceTier } from '@/types/pad';
+import type { ZAnatomyLayerPresetId } from '@/types/scene';
+import type { CodexSubTab } from '@/components/codex/CodexWorkspace';
 
 export const TUTORIAL_STORAGE_KEY = 'mortal-mesh:tutorial:v1';
 
-export type TutorialSectionId =
-  | 'studio-posing'
-  | 'camera-lighting'
-  | 'anatomy-ai'
-  | 'atelier-pad'
-  | 'export-sharing';
+export type TutorialTargetKind = 'dom' | 'bone-3d' | 'canvas-gesture';
+
+export type TutorialGestureHint =
+  | 'tap'
+  | 'drag-arc'
+  | 'drag-ik'
+  | 'drag-slider'
+  | 'draw-stroke';
+
+export type TutorialTrackId = 'posing' | 'optics' | 'anatomy' | 'atelier';
 
 export type TutorialDrillId =
   | 'fk-arc-hands'
   | 'ik-chest-head-lock'
-  | 'viewcube-fisheye'
-  | 'rembrandt-notan'
-  | 'proportions-ecorche'
-  | 'photo-pose-ref'
-  | 'pad-vellum-layers-zoom'
-  | 'pad-lasso-xray-eye'
-  | 'export-psd-svg-timelapse'
-  | 'share-link-offline';
+  | 'camera-optics-fisheye'
+  | 'lighting-notan-ink'
+  | 'proportions-planar-head'
+  | 'ecorche-6-layers'
+  | 'constructive-guides'
+  | 'pad-vellum-layers'
+  | 'pad-xray-eye-score'
+  | 'codex-gym-carnis';
+
+const LEGACY_DRILL_ID_MAP: Record<string, TutorialDrillId> = {
+  'viewcube-fisheye': 'camera-optics-fisheye',
+  'rembrandt-notan': 'lighting-notan-ink',
+  'proportions-ecorche': 'proportions-planar-head',
+  'photo-pose-ref': 'ecorche-6-layers',
+  'photo-pose-multi': 'constructive-guides',
+  'pad-vellum-layers-zoom': 'pad-vellum-layers',
+  'pad-lasso-layers': 'pad-vellum-layers',
+  'pad-lasso-xray-eye': 'pad-xray-eye-score',
+  'export-psd-svg-timelapse': 'constructive-guides',
+  'share-link-offline': 'codex-gym-carnis',
+  'export-share-offline': 'codex-gym-carnis',
+};
 
 export interface TutorialTelemetry {
   jointAdjusted: boolean;
   handGestureApplied: boolean;
   controlMode: PoseControlMode;
+  ikLockBody: boolean;
   ikLockBodyUsed: boolean;
   ikHandleInteracted: boolean;
+  selectedBoneName: string | null;
+  selectedIKHandle: string | null;
+  activeHandGestureId: string | null;
   activePreset: CameraPreset;
   fisheyeSwept: boolean;
   cameraChanged: boolean;
   lightingPresetChanged: boolean;
   notanEnabled: boolean;
+  drawingStyle: DrawingStyleId;
+  constructiveMode: ConstructiveMode;
+  showHeadRuler: boolean;
+  isSidebarOpen: boolean;
+  activeRightRailTab: RightRailTab | null;
+  activeModelId: MannequinModelId;
+  planarHeadEnabled: boolean;
+  activeZAnatomyPreset: ZAnatomyLayerPresetId | null;
   proportionOrMassChanged: boolean;
   anatomyOrStyleChanged: boolean;
+  flexorLayerAdjusted: boolean;
   photoToPoseOrRefOpened: boolean;
+  workspaceTier: WorkspaceTier;
+  codexSubTab: CodexSubTab;
   padTelemetry: PadStrokeTelemetry;
   padZoomUsed: boolean;
   padLassoUsed: boolean;
@@ -44,318 +85,534 @@ export interface TutorialTelemetry {
   exportOrSnapshotUsed: boolean;
   shareLinkUsed: boolean;
   offlineChecked: boolean;
+  domPresence: Record<string, boolean>;
 }
 
-export interface TutorialObjectiveSpec {
+export interface TutorialMicroStep {
   id: string;
-  label: string;
-  check: (t: TutorialTelemetry) => boolean;
+  code: string;
+  targetKind: TutorialTargetKind;
+  targetSelector?: string;
+  boneName?: string;
+  gestureHint: TutorialGestureHint;
+  /** Direct imperative physical action prompt, strictly <= 12 words. */
+  prompt: string;
+  /** Skip this step automatically when this selector is already visible in DOM. */
+  autoSkipIfSelectorPresent?: string;
+  /** Advance when this selector mounts in DOM (or when isSatisfied returns true). */
+  satisfyWhenSelectorPresent?: string;
+  autoSkip?: (t: TutorialTelemetry) => boolean;
+  isSatisfied: (t: TutorialTelemetry) => boolean;
+  isFinalInfoStep?: boolean;
 }
 
-export interface TutorialSectionSpec {
-  id: TutorialSectionId;
-  index: number;
+export interface TutorialTrackSpec {
+  id: TutorialTrackId;
+  code: string;
   title: string;
-  subtitle: string;
-  drillIds: readonly [TutorialDrillId, TutorialDrillId];
+  drillIds: readonly TutorialDrillId[];
 }
 
 export interface TutorialDrillSpec {
   id: TutorialDrillId;
   index: number;
-  sectionId: TutorialSectionId;
+  code: string;
+  trackId: TutorialTrackId;
   title: string;
-  durationLabel: string;
-  summary: string;
-  surface: 'studio' | 'pad';
+  surfaceLabel: 'Studio' | 'Pad' | 'Codex';
+  initialSurface: 'studio' | 'pad';
   padLayout?: PadLayoutMode;
   poseId: string;
-  helperActionLabel: string;
-  secondaryHelperLabel?: string;
-  objectives: readonly TutorialObjectiveSpec[];
+  stepPreview: readonly string[];
+  substeps: readonly TutorialMicroStep[];
 }
 
-export const TUTORIAL_SECTIONS: readonly TutorialSectionSpec[] = [
+export const TUTORIAL_TRACKS: readonly TutorialTrackSpec[] = [
   {
-    id: 'studio-posing',
-    index: 1,
-    title: '3D Studio & Posing Mastery',
-    subtitle: 'Joint arcs, hand presets, 7-point IK, and pelvis lock.',
+    id: 'posing',
+    code: '01',
+    title: '01 // POSING & KINEMATICS',
     drillIds: ['fk-arc-hands', 'ik-chest-head-lock'],
   },
   {
-    id: 'camera-lighting',
-    index: 2,
-    title: 'Camera, Optics & Studio Light',
-    subtitle: '26-zone ViewCube, Fisheye lens dome, Rembrandt light, and Notan.',
-    drillIds: ['viewcube-fisheye', 'rembrandt-notan'],
+    id: 'optics',
+    code: '02',
+    title: '02 // OPTICS & CHIAROSCURO',
+    drillIds: ['camera-optics-fisheye', 'lighting-notan-ink'],
   },
   {
-    id: 'anatomy-ai',
-    index: 3,
-    title: 'Anatomy Layers, Proportions & AI',
-    subtitle: 'Heroic canons, body mass, planar head, ecorche, and offline Photo->Pose.',
-    drillIds: ['proportions-ecorche', 'photo-pose-ref'],
+    id: 'anatomy',
+    code: '03',
+    title: '03 // ANATOMY & PROPORTIONS',
+    drillIds: ['proportions-planar-head', 'ecorche-6-layers', 'constructive-guides'],
   },
   {
-    id: 'atelier-pad',
-    index: 4,
-    title: 'Atelier Study Pad Mastery',
-    subtitle: 'Pressure pencil grain, floating layers, 1:1 Vellum zoom, Lasso, and Eye Scorer.',
-    drillIds: ['pad-vellum-layers-zoom', 'pad-lasso-xray-eye'],
-  },
-  {
-    id: 'export-sharing',
-    index: 5,
-    title: 'Pro Export & Sharing Workflow',
-    subtitle: 'Layered .PSD/.SVG, 5s timelapse, shareable 3D URLs, and offline PWA.',
-    drillIds: ['export-psd-svg-timelapse', 'share-link-offline'],
+    id: 'atelier',
+    code: '04',
+    title: '04 // ATELIER PAD & CODEX',
+    drillIds: ['pad-vellum-layers', 'pad-xray-eye-score', 'codex-gym-carnis'],
   },
 ];
+
+// Alias kept concise for index groupings
+export const TUTORIAL_SECTIONS = TUTORIAL_TRACKS;
 
 export const TUTORIAL_DRILLS: readonly TutorialDrillSpec[] = [
   {
     id: 'fk-arc-hands',
     index: 1,
-    sectionId: 'studio-posing',
-    title: 'Precision FK & Arc Gizmos',
-    durationLabel: '1 min',
-    summary:
-      'Tap a joint ring on the mannequin, drag an intrinsic X/Y/Z arc, or apply a Core hand preset.',
-    surface: 'studio',
-    poseId: 'adlocutio',
-    helperActionLabel: 'Apply Peace Hand',
-    secondaryHelperLabel: 'Rotate Arm Joint',
-    objectives: [
+    code: '01',
+    trackId: 'posing',
+    title: 'FK Joint Rings & Hand Presets',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
+    poseId: 'contrapposto',
+    stepPreview: ['Select shoulder ring', 'Rotate X/Y/Z arc', 'Apply Peace hand preset'],
+    substeps: [
       {
-        id: 'fk-joint',
-        label: 'Rotate any limb or torso joint ring (or tap Rotate Arm Joint)',
-        check: (t) => t.jointAdjusted,
+        id: '01.A',
+        code: 'A',
+        targetKind: 'bone-3d',
+        boneName: 'upperarm_l',
+        gestureHint: 'tap',
+        prompt: 'Tap the left shoulder ring on the figure.',
+        isSatisfied: (t) => t.selectedBoneName === 'upperarm_l' || t.jointAdjusted,
       },
       {
-        id: 'fk-hand',
-        label: 'Apply a Core Hand Gesture (Peace / Fist)',
-        check: (t) => t.handGestureApplied,
+        id: '01.B',
+        code: 'B',
+        targetKind: 'bone-3d',
+        boneName: 'upperarm_l',
+        gestureHint: 'drag-arc',
+        prompt: 'Drag any colored X/Y/Z arc to rotate the arm.',
+        isSatisfied: (t) => t.jointAdjusted,
+      },
+      {
+        id: '01.C',
+        code: 'C',
+        targetKind: 'bone-3d',
+        boneName: 'hand_l',
+        gestureHint: 'tap',
+        prompt: 'Tap the left wrist ring to open Hand Presets.',
+        autoSkip: (t) =>
+          t.selectedBoneName === 'hand_l' &&
+          Boolean(t.domPresence['[data-tour="gesture-peace"]']),
+        isSatisfied: (t) =>
+          t.selectedBoneName === 'hand_l' ||
+          t.activeHandGestureId === 'peace' ||
+          t.handGestureApplied,
+      },
+      {
+        id: '01.D',
+        code: 'D',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="gesture-peace"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Peace in the wrist popover.',
+        isSatisfied: (t) => t.activeHandGestureId === 'peace' || t.handGestureApplied,
       },
     ],
   },
   {
     id: 'ik-chest-head-lock',
     index: 2,
-    sectionId: 'studio-posing',
-    title: '7-Point IK, Chest/Head & Lock Body',
-    durationLabel: '2 min',
-    summary:
-      'Switch to 7-Point IK, engage Lock Body so the pelvis stays planted, and pull Head/Chest or squat.',
-    surface: 'studio',
+    code: '02',
+    trackId: 'posing',
+    title: '7-Point IK & Lock Body',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
     poseId: 'contrapposto',
-    helperActionLabel: 'Lock Body + Pull Chest',
-    secondaryHelperLabel: 'Try Pelvis Squat',
-    objectives: [
+    stepPreview: ['Switch to IK mode', 'Enable Lock Body', 'Drag wrist reticle'],
+    substeps: [
       {
-        id: 'ik-mode',
-        label: 'Switch Studio dock control mode to 7-Point IK',
-        check: (t) => t.controlMode === 'ik',
+        id: '02.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="dock-mode-ik"]',
+        gestureHint: 'tap',
+        prompt: 'Tap IK in the bottom dock for 7-Point IK.',
+        autoSkip: (t) => t.controlMode === 'ik',
+        isSatisfied: (t) => t.controlMode === 'ik',
       },
       {
-        id: 'ik-lock',
-        label: 'Toggle Lock Body ON so pelvis stays anchored during pulls',
-        check: (t) => t.ikLockBodyUsed,
+        id: '02.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="dock-lock-body"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Lock Body to anchor pelvis and core.',
+        autoSkip: (t) => t.ikLockBody,
+        isSatisfied: (t) => t.ikLockBody || t.ikLockBodyUsed,
       },
       {
-        id: 'ik-drag',
-        label: 'Move an IK reticle (Head, Chest, Hand, or Pelvis)',
-        check: (t) => t.ikHandleInteracted || t.jointAdjusted,
+        id: '02.C',
+        code: 'C',
+        targetKind: 'bone-3d',
+        boneName: 'hand_r',
+        gestureHint: 'drag-ik',
+        prompt: 'Drag the right wrist reticle to pull the arm.',
+        isSatisfied: (t) => t.ikHandleInteracted || t.jointAdjusted,
       },
     ],
   },
   {
-    id: 'viewcube-fisheye',
+    id: 'camera-optics-fisheye',
     index: 3,
-    sectionId: 'camera-lighting',
-    title: '26-Zone ViewCube & Fisheye Dome',
-    durationLabel: '1 min',
-    summary:
-      'Snap a 26-zone ViewCube face/corner, activate Fisheye optics, and sweep Dome curvature.',
-    surface: 'studio',
+    code: '03',
+    trackId: 'optics',
+    title: 'ViewCube & Fisheye Optics',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
     poseId: 'discobolus',
-    helperActionLabel: 'Activate Fisheye 75%',
-    secondaryHelperLabel: 'Orbit 3/4 Low View',
-    objectives: [
+    stepPreview: ['Snap ViewCube face', 'Open lens selector', 'Select Fisheye dome'],
+    substeps: [
       {
-        id: 'cam-orbit',
-        label: 'Snap a ViewCube face/corner or orbit the 3D camera',
-        check: (t) => t.cameraChanged,
+        id: '03.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="viewcube"]',
+        gestureHint: 'tap',
+        prompt: 'Tap any face or corner on the ViewCube.',
+        isSatisfied: (t) => t.cameraChanged,
       },
       {
-        id: 'cam-fisheye',
-        label: 'Switch Lens to Fisheye and sweep Dome Curvature',
-        check: (t) => t.activePreset === 'fisheye' && t.fisheyeSwept,
+        id: '03.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="camera-lens-pill"]',
+        gestureHint: 'tap',
+        prompt: 'Open Camera and Lens at top right.',
+        autoSkipIfSelectorPresent: '[data-tour="lens-fisheye"]',
+        satisfyWhenSelectorPresent: '[data-tour="lens-fisheye"]',
+        isSatisfied: (t) => t.activePreset === 'fisheye',
+      },
+      {
+        id: '03.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="lens-fisheye"]',
+        gestureHint: 'tap',
+        prompt: 'Select Fisheye for wide curvilinear perspective.',
+        isSatisfied: (t) => t.activePreset === 'fisheye',
       },
     ],
   },
   {
-    id: 'rembrandt-notan',
+    id: 'lighting-notan-ink',
     index: 4,
-    sectionId: 'camera-lighting',
-    title: '3-Point Rembrandt & 2-Value Notan',
-    durationLabel: '1 min',
-    summary:
-      'Sculpt shadow shapes with Chiaroscuro 3-point lighting, then simplify to crisp 2-value Notan.',
-    surface: 'studio',
+    code: '04',
+    trackId: 'optics',
+    title: 'Studio Light, Notan & Ink Shaders',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
     poseId: 'the-thinker',
-    helperActionLabel: 'Chiaroscuro + Notan',
-    secondaryHelperLabel: 'Cycle Rembrandt Light',
-    objectives: [
+    stepPreview: ['Open Lighting panel', 'Toggle 2-Value Notan', 'Apply Ink shader'],
+    substeps: [
       {
-        id: 'light-preset',
-        label: 'Open Lighting on the right rail and apply Chiaroscuro',
-        check: (t) => t.lightingPresetChanged,
+        id: '04.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="rail-lighting"]',
+        gestureHint: 'tap',
+        prompt: 'Tap the Lighting icon on the right rail.',
+        autoSkip: (t) => t.activeRightRailTab === 'lighting',
+        isSatisfied: (t) => t.activeRightRailTab === 'lighting',
       },
       {
-        id: 'light-notan',
-        label: 'Enable 2-Value Shadow (Notan) to unify shadow shapes',
-        check: (t) => t.notanEnabled,
+        id: '04.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="toggle-notan"]',
+        gestureHint: 'tap',
+        prompt: 'Toggle 2-Value Notan to isolate shadow masses.',
+        isSatisfied: (t) => t.notanEnabled,
+      },
+      {
+        id: '04.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="lighting-subtab-drawing"]',
+        gestureHint: 'tap',
+        prompt: 'Switch to the Drawing sub-tab.',
+        autoSkipIfSelectorPresent: '[data-tour="shader-comic-ink"]',
+        satisfyWhenSelectorPresent: '[data-tour="shader-comic-ink"]',
+        isSatisfied: (t) => t.drawingStyle === 'comic-ink',
+      },
+      {
+        id: '04.D',
+        code: 'D',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="shader-comic-ink"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Ink to render crisp silhouette contours.',
+        isSatisfied: (t) => t.drawingStyle === 'comic-ink',
       },
     ],
   },
   {
-    id: 'proportions-ecorche',
+    id: 'proportions-planar-head',
     index: 5,
-    sectionId: 'anatomy-ai',
-    title: 'Proportions, Planar Head & 6-Layer Écorché',
-    durationLabel: '2 min',
-    summary:
-      'Test Heroic 8.5H + Athletic mass and Planar Head inside Scene Figures, then switch to Écorché 6-Layer to reveal Anatomy Layers.',
-    surface: 'studio',
-    poseId: 'attention-stance',
-    helperActionLabel: 'Heroic + Planar Head',
-    secondaryHelperLabel: 'Switch to Écorché 6-Layer',
-    objectives: [
+    code: '05',
+    trackId: 'anatomy',
+    title: 'Proportions & Asaro Planar Head',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
+    poseId: 'neutral-standing',
+    stepPreview: ['Open Stage drawer', 'Expand Proportions', 'Enable Planar Head'],
+    substeps: [
       {
-        id: 'anat-mass',
-        label: 'Adjust Proportions / Body Mass or toggle Planar Head in Scene Figures',
-        check: (t) => t.proportionOrMassChanged,
+        id: '05.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="sidebar-toggle"]',
+        gestureHint: 'tap',
+        prompt: 'Open the Stage Inspector at top left.',
+        autoSkip: (t) => t.isSidebarOpen,
+        isSatisfied: (t) => t.isSidebarOpen,
       },
       {
-        id: 'anat-layer',
-        label: 'Switch to Écorché 6-Layer to reveal the 6-Layer Anatomy Deck',
-        check: (t) => t.anatomyOrStyleChanged,
+        id: '05.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="proportions-head-toggle"]',
+        gestureHint: 'tap',
+        prompt: 'Expand Proportions to inspect head-ratio sliders.',
+        autoSkipIfSelectorPresent: '[data-tour="proportions-expanded"]',
+        satisfyWhenSelectorPresent: '[data-tour="proportions-expanded"]',
+        isSatisfied: (t) => t.proportionOrMassChanged,
+      },
+      {
+        id: '05.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="planar-head-toggle"]',
+        gestureHint: 'tap',
+        prompt: 'Enable Planar Head to read facial planes.',
+        isSatisfied: (t) => t.planarHeadEnabled,
       },
     ],
   },
   {
-    id: 'photo-pose-ref',
+    id: 'ecorche-6-layers',
     index: 6,
-    sectionId: 'anatomy-ai',
-    title: 'On-Device Photo -> Pose & Reference',
-    durationLabel: '1 min',
-    summary:
-      'Open Photo -> Pose to retarget any reference image privately offline, or dock a 2D Reference overlay.',
-    surface: 'studio',
+    code: '06',
+    trackId: 'anatomy',
+    title: '6-Layer Sculpted Écorché',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
     poseId: 'contrapposto',
-    helperActionLabel: 'Open Photo -> Pose',
-    secondaryHelperLabel: 'Open Guides & Ref',
-    objectives: [
+    stepPreview: ['Select Écorché 6-Layer', 'Tap X-Ray Muscles', 'Peel Flexors slider'],
+    substeps: [
       {
-        id: 'ai-open',
-        label: 'Launch Photo -> Pose modal or open Guides & Ref panel',
-        check: (t) => t.photoToPoseOrRefOpened,
+        id: '06.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="sidebar-toggle"]',
+        gestureHint: 'tap',
+        prompt: 'Open the Stage Inspector at top left.',
+        autoSkip: (t) => t.isSidebarOpen,
+        isSatisfied: (t) => t.isSidebarOpen,
+      },
+      {
+        id: '06.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="model-ecorche"]',
+        gestureHint: 'tap',
+        prompt: 'Select Écorché in the figure catalog.',
+        autoSkip: (t) => t.activeModelId === 'z-anatomy',
+        isSatisfied: (t) => t.activeModelId === 'z-anatomy',
+      },
+      {
+        id: '06.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="anatomy-preset-xray"]',
+        gestureHint: 'tap',
+        prompt: 'Tap X-Ray Muscles to expose skeletal landmarks.',
+        isSatisfied: (t) => t.activeZAnatomyPreset === 'xray-muscles',
+      },
+      {
+        id: '06.D',
+        code: 'D',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="anatomy-layer-flexors"]',
+        gestureHint: 'drag-slider',
+        prompt: 'Slide Flexors opacity to peel back muscle.',
+        isSatisfied: (t) => t.flexorLayerAdjusted,
       },
     ],
   },
   {
-    id: 'pad-vellum-layers-zoom',
+    id: 'constructive-guides',
     index: 7,
-    sectionId: 'atelier-pad',
-    title: 'Vellum, Pencil Tooth, Floating Layers & Zoom',
-    durationLabel: '2 min',
-    summary:
-      'Sketch with textured Pencil, watch Floating Layers auto-switch, double-tap active Pencil for Paper Grid, and zoom 200%.',
-    surface: 'pad',
-    padLayout: 'vellum',
+    code: '07',
+    trackId: 'anatomy',
+    title: 'Constructive Loomis/Bridgman Guides',
+    surfaceLabel: 'Studio',
+    initialSurface: 'studio',
     poseId: 'contrapposto',
-    helperActionLabel: 'Zoom Vellum 175%',
-    objectives: [
+    stepPreview: ['Open Lighting & Drawing', 'Select Drawing sub-tab', 'Enable Ghost blocks'],
+    substeps: [
       {
-        id: 'pad-draw',
-        label: 'Draw at least 2 strokes on the Pad canvas',
-        check: (t) => t.padTelemetry.totalStrokes >= 2,
+        id: '07.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="rail-lighting"]',
+        gestureHint: 'tap',
+        prompt: 'Tap the Lighting icon on the right rail.',
+        autoSkip: (t) => t.activeRightRailTab === 'lighting',
+        isSatisfied: (t) => t.activeRightRailTab === 'lighting',
       },
       {
-        id: 'pad-zoom',
-        label: 'Zoom/pan in Vellum (keeps 3D & 2D locked 1:1)',
-        check: (t) => t.padZoomUsed,
+        id: '07.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="lighting-subtab-drawing"]',
+        gestureHint: 'tap',
+        prompt: 'Open the Drawing sub-tab.',
+        autoSkipIfSelectorPresent: '[data-tour="toggle-constructive"]',
+        satisfyWhenSelectorPresent: '[data-tour="toggle-constructive"]',
+        isSatisfied: (t) => t.constructiveMode === 'overlay',
+      },
+      {
+        id: '07.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="toggle-constructive"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Ghost to overlay ribcage and pelvis blocks.',
+        isSatisfied: (t) => t.constructiveMode === 'overlay',
       },
     ],
   },
   {
-    id: 'pad-lasso-xray-eye',
+    id: 'pad-vellum-layers',
     index: 8,
-    sectionId: 'atelier-pad',
-    title: 'Lasso Transform & X-Ray Score My Eye',
-    durationLabel: '2 min',
-    summary:
-      'Circle strokes with Lasso to scale/flip/move them, then compare silhouette accuracy with Score My Eye.',
-    surface: 'pad',
+    code: '08',
+    trackId: 'atelier',
+    title: 'Study Pad 2.0 & Layer Pill',
+    surfaceLabel: 'Pad',
+    initialSurface: 'studio',
+    poseId: 'contrapposto',
+    stepPreview: ['Switch to Pad tab', 'Inspect Layer Pill', 'Draw construction stroke'],
+    substeps: [
+      {
+        id: '08.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="tab-pad"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Pad in the top workspace bar.',
+        autoSkip: (t) => t.workspaceTier === 'pad',
+        isSatisfied: (t) => t.workspaceTier === 'pad',
+      },
+      {
+        id: '08.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="pad-layer-pill"]',
+        gestureHint: 'tap',
+        prompt: 'Tap the Layer Pill to inspect three layers.',
+        autoSkipIfSelectorPresent: '[data-testid="pad-layers-popover"]',
+        satisfyWhenSelectorPresent: '[data-testid="pad-layers-popover"]',
+        isSatisfied: (t) => t.padTelemetry.totalStrokes >= 1,
+      },
+      {
+        id: '08.C',
+        code: 'C',
+        targetKind: 'canvas-gesture',
+        targetSelector: '[data-tour="pad-canvas"]',
+        gestureHint: 'draw-stroke',
+        prompt: 'Draw one construction stroke across the Pad.',
+        isSatisfied: (t) => t.padTelemetry.totalStrokes >= 1,
+      },
+    ],
+  },
+  {
+    id: 'pad-xray-eye-score',
+    index: 9,
+    code: '09',
+    trackId: 'atelier',
+    title: 'X-Ray Check & Score My Eye',
+    surfaceLabel: 'Pad',
+    initialSurface: 'pad',
     padLayout: 'split',
     poseId: 'discobolus',
-    helperActionLabel: 'Open X-Ray Check',
-    objectives: [
+    stepPreview: ['Sketch gesture stroke', 'Toggle X-Ray Check', 'Score Eye accuracy'],
+    substeps: [
       {
-        id: 'lasso-draw',
-        label: 'Draw a quick figure lay-in and transform with Lasso (Move/Scale/Flip)',
-        check: (t) => t.padLassoUsed,
+        id: '09.A',
+        code: 'A',
+        targetKind: 'canvas-gesture',
+        targetSelector: '[data-tour="pad-canvas"]',
+        gestureHint: 'draw-stroke',
+        prompt: 'Sketch a quick gesture stroke to score.',
+        autoSkip: (t) => t.padTelemetry.totalStrokes >= 1,
+        isSatisfied: (t) => t.padTelemetry.totalStrokes >= 1,
       },
       {
-        id: 'xray-eye',
-        label: 'Trigger X-Ray Check and run Score My Eye',
-        check: (t) => t.padXRayUsed || t.padEyeScored,
+        id: '09.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="pad-xray-btn"]',
+        gestureHint: 'tap',
+        prompt: 'Tap X-Ray to project the 3D rig.',
+        autoSkipIfSelectorPresent: '[data-tour="pad-score-eye-btn"]',
+        satisfyWhenSelectorPresent: '[data-tour="pad-score-eye-btn"]',
+        isSatisfied: (t) => t.padXRayUsed,
+      },
+      {
+        id: '09.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="pad-score-eye-btn"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Score Eye to measure proportion accuracy.',
+        isSatisfied: (t) => t.padEyeScored,
       },
     ],
   },
   {
-    id: 'export-psd-svg-timelapse',
-    index: 9,
-    sectionId: 'export-sharing',
-    title: 'Layered .PSD, .SVG & 5s Timelapse',
-    durationLabel: '1 min',
-    summary:
-      'Package Construction, Ink, and Value layers cleanly as a .PSD/.SVG or export a transparent 5s timelapse.',
-    surface: 'pad',
-    padLayout: 'split',
-    poseId: 'neutral-standing',
-    helperActionLabel: 'Export Blueprint SVG',
-    objectives: [
-      {
-        id: 'exp-run',
-        label: 'Run any Pad Export (.PSD / .PNG / .WebM) or Studio Blueprint SVG export',
-        check: (t) => t.exportOrSnapshotUsed,
-      },
-    ],
-  },
-  {
-    id: 'share-link-offline',
+    id: 'codex-gym-carnis',
     index: 10,
-    sectionId: 'export-sharing',
-    title: 'Shareable 3D Links & Offline PWA',
-    durationLabel: '1 min',
-    summary:
-      'Encode your complete rig, lighting, and camera into a tiny URL (/?p=...) and verify offline PWA readiness.',
-    surface: 'studio',
+    code: '10',
+    trackId: 'atelier',
+    title: 'Codex, Gesture Gym & Carnis',
+    surfaceLabel: 'Codex',
+    initialSurface: 'studio',
     poseId: 'vitruvian-man',
-    helperActionLabel: 'Copy Share 3D Link',
-    secondaryHelperLabel: 'Check Offline Status',
-    objectives: [
+    stepPreview: ['Open Codex workspace', 'Switch to Gesture Gym', 'Locate Codex Carnis'],
+    substeps: [
       {
-        id: 'share-url',
-        label: 'Generate or copy a Share 3D Link (/?p=...)',
-        check: (t) => t.shareLinkUsed,
+        id: '10.A',
+        code: 'A',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="tab-codex"]',
+        gestureHint: 'tap',
+        prompt: 'Tap Codex in the top workspace bar.',
+        autoSkip: (t) => t.workspaceTier === 'codex',
+        isSatisfied: (t) => t.workspaceTier === 'codex',
       },
       {
-        id: 'pwa-check',
-        label: 'Verify Offline PWA / local cache status in Stage',
-        check: (t) => t.offlineChecked,
+        id: '10.B',
+        code: 'B',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="codex-subtab-gym"]',
+        gestureHint: 'tap',
+        prompt: 'Select Gesture Gym for timed pose drills.',
+        autoSkip: (t) => t.codexSubTab === 'gym',
+        isSatisfied: (t) => t.codexSubTab === 'gym',
+      },
+      {
+        id: '10.C',
+        code: 'C',
+        targetKind: 'dom',
+        targetSelector: '[data-tour="codex-open-carnis"]',
+        gestureHint: 'tap',
+        prompt: 'Launch Codex Carnis here for anatomical plates.',
+        isFinalInfoStep: true,
+        isSatisfied: () => false,
       },
     ],
   },
@@ -367,12 +624,23 @@ export const TUTORIAL_DRILL_BY_ID: Record<TutorialDrillId, TutorialDrillSpec> =
     TutorialDrillSpec
   >;
 
-export function isTutorialDrillId(value: string): value is TutorialDrillId {
-  return Object.prototype.hasOwnProperty.call(TUTORIAL_DRILL_BY_ID, value);
+export function resolveTutorialDrillId(value: string): TutorialDrillId | null {
+  if (Object.prototype.hasOwnProperty.call(TUTORIAL_DRILL_BY_ID, value)) {
+    return value as TutorialDrillId;
+  }
+  if (Object.prototype.hasOwnProperty.call(LEGACY_DRILL_ID_MAP, value)) {
+    return LEGACY_DRILL_ID_MAP[value];
+  }
+  return null;
 }
 
-export function getTutorialDrill(id: TutorialDrillId): TutorialDrillSpec {
-  return TUTORIAL_DRILL_BY_ID[id];
+export function isTutorialDrillId(value: string): value is TutorialDrillId {
+  return resolveTutorialDrillId(value) !== null;
+}
+
+export function getTutorialDrill(id: string): TutorialDrillSpec {
+  const resolved = resolveTutorialDrillId(id);
+  return resolved ? TUTORIAL_DRILL_BY_ID[resolved] : TUTORIAL_DRILLS[0];
 }
 
 export function getNextTutorialDrill(
@@ -390,10 +658,15 @@ export function loadCompletedTutorialDrills(): TutorialDrillId[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (id): id is TutorialDrillId =>
-        typeof id === 'string' && isTutorialDrillId(id)
-    );
+    const resolved: TutorialDrillId[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const mapped = resolveTutorialDrillId(item);
+      if (mapped && !resolved.includes(mapped)) {
+        resolved.push(mapped);
+      }
+    }
+    return resolved;
   } catch {
     return [];
   }

@@ -73,6 +73,7 @@ export function CodexCarnisLaunchButton({
       <button
         type="button"
         data-testid="codex-carnis-launch-btn"
+        data-tour="codex-open-carnis"
         data-launch-mode="pwa-external"
         onClick={() =>
           launchCodexCarnisExternal({
@@ -98,6 +99,7 @@ export function CodexCarnisLaunchButton({
       target="_blank"
       rel="noopener noreferrer"
       data-testid="codex-carnis-launch-btn"
+      data-tour="codex-open-carnis"
       data-launch-mode="in-browser"
       title="Open Codex Carnis 3D Vitruvian Écorché & Aether Goggles"
       className={`inline-flex items-center gap-1.5 rounded-xl border border-[#B5945B]/55 bg-[#1C1714] px-2.5 py-1.5 text-xs font-semibold text-[#F3ECE0] shadow-sm transition hover:border-[#B5945B] hover:bg-[#2A221D] ${className}`}
