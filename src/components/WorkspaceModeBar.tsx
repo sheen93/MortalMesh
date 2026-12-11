@@ -3,7 +3,6 @@
 import {
   BookOpenIcon,
   BoxIcon,
-  GraduationCapIcon,
   PencilIcon,
 } from '@/components/StudioPrimitives';
 import { STUDIO_THEMES } from '@/data/studioThemes';
@@ -26,15 +25,13 @@ const TIER_OPTIONS: ReadonlyArray<{
 }> = [
   { id: 'studio', label: 'Studio', title: '3D Figure & Posing Studio' },
   { id: 'pad', label: 'Pad', title: 'Atelier 2D Drawing Pad alongside 3D' },
-  { id: 'school', label: 'School', title: 'Interactive App Tutorial, Gym & Studies' },
-  { id: 'codex', label: 'Codex', title: 'The Living Machine Anatomy Codex' },
+  { id: 'codex', label: 'Codex', title: 'The Living Machine Codex, Gesture Gym & Studies' },
 ];
 
 function TierIcon({ id }: { id: WorkspaceTier }) {
   if (id === 'studio') return <BoxIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
   if (id === 'pad') return <PencilIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
-  if (id === 'codex') return <BookOpenIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
-  return <GraduationCapIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
+  return <BookOpenIcon className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" />;
 }
 
 export function WorkspaceModeBar({

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { StudioHelpTab } from '@/components/ShortcutsModal';
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { ViewportProfile } from '@/hooks/useViewportProfile';
 import type {
@@ -21,6 +22,7 @@ import {
   RedoIcon,
   RotateCcwIcon,
   SegmentedControl,
+  SparklesIcon,
   ToggleSwitch,
   UndoIcon,
   UnlockIcon,
@@ -58,8 +60,11 @@ interface StudioDockProps {
   onToggleSnapshot: () => void;
   onCaptureSnapshot: (options: SnapshotOptions) => void;
   onExportBlueprintSvg: (options: SvgExportOptions) => void;
-  isShortcutsOpen: boolean;
-  onToggleShortcuts: () => void;
+  isStudioHelpOpen: boolean;
+  studioHelpTab: StudioHelpTab;
+  completedTutorialCount: number;
+  totalTutorialCount: number;
+  onOpenStudioHelp: (tab: StudioHelpTab) => void;
   viewport: ViewportProfile;
   isHudMinimized?: boolean;
   containInPane?: boolean;
@@ -132,8 +137,11 @@ export function StudioDock({
   onToggleSnapshot,
   onCaptureSnapshot,
   onExportBlueprintSvg,
-  isShortcutsOpen,
-  onToggleShortcuts,
+  isStudioHelpOpen,
+  studioHelpTab,
+  completedTutorialCount,
+  totalTutorialCount,
+  onOpenStudioHelp,
   viewport,
   isHudMinimized = false,
   containInPane = false,
@@ -589,7 +597,7 @@ export function StudioDock({
           aria-hidden="true"
         />
 
-        {/* Snapshot Exporter & Shortcuts Reference */}
+        {/* Snapshot Exporter, Interactive Tutorial & Shortcuts Reference */}
         <div
           className={`flex shrink-0 items-center ${
             viewport.isMobile ? 'gap-0.5' : 'gap-1'
@@ -610,15 +618,58 @@ export function StudioDock({
 
           <button
             type="button"
-            aria-label="Keyboard shortcuts"
-            aria-expanded={isShortcutsOpen}
-            title="Keyboard Shortcuts (?)"
-            onClick={onToggleShortcuts}
-            className={`flex ${dockIconBox} items-center justify-center rounded-xl transition-all duration-150 ${
-              isShortcutsOpen ? ui.dockButtonActive : ui.dockButton
+            data-testid="dock-tutorial-btn"
+            aria-label="Interactive Tutorial"
+            aria-expanded={isStudioHelpOpen && studioHelpTab === 'tutorial'}
+            title={`Interactive Tutorial (${completedTutorialCount}/${totalTutorialCount})`}
+            onClick={() => onOpenStudioHelp('tutorial')}
+            className={`relative hidden sm:flex ${dockIconBox} items-center justify-center rounded-xl transition-all duration-150 ${
+              isStudioHelpOpen && studioHelpTab === 'tutorial'
+                ? ui.dockButtonActive
+                : ui.dockButton
+            }`}
+          >
+            <SparklesIcon className="h-3.5 w-3.5" />
+            {completedTutorialCount < totalTutorialCount && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid="dock-shortcuts-btn"
+            aria-label={
+              viewport.isMobile
+                ? 'Tutorial and keyboard shortcuts'
+                : 'Keyboard shortcuts'
+            }
+            aria-expanded={
+              isStudioHelpOpen &&
+              (viewport.isMobile || studioHelpTab === 'shortcuts')
+            }
+            title={
+              viewport.isMobile
+                ? 'Tutorial & Keyboard Shortcuts (?)'
+                : 'Keyboard Shortcuts (?)'
+            }
+            onClick={() => onOpenStudioHelp('shortcuts')}
+            className={`relative flex ${dockIconBox} items-center justify-center rounded-xl transition-all duration-150 ${
+              isStudioHelpOpen && studioHelpTab === 'shortcuts'
+                ? ui.dockButtonActive
+                : ui.dockButton
             }`}
           >
             <HelpCircleIcon className="h-3.5 w-3.5" />
+            {completedTutorialCount < totalTutorialCount && (
+              <span
+                data-testid="dock-tutorial-dot"
+                aria-hidden="true"
+                className="sm:hidden absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+              />
+            )}
           </button>
         </div>
       </nav>

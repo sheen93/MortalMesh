@@ -1001,7 +1001,7 @@ export function GestureGymActiveHud({
                 onClick={onExitGym}
                 className={`rounded-xl px-4 py-2 text-[11.5px] font-semibold ${ui.pillButtonActive}`}
               >
-                Return to Studio
+                Back to Codex Gym
               </button>
             </div>
           </div>

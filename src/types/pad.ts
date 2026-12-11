@@ -1,4 +1,6 @@
-export type WorkspaceTier = 'studio' | 'pad' | 'school' | 'codex';
+export type WorkspaceTier = 'studio' | 'pad' | 'codex';
+
+export type WorkspaceMode = WorkspaceTier;
 
 export type PadLayoutMode = 'split' | 'vellum' | 'stacked';
 
@@ -175,7 +177,7 @@ export interface PadStudyRecord {
   createdAt: number;
   posePresetId: string | null;
   moduleId?: string | null;
-  sourceKind?: 'pad' | 'school' | 'gym';
+  sourceKind?: 'pad' | 'school' | 'gym' | 'codex';
   thumbnailDataUrl?: string | null;
   eyeScore?: number | null;
   document: PadDocumentV1;

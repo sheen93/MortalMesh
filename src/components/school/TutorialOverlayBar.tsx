@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpenIcon,
   CheckCircleIcon,
   ChevronDownIcon,
   RotateCcwIcon,
@@ -42,6 +43,7 @@ interface TutorialOverlayBarProps {
   onNextDrill: () => void;
   onExitTutorial: () => void;
   onDrillCompleted: () => void;
+  onOpenTutorialMenu?: () => void;
 }
 
 export function TutorialOverlayBar({
@@ -57,6 +59,7 @@ export function TutorialOverlayBar({
   onNextDrill,
   onExitTutorial,
   onDrillCompleted,
+  onOpenTutorialMenu,
 }: TutorialOverlayBarProps) {
   const [padTelemetry, setPadTelemetry] = useState<PadStrokeTelemetry>(
     EMPTY_PAD_TELEMETRY
@@ -151,13 +154,13 @@ export function TutorialOverlayBar({
           </button>
         </div>
 
-        {/* Right: Primary Helper + Secondary Helper (md+) + Reset + Next + Exit */}
+        {/* Right: Primary Helper + Secondary Helper (md+) + All Drills + Reset + Next + Exit */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             data-testid="tutorial-helper-btn"
             onClick={() => onTriggerHelper('primary')}
-            className={`inline-flex max-w-[126px] items-center gap-1 truncate rounded-lg px-2 py-1 text-[10px] font-semibold sm:max-w-none ${ui.pillButtonActive}`}
+            className={`inline-flex max-w-[96px] min-[400px]:max-w-[126px] items-center gap-1 truncate rounded-lg px-2 py-1 text-[10px] font-semibold sm:max-w-none ${ui.pillButtonActive}`}
           >
             <SparklesIcon className="h-3 w-3 shrink-0" />
             <span className="truncate">{drill.helperActionLabel}</span>
@@ -171,6 +174,20 @@ export function TutorialOverlayBar({
               className={`hidden md:inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold ${ui.pillButton}`}
             >
               <span>{drill.secondaryHelperLabel}</span>
+            </button>
+          )}
+
+          {onOpenTutorialMenu && (
+            <button
+              type="button"
+              data-testid="tutorial-all-drills-btn"
+              aria-label="All tutorial drills"
+              title="Open all tutorial drills"
+              onClick={onOpenTutorialMenu}
+              className={`flex h-7 w-7 sm:w-auto sm:px-2 items-center justify-center gap-1 rounded-lg text-[10px] font-semibold whitespace-nowrap ${ui.pillButton}`}
+            >
+              <BookOpenIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">All Drills</span>
             </button>
           )}
 
@@ -282,6 +299,17 @@ export function TutorialOverlayBar({
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-semibold ${ui.pillButton}`}
               >
                 <span>{drill.secondaryHelperLabel}</span>
+              </button>
+            )}
+            {onOpenTutorialMenu && (
+              <button
+                type="button"
+                data-testid="tutorial-drawer-all-drills-btn"
+                onClick={onOpenTutorialMenu}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-semibold ${ui.pillButton}`}
+              >
+                <BookOpenIcon className="h-3 w-3" />
+                <span>All Drills</span>
               </button>
             )}
           </div>

@@ -111,6 +111,10 @@ export type DecodedStudioDeepLink =
       interval: GymDeepLinkInterval;
     }
   | {
+      kind: 'tutorial';
+      drillId: TutorialDrillId | null;
+    }
+  | {
       kind: 'school';
       drillId: TutorialDrillId | null;
     }
@@ -118,6 +122,7 @@ export type DecodedStudioDeepLink =
       kind: 'codex';
       lessonId: KineticModuleId | null;
       chapterId: string | null;
+      tab?: 'chapters' | 'gym' | 'studies';
     }
   | {
       kind: 'invalid';
@@ -591,12 +596,34 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
     return { kind: 'gym', interval };
   }
 
+  if (mode === 'tutorial') {
+    const rawDrill = params.get('drill');
+    if (rawDrill !== null) {
+      if (!isTutorialDrillId(rawDrill)) {
+        return { kind: 'invalid', error: `Unknown tutorial step "${rawDrill}"` };
+      }
+      return {
+        kind: 'tutorial',
+        drillId: rawDrill,
+      };
+    }
+    return {
+      kind: 'tutorial',
+      drillId: null,
+    };
+  }
+
   if (mode === 'codex') {
     const rawChapter = params.get('chapter');
     const validChapter =
       rawChapter && /^ch-(0[1-9]|1[0-5])$/.test(rawChapter)
         ? rawChapter
         : null;
+    const rawTab = params.get('tab');
+    const validTab =
+      rawTab === 'chapters' || rawTab === 'gym' || rawTab === 'studies'
+        ? rawTab
+        : undefined;
     const rawLesson = params.get('lesson');
     if (rawLesson !== null && !isKineticModuleId(rawLesson)) {
       return { kind: 'invalid', error: `Unknown Codex chapter "${rawLesson}"` };
@@ -605,6 +632,7 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
       kind: 'codex',
       lessonId: rawLesson && isKineticModuleId(rawLesson) ? rawLesson : null,
       chapterId: validChapter,
+      tab: validTab,
     };
   }
 
@@ -627,7 +655,7 @@ export function decodeSharedPoseParams(search: string): DecodedStudioDeepLink {
         return { kind: 'invalid', error: `Unknown tutorial step "${rawDrill}"` };
       }
       return {
-        kind: 'school',
+        kind: 'tutorial',
         drillId: rawDrill,
       };
     }

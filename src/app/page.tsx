@@ -34,11 +34,10 @@ import {
 } from '@/components/school/GestureGym';
 import { TutorialOverlayBar } from '@/components/school/TutorialOverlayBar';
 import {
-  SchoolWorkspace,
-  type SchoolTabId,
-} from '@/components/school/SchoolWorkspace';
-import { StudyGalleryModal } from '@/components/school/StudyGalleryModal';
-import { ShortcutsModal } from '@/components/ShortcutsModal';
+  ShortcutsModal,
+  type StudioHelpTab,
+} from '@/components/ShortcutsModal';
+import type { CodexSubTab } from '@/components/codex/CodexWorkspace';
 import {
   StudioCanvas,
   type VellumOpticalSync,
@@ -494,7 +493,8 @@ export default function HomePage() {
   const [isJointsPopoverOpen, setIsJointsPopoverOpen] = useState(false);
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false);
   const [snapshotFormat, setSnapshotFormat] = useState<'png' | 'svg'>('png');
-  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isStudioHelpOpen, setIsStudioHelpOpen] = useState(false);
+  const [studioHelpTab, setStudioHelpTab] = useState<StudioHelpTab>('shortcuts');
   const [isPoseLibraryOpen, setIsPoseLibraryOpen] = useState(false);
   const [isPhotoToPoseOpen, setIsPhotoToPoseOpen] = useState(false);
   const [photoToPoseInitialFile, setPhotoToPoseInitialFile] =
@@ -504,8 +504,7 @@ export default function HomePage() {
   const [completedTutorialIds, setCompletedTutorialIds] = useState<
     TutorialDrillId[]
   >([]);
-  const [schoolInitialTab, setSchoolInitialTab] =
-    useState<SchoolTabId>('tutorial');
+  const [codexSubTab, setCodexSubTab] = useState<CodexSubTab>('chapters');
   const [highlightedDrillId, setHighlightedDrillId] =
     useState<TutorialDrillId | null>(null);
   const [tutorialSignals, setTutorialSignals] =
@@ -514,7 +513,6 @@ export default function HomePage() {
     useState<GymSessionConfig | null>(null);
   const [gymInitialInterval, setGymInitialInterval] =
     useState<GymDurationOption | null>(null);
-  const [isStudiesModalOpen, setIsStudiesModalOpen] = useState(false);
   const [studyRefreshToken, setStudyRefreshToken] = useState(0);
   const [pendingDeepLinkDrillId, setPendingDeepLinkDrillId] =
     useState<TutorialDrillId | null>(null);
@@ -950,25 +948,38 @@ export default function HomePage() {
 
         if (deepLink.kind === 'gym') {
           setGymInitialInterval(deepLink.interval);
-          setSchoolInitialTab('gym');
-          setWorkspaceTier('school');
+          setCodexSubTab('gym');
+          setWorkspaceTier('codex');
         } else if (deepLink.kind === 'codex') {
+          setCodexSubTab(deepLink.tab ?? 'chapters');
           setWorkspaceTier('codex');
           if (deepLink.chapterId) {
             setPendingDeepLinkChapterId(deepLink.chapterId as CodexChapterId);
           } else if (deepLink.lessonId) {
             showToast('Anatomy modules live inside Codex', 'success');
           }
-        } else if (deepLink.kind === 'school') {
-          setSchoolInitialTab('tutorial');
+        } else if (deepLink.kind === 'tutorial') {
           setHighlightedDrillId(deepLink.drillId);
           if (deepLink.drillId) {
             setPendingDeepLinkDrillId(deepLink.drillId);
           } else {
-            setWorkspaceTier('school');
+            setWorkspaceTier('studio');
+            setStudioHelpTab('tutorial');
+            setIsStudioHelpOpen(true);
+          }
+        } else if (deepLink.kind === 'school') {
+          setHighlightedDrillId(deepLink.drillId);
+          if (deepLink.drillId) {
+            setPendingDeepLinkDrillId(deepLink.drillId);
+          } else {
+            setCodexSubTab('chapters');
+            setWorkspaceTier('codex');
           }
         } else if (deepLink.kind === 'invalid') {
           showToast(deepLink.error, 'error');
+        } else if (window.location.hash === '#codex') {
+          setCodexSubTab('chapters');
+          setWorkspaceTier('codex');
         }
       }
     } catch {
@@ -2302,7 +2313,7 @@ export default function HomePage() {
       setActiveRightRailTab(null);
       setIsJointsPopoverOpen(false);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
       setIsPoseLibraryOpen(false);
       setPhotoToPoseInitialFile(initialFile);
       setIsPhotoToPoseOpen(true);
@@ -2551,7 +2562,7 @@ export default function HomePage() {
         if (next !== null) {
           setIsJointsPopoverOpen(false);
           setIsSnapshotOpen(false);
-          setIsShortcutsOpen(false);
+          setIsStudioHelpOpen(false);
           if (next === 'guides') {
             markTutorialSignal('photoToPoseOrRefOpened');
           }
@@ -2566,7 +2577,7 @@ export default function HomePage() {
     if (!isJointsPopoverOpen) {
       setActiveRightRailTab(null);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
     }
     setIsJointsPopoverOpen(!isJointsPopoverOpen);
   }, [isJointsPopoverOpen]);
@@ -2575,7 +2586,7 @@ export default function HomePage() {
     if (!isSnapshotOpen) {
       setActiveRightRailTab(null);
       setIsJointsPopoverOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
     }
     setIsSnapshotOpen(!isSnapshotOpen);
   }, [isSnapshotOpen]);
@@ -2583,19 +2594,25 @@ export default function HomePage() {
   const handleOpenSnapshotSvg = useCallback(() => {
     setActiveRightRailTab(null);
     setIsJointsPopoverOpen(false);
-    setIsShortcutsOpen(false);
+    setIsStudioHelpOpen(false);
     setSnapshotFormat('svg');
     setIsSnapshotOpen(true);
   }, []);
 
-  const handleToggleShortcuts = useCallback(() => {
-    if (!isShortcutsOpen) {
+  const handleOpenStudioHelp = useCallback(
+    (tab: StudioHelpTab) => {
+      if (isStudioHelpOpen && studioHelpTab === tab) {
+        setIsStudioHelpOpen(false);
+        return;
+      }
       setActiveRightRailTab(null);
       setIsJointsPopoverOpen(false);
       setIsSnapshotOpen(false);
-    }
-    setIsShortcutsOpen(!isShortcutsOpen);
-  }, [isShortcutsOpen]);
+      setStudioHelpTab(tab);
+      setIsStudioHelpOpen(true);
+    },
+    [isStudioHelpOpen, studioHelpTab]
+  );
 
   const handleCaptureSnapshot = useCallback(
     (options: SnapshotOptions) => {
@@ -3260,11 +3277,10 @@ export default function HomePage() {
       const preset = getPosePreset(drill.poseId);
 
       setActiveGymSession(null);
-      setIsStudiesModalOpen(false);
       setIsPoseLibraryOpen(false);
       setIsPhotoToPoseOpen(false);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
       setIsJointsPopoverOpen(false);
       setActiveRightRailTab(null);
       setIsSidebarOpen(false);
@@ -3680,11 +3696,10 @@ export default function HomePage() {
 
       setActiveTutorialDrillId(null);
       setActiveGymSession(null);
-      setIsStudiesModalOpen(false);
       setIsPoseLibraryOpen(false);
       setIsPhotoToPoseOpen(false);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
       setIsJointsPopoverOpen(false);
       setActiveRightRailTab(null);
       setIsSidebarOpen(false);
@@ -4048,7 +4063,7 @@ export default function HomePage() {
           createdAt: Date.now(),
           posePresetId: activeMannequin.activePosePresetId ?? null,
           moduleId: activeCodexSession.chapter.id,
-          sourceKind: 'school',
+          sourceKind: 'codex',
           thumbnailDataUrl: compositeDataUrl || null,
           eyeScore: accuracy,
           document: padBridge.serializeDocument(),
@@ -4313,7 +4328,7 @@ export default function HomePage() {
     if (nextDrill) {
       launchTutorialDrill(nextDrill.id);
     } else {
-      exitSandboxAndRestore('App Tutorial complete!', 'school');
+      exitSandboxAndRestore('App Tutorial complete!');
     }
   }, [activeTutorialDrillId, launchTutorialDrill, exitSandboxAndRestore]);
 
@@ -4445,10 +4460,9 @@ export default function HomePage() {
       setActiveRightRailTab(null);
       setIsJointsPopoverOpen(false);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
       setIsPoseLibraryOpen(false);
       setIsPhotoToPoseOpen(false);
-      setIsStudiesModalOpen(false);
       setIsSidebarOpen(false);
       setToast(null);
       handleCloseContextualPopover();
@@ -4490,12 +4504,13 @@ export default function HomePage() {
   );
 
   const handleRestartGymSession = useCallback(() => {
-    setSchoolInitialTab('gym');
-    exitSandboxAndRestore(undefined, 'school');
+    setCodexSubTab('gym');
+    exitSandboxAndRestore(undefined, 'codex');
   }, [exitSandboxAndRestore]);
 
   const handleExitGestureGym = useCallback(() => {
-    exitSandboxAndRestore('Returned to your workspace');
+    setCodexSubTab('gym');
+    exitSandboxAndRestore('Returned to Codex · Gesture Gym', 'codex');
   }, [exitSandboxAndRestore]);
 
   const handleSharePoseLink = useCallback(async () => {
@@ -4728,15 +4743,11 @@ export default function HomePage() {
   );
 
   const handleEscape = useCallback(() => {
-    if (isStudiesModalOpen) {
-      setIsStudiesModalOpen(false);
-      return;
-    }
     if (
       isPhotoToPoseOpen ||
       isPoseLibraryOpen ||
       isSnapshotOpen ||
-      isShortcutsOpen ||
+      isStudioHelpOpen ||
       isJointsPopoverOpen ||
       activeRightRailTab !== null
     ) {
@@ -4744,7 +4755,7 @@ export default function HomePage() {
       setPhotoToPoseInitialFile(null);
       setIsPoseLibraryOpen(false);
       setIsSnapshotOpen(false);
-      setIsShortcutsOpen(false);
+      setIsStudioHelpOpen(false);
       setIsJointsPopoverOpen(false);
       setActiveRightRailTab(null);
       return;
@@ -4763,11 +4774,10 @@ export default function HomePage() {
       setIsHudMinimized(false);
     }
   }, [
-    isStudiesModalOpen,
     isPhotoToPoseOpen,
     isPoseLibraryOpen,
     isSnapshotOpen,
-    isShortcutsOpen,
+    isStudioHelpOpen,
     isJointsPopoverOpen,
     activeRightRailTab,
     contextualAnchor,
@@ -4792,12 +4802,11 @@ export default function HomePage() {
       setIsHudMinimized(false);
       return;
     }
-    setIsStudiesModalOpen(false);
     setIsPhotoToPoseOpen(false);
     setPhotoToPoseInitialFile(null);
     setIsPoseLibraryOpen(false);
     setIsSnapshotOpen(false);
-    setIsShortcutsOpen(false);
+    setIsStudioHelpOpen(false);
     setIsJointsPopoverOpen(false);
     setActiveRightRailTab(null);
     if (viewport.isMobile || viewport.isCompactLandscape) {
@@ -4852,11 +4861,10 @@ export default function HomePage() {
       }
 
       if (nextTier === 'pad') {
-        setIsStudiesModalOpen(false);
         setIsPoseLibraryOpen(false);
         setIsPhotoToPoseOpen(false);
         setIsSnapshotOpen(false);
-        setIsShortcutsOpen(false);
+        setIsStudioHelpOpen(false);
         setIsJointsPopoverOpen(false);
         setActiveRightRailTab(null);
         setIsHudMinimized(false);
@@ -4893,11 +4901,11 @@ export default function HomePage() {
         );
       }
 
-      if (nextTier === 'school' || nextTier === 'codex') {
+      if (nextTier === 'codex') {
         setIsPoseLibraryOpen(false);
         setIsPhotoToPoseOpen(false);
         setIsSnapshotOpen(false);
-        setIsShortcutsOpen(false);
+        setIsStudioHelpOpen(false);
         setIsJointsPopoverOpen(false);
         setActiveRightRailTab(null);
         handleCloseContextualPopover();
@@ -5311,13 +5319,13 @@ export default function HomePage() {
     },
     onResetCameraHome: () => handleSelectCameraPreset('1-point'),
     onEscape: () => {
-      if (workspaceTier === 'school' || workspaceTier === 'codex') {
+      if (workspaceTier === 'codex') {
         handleSelectWorkspaceTier('studio');
         return;
       }
       handleEscape();
     },
-    onToggleShortcuts: handleToggleShortcuts,
+    onToggleShortcuts: () => handleOpenStudioHelp('shortcuts'),
   });
 
   const activeTheme = STUDIO_THEMES[studioTheme];
@@ -5498,12 +5506,12 @@ export default function HomePage() {
       onPointerDown={() => {
         if (
           isSnapshotOpen ||
-          isShortcutsOpen ||
+          isStudioHelpOpen ||
           isJointsPopoverOpen ||
           activeRightRailTab !== null
         ) {
           setIsSnapshotOpen(false);
-          setIsShortcutsOpen(false);
+          setIsStudioHelpOpen(false);
           setIsJointsPopoverOpen(false);
           setActiveRightRailTab(null);
         }
@@ -5578,33 +5586,20 @@ export default function HomePage() {
         onStageAllPeople={handleStageAllPhotoPoses}
       />
       <ShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
+        isOpen={isStudioHelpOpen}
+        activeTab={studioHelpTab}
+        onChangeTab={setStudioHelpTab}
+        onClose={() => setIsStudioHelpOpen(false)}
         studioTheme={studioTheme}
+        completedDrillIds={completedTutorialIds}
+        highlightedDrillId={highlightedDrillId}
+        onStartDrill={launchTutorialDrill}
+        onOpenCodex={() => {
+          setIsStudioHelpOpen(false);
+          setCodexSubTab('chapters');
+          handleSelectWorkspaceTier('codex');
+        }}
       />
-      {workspaceTier === 'school' && !activeTutorialDrillId && !activeGymSession && (
-        <SchoolWorkspace
-          studioTheme={studioTheme}
-          initialTab={schoolInitialTab}
-          highlightedDrillId={highlightedDrillId}
-          gymInitialInterval={gymInitialInterval}
-          completedDrillIds={completedTutorialIds}
-          snapshotBridge={snapshotBridgeRef.current}
-          studyRefreshToken={studyRefreshToken}
-          onSelectTab={setSchoolInitialTab}
-          onStartDrill={launchTutorialDrill}
-          onStartGymSession={handleStartGymSession}
-          onReopenStudyInPad={(doc) => {
-            setWorkspaceTier('pad');
-            padBridgeRef.current?.restoreDocument(doc);
-            showToast('Loaded study onto Pad canvas', 'success');
-          }}
-          onOpenCodex={() => handleSelectWorkspaceTier('codex')}
-          onJumpToPad={() => handleSelectWorkspaceTier('pad')}
-          onCloseToStudio={() => handleSelectWorkspaceTier('studio')}
-          onToast={showToast}
-        />
-      )}
       {workspaceTier === 'codex' &&
         !activeTutorialDrillId &&
         !activeGymSession &&
@@ -5612,7 +5607,12 @@ export default function HomePage() {
           <CodexWorkspace
             studioTheme={studioTheme}
             isCompact={viewport.isMobile}
-            topOffsetPx={viewport.isMobile ? 64 : 58}
+            topOffsetPx={viewport.isMobile ? 54 : 58}
+            activeSubTab={codexSubTab}
+            onSelectSubTab={setCodexSubTab}
+            gymInitialInterval={gymInitialInterval}
+            snapshotBridge={snapshotBridgeRef.current}
+            studyRefreshToken={studyRefreshToken}
             entitlement={codexEntitlement}
             progress={codexProgress}
             languageMode={codexPrefs.languageMode}
@@ -5629,11 +5629,22 @@ export default function HomePage() {
                 );
               });
             }}
+            onStartGymSession={handleStartGymSession}
+            onReopenStudyInPad={(doc) => {
+              setWorkspaceTier('pad');
+              if (padBridgeRef.current) {
+                padBridgeRef.current.restoreDocument(doc);
+              } else {
+                pendingSandboxPadRestoreRef.current = doc;
+              }
+              showToast('Loaded study onto Pad canvas', 'success');
+            }}
             onOpenUnlockModal={(targetTitle) => {
               setCodexUnlockModalTarget(targetTitle);
               setCodexUnlockModalOpen(true);
             }}
             onCloseToStudio={() => handleSelectWorkspaceTier('studio')}
+            onToast={showToast}
           />
         )}
       {activeCodexSession && (
@@ -5770,6 +5781,10 @@ export default function HomePage() {
             exitSandboxAndRestore('Returned to your workspace')
           }
           onDrillCompleted={handleMarkTutorialDrillCompleted}
+          onOpenTutorialMenu={() => {
+            setStudioHelpTab('tutorial');
+            setIsStudioHelpOpen(true);
+          }}
         />
       )}
       {activeGymSession && (
@@ -5787,25 +5802,15 @@ export default function HomePage() {
           onSaveStudy={(poseName, poseId) =>
             handleSaveCurrentStudy(`Gym: ${poseName}`, 'gym', poseId)
           }
-          onOpenStudiesModal={() => setIsStudiesModalOpen(true)}
+          onOpenStudiesModal={() => {
+            setCodexSubTab('studies');
+            exitSandboxAndRestore('Opened Saved Studies in Codex', 'codex');
+          }}
           onRestartSession={handleRestartGymSession}
           onExitGym={handleExitGestureGym}
           onToast={showToast}
         />
       )}
-      <StudyGalleryModal
-        isOpen={isStudiesModalOpen}
-        onClose={() => setIsStudiesModalOpen(false)}
-        studioTheme={studioTheme}
-        snapshotBridge={snapshotBridgeRef.current}
-        refreshToken={studyRefreshToken}
-        onReopenInPad={(doc) => {
-          setIsStudiesModalOpen(false);
-          exitSandboxAndRestore(undefined, 'pad');
-          setTimeout(() => padBridgeRef.current?.restoreDocument(doc), 40);
-        }}
-        onToast={showToast}
-      />
       <JointControlPopover
         anchor={contextualAnchor}
         studioTheme={studioTheme}
@@ -6031,7 +6036,7 @@ export default function HomePage() {
             setActiveRightRailTab(null);
             setIsJointsPopoverOpen(false);
             setIsSnapshotOpen(false);
-            setIsShortcutsOpen(false);
+            setIsStudioHelpOpen(false);
             setIsPoseLibraryOpen(true);
           }}
           onOpenPhotoToPose={() => handleOpenPhotoToPose(null)}
@@ -6150,8 +6155,11 @@ export default function HomePage() {
             onToggleSnapshot={handleToggleSnapshot}
             onCaptureSnapshot={handleCaptureSnapshot}
             onExportBlueprintSvg={handleExportBlueprintSvg}
-            isShortcutsOpen={isShortcutsOpen}
-            onToggleShortcuts={handleToggleShortcuts}
+            isStudioHelpOpen={isStudioHelpOpen}
+            studioHelpTab={studioHelpTab}
+            completedTutorialCount={completedTutorialIds.length}
+            totalTutorialCount={TUTORIAL_DRILLS.length}
+            onOpenStudioHelp={handleOpenStudioHelp}
             viewport={viewport}
             isHudMinimized={effectiveHudMinimized}
             containInPane={containStudioInPane}
@@ -6165,7 +6173,7 @@ export default function HomePage() {
         isVisible={showPadWorkspace}
         studioTheme={studioTheme}
         viewport={viewport}
-        workspaceTier={isPadTutorialActive ? 'school' : workspaceTier}
+        workspaceTier={workspaceTier}
         onSelectTier={handleSelectWorkspaceTier}
         layoutMode={effectivePadLayout}
         onChangeLayoutMode={setPadLayoutOverride}

@@ -16,6 +16,7 @@ import {
   type PadStudyRecord,
 } from '@/types/pad';
 import {
+  exportPadPng,
   exportPadPsd,
   exportPadSvg,
   exportPadTimelapse,
@@ -40,6 +41,7 @@ export function StudyGalleryView({
   const [studies, setStudies] = useState<PadStudyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -54,7 +56,7 @@ export function StudyGalleryView({
 
   const handleExport = async (
     study: PadStudyRecord,
-    fmt: 'psd' | 'svg' | 'timelapse'
+    fmt: 'psd' | 'svg' | 'png' | 'timelapse'
   ) => {
     if (busyId) return;
     setBusyId(study.id);
@@ -73,7 +75,9 @@ export function StudyGalleryView({
           ? await exportPadPsd(ctx)
           : fmt === 'svg'
             ? await exportPadSvg(ctx)
-            : await exportPadTimelapse(ctx);
+            : fmt === 'png'
+              ? await exportPadPng(ctx)
+              : await exportPadTimelapse(ctx);
       onToast(`Exported ${res.filename}`, 'success');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Export failed', 'error');
@@ -84,6 +88,7 @@ export function StudyGalleryView({
 
   const handleDelete = async (id: string) => {
     await deletePadStudy(id);
+    setConfirmDeleteId(null);
     setStudies((prev) => prev.filter((s) => s.id !== id));
     onToast('Deleted saved study', 'success');
   };
@@ -108,7 +113,7 @@ export function StudyGalleryView({
           No Saved Studies Yet
         </p>
         <p className={`text-[11px] leading-relaxed ${ui.textSecondary}`}>
-          Save finished drawings inside any KINETIC-5 lesson or post-timer Gesture Gym session to review, export layered PSD/SVG files, or replay timelapses completely offline.
+          Save finished drawings inside any Codex Practice Lab or post-timer Gesture Gym session to review, export layered PSD/SVG/PNG files, or replay timelapses completely offline.
         </p>
       </div>
     );
@@ -117,12 +122,17 @@ export function StudyGalleryView({
   return (
     <div
       data-testid="study-gallery-grid"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
       {studies.map((study) => {
         const paperHex =
           PAD_PAPER_META[study.document.paperTone]?.hex ?? '#FAF9F5';
         const isBusy = busyId === study.id;
+        const isConfirmingDelete = confirmDeleteId === study.id;
+        const sourceBadge =
+          study.sourceKind === 'school'
+            ? 'codex'
+            : (study.sourceKind ?? (study.moduleId ? 'codex' : 'pad'));
         return (
           <div
             key={study.id}
@@ -151,7 +161,7 @@ export function StudyGalleryView({
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1">
                     <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-emerald-400">
-                      {study.sourceKind ?? (study.moduleId ? 'school' : 'pad')}
+                      {sourceBadge}
                     </span>
                     {typeof study.eyeScore === 'number' && (
                       <span
@@ -187,9 +197,19 @@ export function StudyGalleryView({
                 <span>Open in Pad</span>
               </button>
 
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
+                  data-testid={`study-export-png-${study.id}`}
+                  disabled={isBusy}
+                  onClick={() => void handleExport(study, 'png')}
+                  className={`rounded-lg px-2 py-1 text-[10px] font-medium ${ui.pillButton}`}
+                >
+                  PNG
+                </button>
+                <button
+                  type="button"
+                  data-testid={`study-export-psd-${study.id}`}
                   disabled={isBusy}
                   onClick={() => void handleExport(study, 'psd')}
                   className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium ${ui.pillButton}`}
@@ -199,6 +219,7 @@ export function StudyGalleryView({
                 </button>
                 <button
                   type="button"
+                  data-testid={`study-export-svg-${study.id}`}
                   disabled={isBusy}
                   onClick={() => void handleExport(study, 'svg')}
                   className={`rounded-lg px-2 py-1 text-[10px] font-medium ${ui.pillButton}`}
@@ -207,6 +228,7 @@ export function StudyGalleryView({
                 </button>
                 <button
                   type="button"
+                  data-testid={`study-export-webm-${study.id}`}
                   disabled={isBusy}
                   onClick={() => void handleExport(study, 'timelapse')}
                   title="Download 5s WebM Timelapse"
@@ -214,14 +236,35 @@ export function StudyGalleryView({
                 >
                   <VideoIcon className="h-3 w-3" />
                 </button>
-                <button
-                  type="button"
-                  aria-label="Delete study"
-                  onClick={() => void handleDelete(study.id)}
-                  className={`flex h-6 w-6 items-center justify-center rounded-lg ${ui.iconButton}`}
-                >
-                  <TrashIcon className="h-3 w-3" />
-                </button>
+                {isConfirmingDelete ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid={`study-delete-confirm-${study.id}`}
+                      onClick={() => void handleDelete(study.id)}
+                      className="rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-rose-500"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className={`rounded-lg px-1.5 py-1 text-[10px] font-medium ${ui.pillButton}`}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`study-delete-${study.id}`}
+                    aria-label="Delete study"
+                    onClick={() => setConfirmDeleteId(study.id)}
+                    className={`flex h-6 w-6 items-center justify-center rounded-lg ${ui.iconButton}`}
+                  >
+                    <TrashIcon className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             </div>
           </div>

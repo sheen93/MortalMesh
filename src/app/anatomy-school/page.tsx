@@ -97,10 +97,10 @@ export default function AnatomySchoolCodexPage() {
               Start Free 5-Step Codex (Ch. 1–3)
             </Link>
             <Link
-              href="/?mode=school"
+              href="/?mode=gym"
               className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition-colors"
             >
-              Free School (Tutorial & Gesture Gym)
+              Free 3D Gesture Gym
             </Link>
             <Link
               href="/"
