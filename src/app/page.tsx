@@ -129,17 +129,20 @@ import {
   type CodexEntitlementRecord,
   type CodexForensicToggle,
   type CodexLanguageMode,
-  type CodexLessonModule,
   type CodexLessonStepId,
   type CodexPrefsState,
   type CodexProgressState,
+  type CodexReelSpec,
   type CodexScrubberKind,
   type CodexStudioSheetSpec,
   type CodexTurnaroundPanelSpec,
   type CodexViewSnapId,
   type CodexVisualConfig,
   type CodexVisualStep,
+  type RedlineSnapChallenge,
+  beatForLessonStep,
 } from '@/types/codex';
+import type { ProjectedBonePoint } from '@/components/codex/GuruShorthand3DOverlay';
 import {
   awardCodexXp,
   createDefaultCodexPrefs,
@@ -178,10 +181,17 @@ const CodexUnlockModal = dynamic(
     ),
   { ssr: false }
 );
-const CodexLessonPlayer = dynamic(
+const CodexReelOverlay = dynamic(
   () =>
-    import('@/components/codex/CodexLessonPlayer').then(
-      (m) => m.CodexLessonPlayer
+    import('@/components/codex/CodexReelOverlay').then(
+      (m) => m.CodexReelOverlay
+    ),
+  { ssr: false }
+);
+const GuruShorthand3DOverlay = dynamic(
+  () =>
+    import('@/components/codex/GuruShorthand3DOverlay').then(
+      (m) => m.GuruShorthand3DOverlay
     ),
   { ssr: false }
 );
@@ -240,6 +250,7 @@ import {
 } from '@/types/scene';
 import {
   buildPadXRayGhostLayers,
+  focusEcorcheChannels,
   getCodexStep3ZAnatomyLayers,
 } from '@/utils/zAnatomyMaterials';
 import {
@@ -458,7 +469,14 @@ export default function HomePage() {
     string | undefined
   >(undefined);
   const [codexDeskDrawerOpen, setCodexDeskDrawerOpen] = useState(false);
-  const [codexBarHeightPx, setCodexBarHeightPx] = useState(48);
+  const [codexBarHeightPx, setCodexBarHeightPx] = useState(40);
+  const [codexPeelPct, setCodexPeelPct] = useState(35);
+  const [codexSniperResult, setCodexSniperResult] = useState<
+    'idle' | 'hit' | 'bullseye'
+  >('idle');
+  const [codexReelSpec, setCodexReelSpec] = useState<CodexReelSpec | null>(null);
+  const [codexOverlayTick, setCodexOverlayTick] = useState(0);
+  const codexBeat5InitKeyRef = useRef('');
   const [pendingDeepLinkChapterId, setPendingDeepLinkChapterId] =
     useState<CodexChapterId | null>(null);
   const [activeCodexSession, setActiveCodexSession] = useState<{
@@ -3240,6 +3258,10 @@ export default function HomePage() {
       setPadLayoutOverride(null);
       setActiveGymSession(null);
       setActiveCodexSession(null);
+      setCodexReelSpec(null);
+      setCodexPeelPct(35);
+      setCodexSniperResult('idle');
+      codexBeat5InitKeyRef.current = '';
       pendingCodexPadRestoreRef.current = null;
       codexPadInitializedKeyRef.current = '';
       setCodexVisual(DEFAULT_CODEX_VISUAL_CONFIG);
@@ -3601,23 +3623,24 @@ export default function HomePage() {
           ? 'skeleton'
           : sheet && sheet.id === 'sheet-10'
             ? 'female'
-            : chapter.recommendedModelId;
-      const useSculptedEcorche =
-        showMuscles && chapter.id !== 'ch-15' && sheet?.id !== 'sheet-10';
-      const desiredModelId: MannequinModelId = useSculptedEcorche
-        ? 'z-anatomy'
-        : baseModelId;
+            : 'z-anatomy';
+      const desiredModelId: MannequinModelId = sheet ? baseModelId : 'z-anatomy';
       const showAllFull = showAllLayersFullOverride ?? codexStep3AllFull;
+      const ecorcheLayers = showAllFull
+        ? getCodexStep3ZAnatomyLayers(chapter.id, true)
+        : focusEcorcheChannels(chapter.id, 'spotlight-prime', codexPeelPct);
 
       setDrawing(
         clampStudioDrawing({
           ...DEFAULT_STUDIO_DRAWING,
-          constructiveMode: stepMeta.constructiveMode,
-          drawingStyle: stepMeta.drawingStyle,
-          showCrossContours: step === 1 || step === 3 || Boolean(chapter.visualFlags.showDepthRings),
-          showLineOfAction: true,
-          showPlumbLine: true,
-          showLandmarks: showPins,
+          constructiveMode: sheet ? stepMeta.constructiveMode : 'off',
+          drawingStyle: sheet ? stepMeta.drawingStyle : 'off',
+          showCrossContours: Boolean(
+            sheet && (step === 1 || step === 3 || chapter.visualFlags.showDepthRings)
+          ),
+          showLineOfAction: Boolean(sheet),
+          showPlumbLine: Boolean(sheet),
+          showLandmarks: Boolean(sheet && showPins),
         })
       );
 
@@ -3636,10 +3659,7 @@ export default function HomePage() {
             muscleLayerEnabled: false,
             ...(desiredModelId === 'z-anatomy'
               ? {
-                  zAnatomy6Layers: getCodexStep3ZAnatomyLayers(
-                    chapter.id,
-                    showAllFull
-                  ),
+                  zAnatomy6Layers: ecorcheLayers,
                 }
               : {}),
             ...(modelChanged && clonedLiveSnap
@@ -3658,28 +3678,24 @@ export default function HomePage() {
         ...extra,
         enabled: true,
         activeStep: step,
-        show28Pins: showPins,
+        show28Pins: Boolean(sheet && showPins),
         activePinSubset:
           chapter.id === 'ch-03' ? null : chapter.pinNumbers.length > 0 ? chapter.pinNumbers : null,
-        showThreeColorSpine:
-          step === 2 || Boolean(chapter.visualFlags.showThreeColorSpine && step >= 2),
-        showRedBlueBonePairs: showBones,
-        showDepthRings:
-          step === 3 || Boolean(chapter.visualFlags.showDepthRings && step !== 4),
-        showRubberBandGuides:
-          (step === 2 || step === 3) && Boolean(chapter.visualFlags.showRubberBandGuides),
-        showFatPads:
-          step === 3 || Boolean(chapter.visualFlags.showFatPads && step !== 1 && step !== 4),
-        functionalMuscleColors: step === 3,
+        showThreeColorSpine: Boolean(sheet && step >= 2 && chapter.visualFlags.showThreeColorSpine),
+        showRedBlueBonePairs: Boolean(sheet && showBones),
+        showDepthRings: Boolean(sheet && (step === 3 || chapter.visualFlags.showDepthRings)),
+        showRubberBandGuides: Boolean(sheet && (step === 2 || step === 3) && chapter.visualFlags.showRubberBandGuides),
+        showFatPads: Boolean(sheet && step === 3),
+        functionalMuscleColors: true,
         kineticCoupling2to1:
           Boolean(chapter.visualFlags.kineticCoupling2to1) ||
           chapter.scrubber.kind === 'shoulder-elevation',
-        showClinicalJointCues: true,
+        showClinicalJointCues: Boolean(sheet),
         layer2MuscleModelId: 'z-anatomy',
         hasSculptedEcorche: true,
       });
     },
-    [codexStep3AllFull]
+    [codexPeelPct, codexStep3AllFull]
   );
 
   const launchCodexWorkspaceSession = useCallback(
@@ -3692,8 +3708,15 @@ export default function HomePage() {
       enterSandboxIfNeeded();
       pendingCodexPadRestoreRef.current = null;
       codexPadInitializedKeyRef.current = '';
+      codexBeat5InitKeyRef.current = '';
       setCodexSpotlight(null);
       setCodexStep3AllFull(false);
+      setCodexPeelPct(35);
+      setCodexSniperResult('idle');
+
+      void import('@/data/livingMachine/reelContent').then(({ getCodexReelSpec }) => {
+        setCodexReelSpec(getCodexReelSpec(chapter.id));
+      });
 
       const targetMode: CodexChapterMode = sheet
         ? 'practice'
@@ -3702,13 +3725,11 @@ export default function HomePage() {
       const preset = getPosePreset(targetPoseId);
       const initialStep = sheet ? sheet.visualStep : chapter.defaultStep;
       const targetModelId: MannequinModelId =
-        initialStep === 3 && chapter.id !== 'ch-15' && sheet?.id !== 'sheet-10'
-          ? 'z-anatomy'
-          : sheet && sheet.id === 'sheet-03'
-            ? 'skeleton'
-            : sheet && sheet.id === 'sheet-10'
-              ? 'female'
-              : chapter.recommendedModelId;
+        sheet && sheet.id === 'sheet-03'
+          ? 'skeleton'
+          : sheet && sheet.id === 'sheet-10'
+            ? 'female'
+            : 'z-anatomy';
       const initialViewSnap = sheet ? sheet.initialView : chapter.initialView;
       const targetPanels = sheet?.turnaroundPanels ?? chapter.turnaroundPanels;
 
@@ -3735,7 +3756,7 @@ export default function HomePage() {
         planarHeadEnabled: chapter.id === 'ch-06' && targetModelId !== 'z-anatomy',
         ...(targetModelId === 'z-anatomy'
           ? {
-              zAnatomy6Layers: getCodexStep3ZAnatomyLayers(chapter.id, false),
+              zAnatomy6Layers: focusEcorcheChannels(chapter.id, 'spotlight-prime', 35),
             }
           : {}),
       };
@@ -3754,11 +3775,13 @@ export default function HomePage() {
           ...LIGHTING_PRESETS.rembrandt,
           presetId: 'rembrandt',
           notanEnabled:
-            initialStep === 4 || chapter.scrubber.kind === 'body-mass-notan',
+            !sheet && chapter.id === 'ch-15'
+              ? true
+              : Boolean(sheet && initialStep === 4),
         })
       );
       setControlMode('fk');
-      setJointsDisplay('core');
+      setJointsDisplay(targetMode === 'learn' ? 'hidden' : 'core');
       setGroundEnabled(true);
       setGravityEnabled(false);
       setActivePreset('1-point');
@@ -3775,7 +3798,7 @@ export default function HomePage() {
       setShowPerspectiveGuides(false);
       setShowHeadRuler(false);
 
-      const initialView = viewForCodexSnap(initialViewSnap);
+      const initialView = sheet ? viewForCodexSnap(initialViewSnap) : chapter.regionalCamera;
       ignoreCameraRestUntilRef.current = Date.now() + 300;
       if (cameraBridgeRef.current) {
         cameraBridgeRef.current.setView(initialView, false);
@@ -3827,6 +3850,9 @@ export default function HomePage() {
         forensicFixed: false,
       });
       setSceneLoadId((prev) => prev + 1);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
     },
     [
       applyCodexVisualForState,
@@ -3858,9 +3884,33 @@ export default function HomePage() {
     syncCodexTelemetryFromScene,
   ]);
 
-  // Configure or restore Pad lab template whenever entering Practice Lab
+  // Configure or restore Pad lab template (Practice Lab) OR Beat 05 Vellum Draw-Over
   useEffect(() => {
     if (!activeCodexSession) return;
+    const isBeat5Draw =
+      activeCodexSession.mode === 'learn' &&
+      activeCodexSession.lessonStep === 'palpation';
+    if (isBeat5Draw) {
+      const padBridge = padBridgeRef.current;
+      if (!padBridge) return;
+      const beat5Key = `${activeCodexSession.chapter.id}:${sceneLoadId}`;
+      if (codexBeat5InitKeyRef.current !== beat5Key) {
+        codexBeat5InitKeyRef.current = beat5Key;
+        padBridge.clearPad(true);
+        padBridge.resetZoom();
+        padBridge.setTool('pencil');
+        padBridge.setActiveLayer('construction');
+        if (codexReelSpec && codexReelSpec.chapterId === activeCodexSession.chapter.id) {
+          padBridge.setColor(codexReelSpec.draw.pencilHex);
+        }
+        padBridge.setXRayCheck({ active: false });
+        padBridge.setLandmarkPinMode(false, null);
+        padBridge.setBlindCurtain(false);
+        padBridge.setLabTemplate({ enabled: false });
+      }
+      return;
+    }
+
     if (activeCodexSession.mode !== 'practice') return;
     const isPadShowing = !viewport.isMobile || activeCodexSession.pocketSurface === 'pad';
     if (!isPadShowing) return;
@@ -3900,7 +3950,7 @@ export default function HomePage() {
         sheet?.forensicTrap?.title ?? chapter.forensicTrap?.title ?? null,
       ...(isFreshInit ? { zoneBPhase: 'observe' as const } : {}),
     });
-  }, [activeCodexSession, viewport.isMobile, padBridgeReadyVersion, sceneLoadId]);
+  }, [activeCodexSession, codexReelSpec, viewport.isMobile, padBridgeReadyVersion, sceneLoadId]);
 
   // Deep-link launcher for /?mode=codex&chapter=ch-XX
   useEffect(() => {
@@ -3919,55 +3969,14 @@ export default function HomePage() {
     });
   }, [pendingDeepLinkChapterId, codexEntitlement, launchCodexWorkspaceSession]);
 
-  const handleSelectCodexStep = useCallback(
-    (step: CodexVisualStep) => {
-      if (!activeCodexSession) return;
-      setActiveCodexSession((prev) => (prev ? { ...prev, activeStep: step } : null));
-      applyCodexVisualForState(
-        activeCodexSession.chapter,
-        step,
-        {
-          blindRecallCurtain: codexVisual.blindRecallCurtain,
-        },
-        activeCodexSession.sheet
-      );
-      setTimeout(syncCodexTelemetryFromScene, 40);
-    },
-    [
-      activeCodexSession,
-      applyCodexVisualForState,
-      codexVisual.blindRecallCurtain,
-      syncCodexTelemetryFromScene,
-    ]
-  );
-
-  const handleToggleCodexStep3AllFull = useCallback(() => {
-    if (!activeCodexSession) return;
-    const nextVal = !codexStep3AllFull;
-    setCodexStep3AllFull(nextVal);
-    if (activeCodexSession.activeStep === 3) {
-      applyCodexVisualForState(
-        activeCodexSession.chapter,
-        3,
-        {
-          blindRecallCurtain: codexVisual.blindRecallCurtain,
-        },
-        activeCodexSession.sheet,
-        nextVal
-      );
-    }
-  }, [
-    activeCodexSession,
-    applyCodexVisualForState,
-    codexStep3AllFull,
-    codexVisual.blindRecallCurtain,
-  ]);
-
   const handleChangeCodexScrubber = useCallback(
     (val: number) => {
       if (!activeCodexSession) return;
       setActiveCodexSession((prev) => (prev ? { ...prev, scrubberValue: val } : null));
       applyCodexScrubberPose(activeCodexSession.chapter.scrubber.kind, val);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
     },
     [activeCodexSession, applyCodexScrubberPose]
   );
@@ -4134,18 +4143,250 @@ export default function HomePage() {
     [activeCodexSession, viewport.isMobile]
   );
 
+  const applyCodexRedlineMode = useCallback(
+    (nextMode: CodexForensicToggle, redline: RedlineSnapChallenge) => {
+      if (!activeCodexSession) return;
+      const bones = nextMode === 'trap' ? redline.trapAngles : redline.fixAngles;
+      const shouldCoupling = redline.disableCouplingOnTrap
+        ? nextMode === 'fix'
+        : true;
+      if (redline.disableCouplingOnTrap) {
+        setCodexVisual((prev) => ({
+          ...prev,
+          kineticCoupling2to1: nextMode === 'fix',
+        }));
+      }
+      const bridge =
+        bridgesRef.current.get('figure-1') ??
+        bridgesRef.current.get(activeMannequinId);
+      bridge?.applyPoseAnglesBatch(bones, {
+        commitHistory: false,
+        applyKineticCoupling: shouldCoupling,
+      });
+      syncCodexTelemetryFromScene();
+      setActiveCodexSession((prev) =>
+        prev ? { ...prev, forensicMode: nextMode } : null
+      );
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
+    },
+    [activeCodexSession, activeMannequinId, syncCodexTelemetryFromScene]
+  );
+
+  const handleChangeCodexPeelPct = useCallback(
+    (pct: number) => {
+      if (!activeCodexSession) return;
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      setCodexPeelPct(clamped);
+      const chId = activeCodexSession.chapter.id;
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === 'figure-1' && m.modelId === 'z-anatomy'
+            ? {
+                ...m,
+                zAnatomy6Layers: focusEcorcheChannels(
+                  chId,
+                  'spotlight-prime',
+                  clamped
+                ),
+              }
+            : m
+        )
+      );
+    },
+    [activeCodexSession]
+  );
+
+  const handleCodexSniperHit = useCallback(
+    (tier: 'hit' | 'bullseye') => {
+      if (!activeCodexSession) return;
+      setCodexSniperResult(tier);
+      const chId = activeCodexSession.chapter.id;
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === 'figure-1' && m.modelId === 'z-anatomy'
+            ? {
+                ...m,
+                zAnatomy6Layers: focusEcorcheChannels(
+                  chId,
+                  'spotlight-prime',
+                  35
+                ),
+              }
+            : m
+        )
+      );
+    },
+    [activeCodexSession]
+  );
+
   const handleSelectCodexLessonStep = useCallback(
     (nextStep: CodexLessonStepId) => {
       if (!activeCodexSession) return;
       setCodexSpotlight(null);
+      const { chapter, forensicMode } = activeCodexSession;
+      const beatMeta = beatForLessonStep(nextStep);
+
       setActiveCodexSession((prev) =>
         prev ? { ...prev, lessonStep: nextStep } : null
       );
       setCodexProgress((prev) =>
-        recordCodexLessonStep(prev, activeCodexSession.chapter.id, nextStep)
+        recordCodexLessonStep(prev, chapter.id, nextStep)
       );
+
+      const syncBeatStage = (reel: CodexReelSpec) => {
+        if (beatMeta.beat === 'hook') {
+          ignoreCameraRestUntilRef.current = Date.now() + 250;
+          cameraBridgeRef.current?.setView(chapter.regionalCamera, true);
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === 'figure-1' && m.modelId === 'z-anatomy'
+                ? {
+                    ...m,
+                    zAnatomy6Layers: focusEcorcheChannels(
+                      chapter.id,
+                      'spotlight-prime',
+                      codexPeelPct
+                    ),
+                  }
+                : m
+            )
+          );
+        } else if (beatMeta.beat === 'cable') {
+          ignoreCameraRestUntilRef.current = Date.now() + 250;
+          cameraBridgeRef.current?.setView(chapter.regionalCamera, true);
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === 'figure-1' && m.modelId === 'z-anatomy'
+                ? {
+                    ...m,
+                    zAnatomy6Layers: focusEcorcheChannels(
+                      chapter.id,
+                      'spotlight-prime',
+                      35
+                    ),
+                  }
+                : m
+            )
+          );
+          applyCodexScrubberPose(
+            chapter.scrubber.kind,
+            activeCodexSession.scrubberValue
+          );
+        } else if (beatMeta.beat === 'redline') {
+          ignoreCameraRestUntilRef.current = Date.now() + 250;
+          cameraBridgeRef.current?.setView(chapter.regionalCamera, true);
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === 'figure-1' && m.modelId === 'z-anatomy'
+                ? {
+                    ...m,
+                    zAnatomy6Layers: focusEcorcheChannels(
+                      chapter.id,
+                      'spotlight-prime',
+                      35
+                    ),
+                  }
+                : m
+            )
+          );
+          applyCodexRedlineMode('trap', reel.redline);
+        } else if (beatMeta.beat === 'sniper') {
+          setCodexSniperResult('idle');
+          ignoreCameraRestUntilRef.current = Date.now() + 250;
+          cameraBridgeRef.current?.setView(reel.sniper.cameraView, true);
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === 'figure-1' && m.modelId === 'z-anatomy'
+                ? {
+                    ...m,
+                    zAnatomy6Layers: focusEcorcheChannels(
+                      chapter.id,
+                      reel.sniper.visualMode,
+                      78
+                    ),
+                  }
+                : m
+            )
+          );
+        } else if (beatMeta.beat === 'draw') {
+          if (forensicMode === 'trap') {
+            applyCodexRedlineMode('fix', reel.redline);
+          }
+          ignoreCameraRestUntilRef.current = Date.now() + 250;
+          cameraBridgeRef.current?.setView(chapter.regionalCamera, false);
+          setMannequins((prev) =>
+            prev.map((m) =>
+              m.id === 'figure-1' && m.modelId === 'z-anatomy'
+                ? {
+                    ...m,
+                    zAnatomy6Layers: focusEcorcheChannels(
+                      chapter.id,
+                      'spotlight-prime',
+                      40
+                    ),
+                  }
+                : m
+            )
+          );
+          setPadLayoutOverride('vellum');
+          setVellumInteraction('draw');
+          setVellumOpacity(0.32);
+          setVellumXRayActive(false);
+        }
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+        );
+      };
+
+      if (codexReelSpec && codexReelSpec.chapterId === chapter.id) {
+        syncBeatStage(codexReelSpec);
+      } else {
+        void import('@/data/livingMachine/reelContent').then(
+          ({ getCodexReelSpec }) => {
+            const loaded = getCodexReelSpec(chapter.id);
+            setCodexReelSpec(loaded);
+            syncBeatStage(loaded);
+          }
+        );
+      }
     },
-    [activeCodexSession]
+    [
+      activeCodexSession,
+      applyCodexRedlineMode,
+      applyCodexScrubberPose,
+      codexPeelPct,
+      codexReelSpec,
+    ]
+  );
+
+  const handleCompleteCodexReelChapter = useCallback(
+    async (eyeScore: number | null) => {
+      if (!activeCodexSession) return;
+      const chId = activeCodexSession.chapter.id;
+      const finalScore = eyeScore ?? padBridgeRef.current?.getLatestEyeScore() ?? null;
+      await handleSaveCodexStudy(finalScore);
+      setCodexProgress((prev) =>
+        recordCodexLessonStep(prev, chId, 'palpation', { markCompleted: true })
+      );
+      void import('@/data/livingMachine/chapters').then(({ CODEX_CHAPTERS }) => {
+        const idx = CODEX_CHAPTERS.findIndex((c) => c.id === chId);
+        const next = CODEX_CHAPTERS[idx + 1];
+        if (next && isChapterUnlocked(next, codexEntitlement)) {
+          launchCodexWorkspaceSession(next, null, undefined, 'learn');
+        } else {
+          exitSandboxAndRestore(`Ch. ${activeCodexSession.chapter.number} Complete`, 'codex');
+        }
+      });
+    },
+    [
+      activeCodexSession,
+      codexEntitlement,
+      exitSandboxAndRestore,
+      handleSaveCodexStudy,
+      launchCodexWorkspaceSession,
+    ]
   );
 
   const handleChangeCodexLanguageMode = useCallback(
@@ -4260,42 +4501,6 @@ export default function HomePage() {
     [activeMannequinId, viewForCodexSnap]
   );
 
-  const handleApplyCodexForensicMode = useCallback(
-    (
-      nextMode: CodexForensicToggle,
-      spec: CodexLessonModule['step4Forensic']
-    ) => {
-      if (!activeCodexSession) return;
-      const rawDelta =
-        nextMode === 'trap' ? spec.trapPoseDelta : spec.fixPoseDelta;
-      const bones: Record<string, JointAngles> = {};
-      for (const [boneName, vec] of Object.entries(rawDelta)) {
-        bones[boneName] = { x: vec[0], y: vec[1], z: vec[2] };
-      }
-      const shouldCoupling = spec.disableCouplingOnTrap
-        ? nextMode === 'fix'
-        : true;
-      if (spec.disableCouplingOnTrap) {
-        setCodexVisual((prev) => ({
-          ...prev,
-          kineticCoupling2to1: nextMode === 'fix',
-        }));
-      }
-      const bridge =
-        bridgesRef.current.get('figure-1') ??
-        bridgesRef.current.get(activeMannequinId);
-      bridge?.applyPoseAnglesBatch(bones, {
-        commitHistory: false,
-        applyKineticCoupling: shouldCoupling,
-      });
-      syncCodexTelemetryFromScene();
-      setActiveCodexSession((prev) =>
-        prev ? { ...prev, forensicMode: nextMode } : null
-      );
-    },
-    [activeCodexSession, activeMannequinId, syncCodexTelemetryFromScene]
-  );
-
   const handleSelectCodexChapterId = useCallback(
     (chapterId: CodexChapterId) => {
       void import('@/data/livingMachine/chapters').then(({ getCodexChapter }) => {
@@ -4309,26 +4514,6 @@ export default function HomePage() {
       });
     },
     [codexEntitlement, launchCodexWorkspaceSession]
-  );
-
-  const handleNavigateCodexChapter = useCallback(
-    (delta: -1 | 1) => {
-      if (!activeCodexSession) return;
-      void import('@/data/livingMachine/chapters').then(({ CODEX_CHAPTERS }) => {
-        const idx = CODEX_CHAPTERS.findIndex(
-          (c) => c.id === activeCodexSession.chapter.id
-        );
-        const next = CODEX_CHAPTERS[idx + delta];
-        if (!next) return;
-        if (!isChapterUnlocked(next, codexEntitlement)) {
-          setCodexUnlockModalTarget(`Ch. ${next.number} · ${next.title}`);
-          setCodexUnlockModalOpen(true);
-          return;
-        }
-        launchCodexWorkspaceSession(next, null, undefined, 'learn');
-      });
-    },
-    [activeCodexSession, codexEntitlement, launchCodexWorkspaceSession]
   );
 
   const handleExitCodexToHub = useCallback(() => {
@@ -4582,6 +4767,52 @@ export default function HomePage() {
     markTutorialSignal,
     showToast,
   ]);
+
+  const projectCodexBoneToPane = useCallback(
+    (
+      boneName: string,
+      offset?: [number, number, number]
+    ): ProjectedBonePoint | null => {
+      const bridge =
+        bridgesRef.current.get('figure-1') ??
+        bridgesRef.current.get(activeMannequin.id);
+      const canvasEl = document.querySelector(
+        '[data-testid="studio-3d-pane"] canvas'
+      ) as HTMLCanvasElement | null;
+      if (!bridge || !canvasEl) return null;
+
+      const rawWorld = bridge.getBoneWorldPosition(boneName);
+      if (!rawWorld) return null;
+      const worldPos: [number, number, number] = offset
+        ? [
+            rawWorld[0] + offset[0],
+            rawWorld[1] + offset[1],
+            rawWorld[2] + offset[2],
+          ]
+        : rawWorld;
+
+      const [proj] = bridge.projectWorldPoints(
+        [{ id: boneName, worldPos }],
+        false
+      );
+      if (!proj) return null;
+
+      const rect = canvasEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+
+      const x = proj.screenX * rect.width;
+      const y = proj.screenY * rect.height;
+      const inBounds =
+        proj.visible &&
+        x >= 8 &&
+        x <= rect.width - 8 &&
+        y >= 8 &&
+        y <= rect.height - 8;
+
+      return { x, y, visible: proj.visible, inBounds };
+    },
+    [activeMannequin.id]
+  );
 
   const projectBoneToViewport = useCallback(
     (boneName: string): BoneViewportProjection | null => {
@@ -5273,11 +5504,14 @@ export default function HomePage() {
   const isCodexLabActive = activeCodexSession !== null;
   const isCodexLearnActive =
     isCodexLabActive && activeCodexSession.mode === 'learn';
+  const isCodexBeat5DrawActive =
+    isCodexLearnActive && activeCodexSession.lessonStep === 'palpation';
   const isCodexPracticeActive =
     isCodexLabActive && activeCodexSession.mode === 'practice';
   const isCodexPadActive =
-    isCodexPracticeActive &&
-    (!viewport.isMobile || activeCodexSession.pocketSurface === 'pad');
+    (isCodexPracticeActive &&
+      (!viewport.isMobile || activeCodexSession.pocketSurface === 'pad')) ||
+    isCodexBeat5DrawActive;
   const isCodexStudioOnly =
     isCodexPracticeActive &&
     viewport.isMobile &&
@@ -5293,7 +5527,7 @@ export default function HomePage() {
   const gymHudHeightPx = viewport.isMobile ? 96 : 58;
   const activePadTopOffsetPx = isGymPadActive
     ? gymHudHeightPx
-    : isCodexPadActive
+    : isCodexPracticeActive && isCodexPadActive
       ? padHeaderHeightPx + codexBarHeightPx
       : isCodexLearnActive || isCodexStudioOnly
         ? codexBarHeightPx
@@ -5387,19 +5621,15 @@ export default function HomePage() {
   const effectiveHudMinimized =
     isHudMinimized || isGestureGymActive || vellumDrawLocked3D;
   const studioPaneWidth =
-    isCodexLearnActive && !viewport.isMobile
-      ? Math.max(120, Math.round(viewport.width * 0.5))
-      : showPadWorkspace && effectivePadLayout === 'split'
-        ? Math.max(120, Math.round(viewport.width * splitRatio))
-        : viewport.width;
+    !isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'split'
+      ? Math.max(120, Math.round(viewport.width * splitRatio))
+      : viewport.width;
   const studioPaneHeight =
-    isCodexLearnActive && viewport.isMobile
-      ? Math.max(120, Math.round(viewport.height * 0.44 - activePadTopOffsetPx))
-      : showPadWorkspace && effectivePadLayout === 'stacked'
-        ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
-        : containStudioInPane
-          ? Math.max(120, viewport.height - activePadTopOffsetPx)
-          : viewport.height;
+    !isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'stacked'
+      ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
+      : containStudioInPane
+        ? Math.max(120, viewport.height - activePadTopOffsetPx)
+        : viewport.height;
 
   // Recompute Three.js viewport camera cleanly on split/stacked/tutorial resize
   useEffect(() => {
@@ -5425,26 +5655,12 @@ export default function HomePage() {
 
   let studioPaneStyle: CSSProperties = { inset: 0 };
   if (containStudioInPane) {
-    if (isCodexLearnActive) {
-      studioPaneStyle = viewport.isMobile
-        ? {
-            top: activePadTopOffsetPx,
-            left: 0,
-            right: 0,
-            height: `calc(44dvh - ${activePadTopOffsetPx}px)`,
-          }
-        : {
-            top: activePadTopOffsetPx,
-            bottom: 0,
-            left: 0,
-            width: '50%',
-          };
-    } else if (showPadWorkspace && effectivePadLayout === 'split') {
+    if (!isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'split') {
       const pct = `${(splitRatio * 100).toFixed(3)}%`;
       studioPaneStyle = leftHandedFlip
         ? { top: activePadTopOffsetPx, bottom: 0, right: 0, width: pct }
         : { top: activePadTopOffsetPx, bottom: 0, left: 0, width: pct };
-    } else if (showPadWorkspace && effectivePadLayout === 'stacked') {
+    } else if (!isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'stacked') {
       studioPaneStyle = {
         top: activePadTopOffsetPx,
         left: 0,
@@ -5460,6 +5676,10 @@ export default function HomePage() {
       };
     }
   }
+
+  const codexRecomputeKey = activeCodexSession
+    ? `${activeCodexSession.chapter.id}:${activeCodexSession.lessonStep}:${activeCodexSession.forensicMode ?? 'none'}:${codexSniperResult}:${codexPeelPct}:${Math.round(activeCodexSession.scrubberValue)}:${cameraRestSeq}:${poseCommitVersion}:${sceneLoadId}:${bridgeReadyVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`
+    : 'idle';
   const themeVars = {
     backgroundColor: activeTheme.bg,
     '--studio-track': activeTheme.rangeVars.track,
@@ -5635,28 +5855,24 @@ export default function HomePage() {
             studioTheme={studioTheme}
             chapter={activeCodexSession.chapter}
             activeSheet={activeCodexSession.sheet}
-            topOffsetPx={isCodexPadActive ? padHeaderHeightPx : 0}
+            topOffsetPx={
+              isCodexPracticeActive && isCodexPadActive ? padHeaderHeightPx : 0
+            }
             isCompact={viewport.isMobile || viewport.isCompactLandscape}
             isMobilePocket={viewport.isMobile}
             pocketSurface={activeCodexSession.pocketSurface}
             mode={activeCodexSession.mode}
+            lessonStep={activeCodexSession.lessonStep}
+            viewedLessonSteps={
+              codexProgress.chapterProgressById?.[activeCodexSession.chapter.id]
+                ?.lessonStepsViewed ?? [activeCodexSession.lessonStep]
+            }
             languageMode={codexPrefs.languageMode}
             audioMuted={codexPrefs.audioMuted}
             unlocked={Boolean(codexEntitlement?.unlocked)}
             chapterProgressById={codexProgress.chapterProgressById}
-            activeStep={activeCodexSession.activeStep}
-            scrubberValue={activeCodexSession.scrubberValue}
-            showStep3LayerToggle={
-              activeCodexSession.chapter.id !== 'ch-15' &&
-              activeCodexSession.sheet?.id !== 'sheet-10'
-            }
-            step3AllLayersFull={codexStep3AllFull}
-            onToggleStep3AllLayersFull={handleToggleCodexStep3AllFull}
-            hasPrev={activeCodexSession.chapter.number > 1}
-            hasNext={activeCodexSession.chapter.number < 15}
             onBarHeightChange={setCodexBarHeightPx}
-            onSelectStep={handleSelectCodexStep}
-            onChangeScrubber={handleChangeCodexScrubber}
+            onSelectLessonStep={handleSelectCodexLessonStep}
             onChangePocketSurface={(surface) =>
               setActiveCodexSession((prev) =>
                 prev ? { ...prev, pocketSurface: surface } : null
@@ -5667,41 +5883,54 @@ export default function HomePage() {
             onToggleAudioMuted={handleToggleCodexAudioMuted}
             onSelectChapterId={handleSelectCodexChapterId}
             onOpenDeskDeck={() => setCodexDeskDrawerOpen(true)}
-            onPrevChapter={() => handleNavigateCodexChapter(-1)}
-            onNextChapter={() => handleNavigateCodexChapter(1)}
             onExitCodex={handleExitCodexToHub}
           />
-          {isCodexLearnActive && (
-            <CodexLessonPlayer
+          {isCodexLearnActive && codexReelSpec && (
+            <CodexReelOverlay
               chapter={activeCodexSession.chapter}
-              activeStep={activeCodexSession.lessonStep}
-              viewedSteps={
-                codexProgress.chapterProgressById?.[activeCodexSession.chapter.id]
-                  ?.lessonStepsViewed ?? [activeCodexSession.lessonStep]
-              }
-              activeVisualStep={activeCodexSession.activeStep}
-              scrubberValue={activeCodexSession.scrubberValue}
+              reel={codexReelSpec}
+              activeLessonStep={activeCodexSession.lessonStep}
               forensicMode={activeCodexSession.forensicMode}
+              peelPct={codexPeelPct}
+              scrubberValue={activeCodexSession.scrubberValue}
+              sniperResult={codexSniperResult}
               languageMode={codexPrefs.languageMode}
               audioMuted={codexPrefs.audioMuted}
-              xp={codexProgress.xp ?? 0}
-              quickCheckPassed={Boolean(
-                codexProgress.quickChecksPassed?.includes(
-                  activeCodexSession.chapter.id
-                )
-              )}
-              hasNextChapter={activeCodexSession.chapter.number < 15}
               studioTheme={studioTheme}
               isCompact={viewport.isMobile}
               topOffsetPx={codexBarHeightPx}
-              onSelectStep={handleSelectCodexLessonStep}
-              onSelectVisualStep={handleSelectCodexStep}
+              padHeaderHeightPx={padHeaderHeightPx}
+              paneWidth={studioPaneWidth}
+              paneHeight={studioPaneHeight}
+              recomputeKey={codexRecomputeKey}
+              hasNextChapter={activeCodexSession.chapter.number < 15}
+              padBridge={padBridgeRef.current}
+              projectBonePoint={projectCodexBoneToPane}
+              onCenterCamera={() => {
+                cameraBridgeRef.current?.setView(
+                  activeCodexSession.chapter.regionalCamera,
+                  true
+                );
+              }}
+              onSelectLessonStep={handleSelectCodexLessonStep}
+              onChangePeelPct={handleChangeCodexPeelPct}
               onChangeScrubberValue={handleChangeCodexScrubber}
-              onApplyForensicMode={handleApplyCodexForensicMode}
-              onSwitchMode={handleSelectCodexMode}
+              onApplyForensicMode={(nextMode) =>
+                applyCodexRedlineMode(nextMode, codexReelSpec.redline)
+              }
+              onSniperHit={handleCodexSniperHit}
               onHighlight3D={handleHighlightCodexTarget}
               onAwardXp={handleAwardCodexXp}
-              onNextChapter={() => handleNavigateCodexChapter(1)}
+              onToggleDrawXRay={() => toggleVellumXRayFlash(!vellumXRayActive)}
+              onScoreDrawEye={async () => {
+                if (padBridgeRef.current?.scoreEyeNow) {
+                  return padBridgeRef.current.scoreEyeNow();
+                }
+                return padBridgeRef.current?.getLatestEyeScore() ?? null;
+              }}
+              onCompleteChapter={(score) =>
+                void handleCompleteCodexReelChapter(score)
+              }
             />
           )}
         </div>
@@ -5872,7 +6101,9 @@ export default function HomePage() {
             isDragging={isDragging}
             onDraggingChange={setIsDragging}
             jointsDisplay={
-              isGestureGymActive || vellumDrawLocked3D ? 'hidden' : jointsDisplay
+              isGestureGymActive || vellumDrawLocked3D || isCodexLearnActive
+                ? 'hidden'
+                : jointsDisplay
             }
             controlMode={controlMode}
             jointLimitsEnabled={jointLimitsEnabled}
@@ -5973,15 +6204,37 @@ export default function HomePage() {
                 type="button"
                 data-testid="codex-curtain-lift-btn"
                 onClick={() => handleSetCodexBlindCurtain(false)}
-                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 transition-colors"
+                className="rounded-xl bg-[#E5A93C] px-4 py-2 text-xs font-bold text-[#111214] hover:bg-[#EEB852] transition-colors"
               >
                 Lift Curtain
               </button>
             </div>
           )}
+          {isCodexLearnActive &&
+            activeCodexSession &&
+            codexReelSpec &&
+            codexReelSpec.chapterId === activeCodexSession.chapter.id && (
+              <GuruShorthand3DOverlay
+                shorthand={codexReelSpec.shorthand}
+                activeBeat={beatForLessonStep(activeCodexSession.lessonStep).beat}
+                scrubberValue={activeCodexSession.scrubberValue}
+                scrubberMin={activeCodexSession.chapter.scrubber.min}
+                scrubberMax={activeCodexSession.chapter.scrubber.max}
+                forensicMode={activeCodexSession.forensicMode}
+                sniperHit={
+                  codexSniperResult === 'hit' || codexSniperResult === 'bullseye'
+                }
+                paneWidth={studioPaneWidth}
+                paneHeight={studioPaneHeight}
+                recomputeKey={codexRecomputeKey}
+                projectBonePoint={projectCodexBoneToPane}
+              />
+            )}
         </div>
 
-        <FloatingSidebar
+        {!isCodexLearnActive && (
+          <>
+          <FloatingSidebar
           studioTheme={studioTheme}
           viewport={viewport}
           isHudMinimized={effectiveHudMinimized}
@@ -6099,7 +6352,9 @@ export default function HomePage() {
             }
           }}
         />
-        {!(isCodexLearnActive && viewport.isMobile) && (
+          </>
+        )}
+        {!isCodexLearnActive && (
           <StudioDock
             studioTheme={studioTheme}
             jointsDisplay={jointsDisplay}
@@ -6186,10 +6441,10 @@ export default function HomePage() {
         onToast={showToast}
         headerHeightPx={padHeaderHeightPx}
         topOffsetPx={activePadTopOffsetPx}
-        hideTopHeader={isGymPadActive}
+        hideTopHeader={isGymPadActive || isCodexBeat5DrawActive}
         pauseAutosave={activeTutorialDrillId !== null || isGymPadActive || isCodexPadActive}
         canvasOverlayNode={
-          activeCodexSession && isCodexPadActive ? (
+          activeCodexSession && isCodexPracticeActive && isCodexPadActive ? (
             <PadLabTemplates
               studioTheme={studioTheme}
               labMode={

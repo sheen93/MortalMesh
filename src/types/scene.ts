@@ -91,6 +91,7 @@ export const Z_ANATOMY_LAYER_KEYS: readonly ZAnatomyLayerKey[] = [
 export interface ZAnatomyLayerChannel {
   visible: boolean;
   opacity: number;
+  mutedClay?: boolean;
 }
 
 export interface ZAnatomy6LayerState {
@@ -315,6 +316,7 @@ export function clampZAnatomy6Layers(
         layers[key] = {
           visible,
           opacity: roundOpacity(rawOp),
+          ...(rawCh?.mutedClay === true ? { mutedClay: true } : {}),
         };
       }
       const colorMode: ZAnatomyColorMode =

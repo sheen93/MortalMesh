@@ -22,7 +22,7 @@ const RING_COLORS: Record<CodexGlossaryColorToken, string> = {
   bone: 'border-rose-400 bg-rose-500/20',
   flexor: 'border-pink-400 bg-pink-500/20',
   extensor: 'border-sky-400 bg-sky-500/20',
-  stabilizer: 'border-emerald-400 bg-emerald-500/20',
+  stabilizer: 'border-[#4E7B61] bg-[#4E7B61]/20',
   spiral: 'border-amber-400 bg-amber-500/25',
   fat: 'border-orange-400 bg-orange-500/25',
   art: 'border-indigo-400 bg-indigo-500/20',
@@ -35,7 +35,7 @@ export function SpotlightHighlightOverlay({
 }: SpotlightHighlightOverlayProps) {
   if (!spotlight) return null;
 
-  const isDark = studioTheme === 'dark';
+  const isDark = studioTheme !== 'light';
   const ringStyle = RING_COLORS[spotlight.colorToken] ?? RING_COLORS.spiral;
   const pctX = Math.max(12, Math.min(88, spotlight.screenX * 100));
   const pctY = Math.max(14, Math.min(86, spotlight.screenY * 100));

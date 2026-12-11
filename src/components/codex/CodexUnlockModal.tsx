@@ -85,8 +85,8 @@ export function CodexUnlockModal({
         </div>
 
         <ul className={`space-y-1.5 rounded-xl border p-3 text-xs ${ui.card} ${ui.textSecondary}`}>
-          <li>• 15 Full Interactive 5-Step Lessons + Live Inline SVG Biomechanical Schematics</li>
-          <li>• Live 3D Forensic Trap vs. Fix Engine, Muscle State Cards &amp; 30s Real-Body Palpation</li>
+          <li>• 15 Playable 5-Beat 3D Écorché Reels + Live Vector Biomechanics HUD</li>
+          <li>• Live 3D Redline Snap Diagnosis, Landmark Sniper &amp; 60s Vellum Draw-Over</li>
           <li>• 11 Interactive Edition 2 Studio Turnaround Sheets + Blind Recall Scoring</li>
           <li>• Full Pocket Desk Deck (28 Bony GPS Pins, 36 Muscles, AAOS ROM) — Lifetime Offline Access</li>
         </ul>
@@ -97,7 +97,7 @@ export function CodexUnlockModal({
               href={CHECKOUT_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-500 transition-colors"
+              className="flex w-full items-center justify-center rounded-xl bg-[#E5A93C] px-4 py-2.5 text-xs font-bold text-[#111214] shadow-sm hover:bg-[#EEB852] transition-colors"
             >
               Buy & Unlock Full Codex ($29 Lifetime)
             </a>

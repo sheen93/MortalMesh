@@ -28,17 +28,17 @@ const TOKEN_STYLES: Record<
     badge: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
   },
   stabilizer: {
-    pillLight: 'bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20',
-    pillDark: 'bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25',
-    badge: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+    pillLight: 'bg-[#4E7B61]/15 text-[#2F523E] hover:bg-[#4E7B61]/25',
+    pillDark: 'bg-[#4E7B61]/25 text-[#B6D5C3] hover:bg-[#4E7B61]/35',
+    badge: 'bg-[#4E7B61]/20 text-[#2F523E] dark:text-[#B6D5C3]',
   },
   spiral: {
-    pillLight: 'bg-amber-500/12 text-amber-800 hover:bg-amber-500/22',
+    pillLight: 'bg-amber-500/15 text-amber-800 hover:bg-amber-500/25',
     pillDark: 'bg-amber-500/15 text-amber-200 hover:bg-amber-500/25',
     badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
   },
   fat: {
-    pillLight: 'bg-orange-500/12 text-orange-800 hover:bg-orange-500/22',
+    pillLight: 'bg-orange-500/15 text-orange-800 hover:bg-orange-500/25',
     pillDark: 'bg-orange-500/15 text-orange-200 hover:bg-orange-500/25',
     badge: 'bg-orange-500/15 text-orange-600 dark:text-orange-300',
   },
@@ -73,7 +73,7 @@ export function AnatomyTerm({
     width: 300,
   });
 
-  const isDark = studioTheme === 'dark';
+  const isDark = studioTheme !== 'light';
   const styles = TOKEN_STYLES[entry.colorToken] ?? TOKEN_STYLES.art;
   const displayLabel =
     languageMode === 'pro'
@@ -228,9 +228,9 @@ export function AnatomyTerm({
                   onHighlight3D(entry);
                   setIsOpen(false);
                 }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-400"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E5A93C] px-3 py-2 font-mono text-xs font-bold uppercase tracking-wider text-[#111214] shadow-sm transition hover:bg-[#EEB852]"
               >
-                <span>Show on 3D ✨</span>
+                <span>Locate on 3D ⌖</span>
               </button>
             )}
           </div>,

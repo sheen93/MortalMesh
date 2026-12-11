@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { StudioThemeId } from '@/types/anatomy';
-import type { CodexChapterId } from '@/types/codex';
+import type { CodexChapterId, EcorcheBeatMode } from '@/types/codex';
 import type { ConstructiveMode, DrawingStyleId } from '@/types/drawing';
 import {
   buildZAnatomyPresetState,
@@ -146,7 +146,11 @@ export function syncZAnatomyMeshAppearance({
   mesh.castShadow = mesh.visible && !isTranslucent;
   mesh.receiveShadow = mesh.visible && (isSkeleton || !isTranslucent);
 
-  const spec = getZAnatomyMaterialSpec(mesh.name, layers.colorMode);
+  const effectiveColorMode: ZAnatomyColorMode =
+    layers.colorMode === 'studio' || ch.mutedClay === true
+      ? 'studio'
+      : 'functional';
+  const spec = getZAnatomyMaterialSpec(mesh.name, effectiveColorMode);
   const notanPalette = getNotanThemePalette(studioTheme);
 
   if (useGhost) {
@@ -290,6 +294,89 @@ export function getCodexStep3ZAnatomyLayers(
         opacity: emphasisOpacity('muscle_tendon'),
       },
     },
+  };
+}
+
+function lerpClamp01(a: number, b: number, t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return Math.round((a + (b - a) * clamped) * 100) / 100;
+}
+
+/**
+ * Generates chapter-focused 6-layer Écorché channel visibility, opacity & muted clay
+ * ghosting across Beat 01..05 modes (`spotlight-prime`, `xray-bone`, `notan-edge`, `clay`, `full`).
+ */
+export function focusEcorcheChannels(
+  chapterId: CodexChapterId,
+  beatMode: EcorcheBeatMode = 'spotlight-prime',
+  peelPct?: number
+): ZAnatomy6LayerState {
+  if (beatMode === 'full') {
+    return buildZAnatomyPresetState('full', 'functional');
+  }
+  if (beatMode === 'clay' || beatMode === 'notan-edge') {
+    return buildZAnatomyPresetState('full', 'studio');
+  }
+
+  const primarySet = new Set<ZAnatomyLayerKey>(
+    CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS[chapterId] ?? [
+      'muscle_flexor',
+      'muscle_extensor',
+    ]
+  );
+  const hasPrimaryFilter = primarySet.size > 0;
+  const muscleKeys: readonly ZAnatomyLayerKey[] = [
+    'muscle_flexor',
+    'muscle_extensor',
+    'muscle_stabilizer',
+    'muscle_spiral',
+    'muscle_tendon',
+  ];
+
+  const pct = Math.max(0, Math.min(100, peelPct ?? (beatMode === 'xray-bone' ? 78 : 35)));
+
+  let primaryOpacity = 1;
+  let secondaryOpacity = 0.18;
+  let secondaryMuted = true;
+
+  if (beatMode === 'xray-bone') {
+    primaryOpacity = Math.max(0, Math.min(1, Math.round((1 - pct / 100) * 100) / 100));
+    secondaryOpacity = pct >= 92 ? 0 : 0.08;
+    secondaryMuted = true;
+  } else if (pct <= 35) {
+    const t = pct / 35;
+    primaryOpacity = 1;
+    secondaryOpacity = lerpClamp01(0.55, 0.18, t);
+    secondaryMuted = t >= 0.4;
+  } else if (pct <= 85) {
+    const t = (pct - 35) / 50;
+    primaryOpacity = lerpClamp01(1, 0.18, t);
+    secondaryOpacity = lerpClamp01(0.18, 0.06, t);
+    secondaryMuted = true;
+  } else {
+    const t = (pct - 85) / 15;
+    primaryOpacity = lerpClamp01(0.18, 0, t);
+    secondaryOpacity = 0;
+    secondaryMuted = true;
+  }
+
+  const layers = {
+    layer_skeleton: { visible: true, opacity: 1 },
+  } as ZAnatomy6LayerState['layers'];
+
+  for (const key of muscleKeys) {
+    const isPrimary = !hasPrimaryFilter || primarySet.has(key);
+    const op = isPrimary ? primaryOpacity : secondaryOpacity;
+    layers[key] = {
+      visible: op > 0.02,
+      opacity: op,
+      ...(isPrimary || !secondaryMuted ? {} : { mutedClay: true }),
+    };
+  }
+
+  return {
+    colorMode: 'functional',
+    layers,
   };
 }
 

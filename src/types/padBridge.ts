@@ -84,4 +84,5 @@ export interface PadBridge {
   ) => Promise<string | null>;
   exportTimelapseBlob: (options?: PadTimelapseOptions) => Promise<Blob | null>;
   getLatestEyeScore: () => number | null;
+  scoreEyeNow?: () => Promise<number | null>;
 }

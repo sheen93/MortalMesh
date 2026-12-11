@@ -760,6 +760,9 @@ export function PadWorkspace({
     }
   }, [eyeScoringBusy, onToast]);
 
+  const handleScoreMyEyeRef = useRef<() => Promise<void>>(async () => {});
+  handleScoreMyEyeRef.current = handleScoreMyEye;
+
   // Register Phase 19/21/22 PadBridge imperatively + expose cleanly on window for QA
   useEffect(() => {
     const bridge: PadBridge = {
@@ -924,6 +927,10 @@ export function PadWorkspace({
       exportTimelapseBlob: (options) =>
         buildPadTimelapseBlob(docRef.current.strokes, docRef.current, options),
       getLatestEyeScore: () => latestEyeScoreRef.current,
+      scoreEyeNow: async () => {
+        await handleScoreMyEyeRef.current();
+        return latestEyeScoreRef.current;
+      },
     };
 
     onPadBridgeReadyRef.current(bridge);

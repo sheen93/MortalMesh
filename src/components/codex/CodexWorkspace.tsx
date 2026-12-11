@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { CodexChapterThumbSVG } from '@/components/codex/CodexChapterThumbSVG';
 import { DeskDeckPanel } from '@/components/codex/DeskDeckPanel';
 import { CodexCarnisLaunchButton } from '@/components/CodexCarnisLaunchButton';
 import {
@@ -14,7 +15,6 @@ import {
   LayersIcon,
   LockIcon,
   PencilIcon,
-  SparklesIcon,
   TimerIcon,
 } from '@/components/StudioPrimitives';
 import {
@@ -72,12 +72,12 @@ export interface CodexWorkspaceProps {
   onToast: (message: string, tone?: 'success' | 'error') => void;
 }
 
-const PART_ORDER: ReadonlyArray<{ id: CodexPartId; label: string }> = [
-  { id: 'I', label: 'Part I · Spatial & Anatomical Foundations (Free Preview)' },
-  { id: 'II', label: 'Part II · The Axial Skeleton & Head' },
-  { id: 'III', label: 'Part III · The Upper Extremity' },
-  { id: 'IV', label: 'Part IV · The Lower Extremity' },
-  { id: 'V', label: 'Part V · Living Integration & Synthesis' },
+const PART_TRACKS: ReadonlyArray<{ id: CodexPartId; code: string; title: string }> = [
+  { id: 'I', code: '01', title: 'FOUNDATIONS · 6-LAYER ÉCORCHÉ & LANDMARKS' },
+  { id: 'II', code: '02', title: 'AXIAL CORE · SPINE, ROBO-BEAN & CRANIUM' },
+  { id: 'III', code: '03', title: 'UPPER EXTREMITY · 2:1 SHOULDER & FOREARM X' },
+  { id: 'IV', code: '04', title: 'LOWER EXTREMITY · Q-ANGLE, KNEE & ANKLE SLANT' },
+  { id: 'V', code: '05', title: 'SYNTHESIS · SLINGS, COIN-STACKS & RULE OF 30%' },
 ];
 
 export function CodexWorkspace({
@@ -102,6 +102,7 @@ export function CodexWorkspace({
   onToast,
 }: CodexWorkspaceProps) {
   const { ui } = STUDIO_THEMES[studioTheme];
+  const isLightTheme = studioTheme === 'light';
   const [activeView, setActiveView] = useState<CodexInternalView>(activeSubTab);
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export function CodexWorkspace({
 
   const unlocked = Boolean(entitlement?.unlocked);
   const mastery = useMemo(() => getCodexMasterySummary(progress), [progress]);
-  const todaysRecall = useMemo(
+  const nextReel = useMemo(
     () => getTodaysRecallDrill(progress, CODEX_CHAPTERS, unlocked),
     [progress, unlocked]
   );
@@ -142,34 +143,43 @@ export function CodexWorkspace({
     onLaunchSheet(sheet, pocketSurface);
   };
 
+  const accentText = isLightTheme ? 'text-[#B45309]' : 'text-[#E5A93C]';
+  const surfaceCard = isLightTheme
+    ? 'border-black/15 bg-white/85 text-[#18181B]'
+    : 'border-white/15 bg-[#16181D]/90 text-[#F2EAD8]';
+  const subBtn = isLightTheme
+    ? 'border-black/15 bg-black/[0.04] text-[#18181B] hover:bg-black/[0.08]'
+    : 'border-white/15 bg-white/[0.05] text-[#F2EAD8] hover:bg-white/[0.11]';
+  const primaryCta = isLightTheme
+    ? 'bg-[#18181B] text-[#F4F4F2] hover:bg-[#27272A]'
+    : 'bg-[#F2EAD8] text-[#111214] hover:bg-white';
+
   return (
     <section
       data-testid="codex-workspace"
       style={{ top: `${topOffsetPx}px` }}
       className={`fixed inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t backdrop-blur-2xl ${ui.panel}`}
     >
-      {/* Compact Sticky Codex Sub-Navigation Bar */}
-      <div className={`shrink-0 border-b px-3 py-2 sm:px-6 sm:py-2.5 ${ui.hairline}`}>
+      {/* Architectural CAD Sub-Navigation & Utility Bar */}
+      <div className={`shrink-0 border-b px-2.5 py-2 sm:px-6 ${ui.hairline}`}>
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
           <div
             role="tablist"
             aria-label="Codex sections"
-            className={`inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl p-0.5 ${ui.segmentedTrack}`}
+            className={`inline-flex max-w-full items-center gap-0.5 rounded-lg p-0.5 ${ui.segmentedTrack}`}
           >
             <button
               type="button"
               role="tab"
-              aria-selected={activeView === 'chapters' || activeView === 'sheets'}
+              aria-selected={activeView === 'chapters'}
               data-testid="codex-tab-chapters"
               data-tour="codex-subtab-chapters"
               onClick={() => selectPrimarySubTab('chapters')}
-              className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
-                activeView === 'chapters' || activeView === 'sheets'
-                  ? ui.segmentedItemActive
-                  : ui.segmentedItem
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-2.5 sm:text-xs ${
+                activeView === 'chapters' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <BookOpenIcon className="h-3.5 w-3.5 shrink-0" />
+              <BookOpenIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
               <span>Chapters</span>
             </button>
 
@@ -180,12 +190,14 @@ export function CodexWorkspace({
               data-testid="codex-tab-gym"
               data-tour="codex-subtab-gym"
               onClick={() => selectPrimarySubTab('gym')}
-              className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-2.5 sm:text-xs ${
                 activeView === 'gym' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <TimerIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Gesture Gym</span>
+              <TimerIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <span>
+                <span className="hidden min-[390px]:inline">Gesture </span>Gym
+              </span>
             </button>
 
             <button
@@ -195,14 +207,26 @@ export function CodexWorkspace({
               data-testid="codex-tab-studies"
               data-tour="codex-subtab-studies"
               onClick={() => selectPrimarySubTab('studies')}
-              className={`inline-flex items-center gap-1 rounded-[9px] px-2.5 py-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
-                activeView === 'studies'
-                  ? ui.segmentedItemActive
-                  : ui.segmentedItem
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-2.5 sm:text-xs ${
+                activeView === 'studies' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <PencilIcon className="h-3.5 w-3.5 shrink-0" />
+              <PencilIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
               <span>Studies</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'sheets'}
+              data-testid="codex-tab-sheets"
+              onClick={() => setActiveView('sheets')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-2.5 sm:text-xs ${
+                activeView === 'sheets' ? ui.segmentedItemActive : ui.segmentedItem
+              }`}
+            >
+              <LayersIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <span>Sheets</span>
             </button>
           </div>
 
@@ -214,11 +238,11 @@ export function CodexWorkspace({
               onClick={() =>
                 setActiveView((prev) => (prev === 'deck' ? 'chapters' : 'deck'))
               }
-              className={`rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
-                activeView === 'deck' ? ui.pillButtonActive : ui.pillButton
+              className={`rounded-lg border px-2 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
+                activeView === 'deck' ? primaryCta : subBtn
               }`}
             >
-              Desk Deck
+              Deck
             </button>
 
             <CodexCarnisLaunchButton compact={isCompact} />
@@ -227,121 +251,85 @@ export function CodexWorkspace({
               type="button"
               data-testid="codex-close-btn"
               onClick={onCloseToStudio}
-              className={`rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap ${ui.pillButton}`}
+              className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wide whitespace-nowrap ${subBtn}`}
             >
-              <span className="sm:hidden">Studio</span>
-              <span className="hidden sm:inline">Back to Studio</span>
+              Studio →
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Scroll Area */}
+      {/* Scrollable Architectural Index */}
       <div className="studio-scroll flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-4 min-h-0">
         <div className="mx-auto max-w-6xl space-y-4">
           {(activeView === 'chapters' || activeView === 'sheets') && (
             <>
-              {/* Curriculum Banner, XP Strip, Plain/Pro & Unlock Controls */}
-              <div className="flex flex-wrap items-start justify-between gap-2.5">
-                <div className="space-y-1 min-w-0">
+              {/* Compact Command Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-current/10 pb-3">
+                <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md bg-blue-600/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-blue-600">
-                      Codex · Edition 2
-                    </span>
-                    <h1 className={`text-base sm:text-lg font-bold ${ui.textPrimary}`}>
-                      The Living Machine — 15-Chapter Anatomy Course
+                    <h1 className={`font-mono text-xs sm:text-sm font-bold uppercase tracking-wider ${ui.textPrimary}`}>
+                      CODEX // THE LIVING MACHINE
                     </h1>
-                  </div>
-                  <p className={`text-xs ${ui.textSecondary}`}>
-                    {unlocked
-                      ? `Unlocked (${progress.completedChapters.length}/15 Chapters · ${progress.completedSheets.length}/11 Sheets · ${progress.savedStudies.length} Saved Studies)`
-                      : 'Chapters 1–3 Free Preview · Unlock Ch. 4–15, 11 Studio Sheets & Full Desk Deck'}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <div
+                    <span
                       data-testid="codex-xp-strip"
-                      className={`inline-flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${ui.card}`}
+                      className={`inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold ${ui.textMuted}`}
                     >
-                      <span className="font-bold text-amber-500">
-                        Level {mastery.level} · {mastery.xp} XP
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                      <span className={accentText}>
+                        {mastery.lessonsCompletedCount}/15 MASTERED
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-emerald-500">
-                        {mastery.streakDays}-Day Streak
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className={ui.textMuted}>
-                        {mastery.lessonsCompletedCount}/15 Lessons · {mastery.quickChecksCount}/15 Checks
-                      </span>
-                    </div>
-
-                    {onChangeLanguageMode && (
-                      <div className={`inline-flex items-center rounded-xl p-0.5 ${ui.segmentedTrack}`}>
-                        <button
-                          type="button"
-                          data-testid="codex-hub-lang-plain"
-                          onClick={() => onChangeLanguageMode('plain')}
-                          className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold transition ${
-                            languageMode === 'plain' ? ui.segmentedItemActive : ui.segmentedItem
-                          }`}
-                        >
-                          Plain English
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="codex-hub-lang-pro"
-                          onClick={() => onChangeLanguageMode('pro')}
-                          className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold transition ${
-                            languageMode === 'pro' ? ui.segmentedItemActive : ui.segmentedItem
-                          }`}
-                        >
-                          Pro Terms
-                        </button>
-                      </div>
-                    )}
+                      <span>·</span>
+                      <span>LVL {mastery.level}</span>
+                      <span>·</span>
+                      <span>STREAK {mastery.streakDays}D</span>
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className={`inline-flex rounded-xl p-0.5 ${ui.segmentedTrack}`}>
-                    <button
-                      type="button"
-                      onClick={() => setActiveView('chapters')}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        activeView === 'chapters' ? ui.segmentedItemActive : ui.segmentedItem
-                      }`}
-                    >
-                      Chapters (15)
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="codex-tab-sheets"
-                      onClick={() => setActiveView('sheets')}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        activeView === 'sheets' ? ui.segmentedItemActive : ui.segmentedItem
-                      }`}
-                    >
-                      Studio Sheets (11)
-                    </button>
-                  </div>
+                  {onChangeLanguageMode && (
+                    <div className={`inline-flex items-center rounded-lg p-0.5 ${ui.segmentedTrack}`}>
+                      <button
+                        type="button"
+                        data-testid="codex-hub-lang-plain"
+                        onClick={() => onChangeLanguageMode('plain')}
+                        className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                          languageMode === 'plain' ? ui.segmentedItemActive : ui.segmentedItem
+                        }`}
+                      >
+                        Plain
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="codex-hub-lang-pro"
+                        onClick={() => onChangeLanguageMode('pro')}
+                        className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                          languageMode === 'pro' ? ui.segmentedItemActive : ui.segmentedItem
+                        }`}
+                      >
+                        Pro Terms
+                      </button>
+                    </div>
+                  )}
 
                   {!unlocked ? (
                     <button
                       type="button"
                       data-testid="codex-header-unlock-btn"
                       onClick={() => onOpenUnlockModal('Full 15-Chapter Living Machine Codex')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-400 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#E5A93C] px-2.5 py-1 font-mono text-[10.5px] font-bold uppercase tracking-wide text-[#111214] shadow-sm transition hover:bg-[#EEB852]"
                     >
-                      <LockIcon className="h-3.5 w-3.5" />
-                      <span>Unlock Full ($29)</span>
+                      <LockIcon className="h-3 w-3" />
+                      <span>Unlock ($29)</span>
                     </button>
                   ) : (
                     <span
                       data-testid="codex-unlocked-badge"
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-500"
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider ${surfaceCard}`}
                     >
-                      <SparklesIcon className="h-3.5 w-3.5" />
-                      <span>Full Codex Unlocked (Offline Ready)</span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                      <span>License Active · Offline</span>
                     </span>
                   )}
                 </div>
@@ -351,147 +339,144 @@ export function CodexWorkspace({
 
           {activeView === 'chapters' && (
             <>
-              {/* Today's Spaced Recall Hero */}
+              {/* Sleek 1-Row NEXT REEL Command Strip */}
               <div
                 data-testid="codex-todays-recall-card"
-                className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}
+                className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border px-3 py-2 ${surfaceCard}`}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                        todaysRecall.isDue
-                          ? 'bg-amber-500/20 text-amber-500'
-                          : 'bg-blue-500/15 text-blue-500'
-                      }`}
-                    >
-                      Today&apos;s Recall · 1d -&gt; 4d -&gt; 14d
-                    </span>
-                    <span className={`text-xs ${ui.textMuted}`}>{todaysRecall.reason}</span>
-                  </div>
-                  <h2 className={`text-sm sm:text-base font-bold ${ui.textPrimary}`}>
-                    Ch. {todaysRecall.chapter.number}: {todaysRecall.chapter.title}
-                  </h2>
-                  <p className={`text-xs ${ui.textSecondary}`}>
-                    {todaysRecall.chapter.hookOneLiner}
-                  </p>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <span className="shrink-0 rounded border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#E5A93C]">
+                    NEXT REEL
+                  </span>
+                  <span className={`truncate text-xs sm:text-sm font-bold ${ui.textPrimary}`}>
+                    CH {String(nextReel.chapter.number).padStart(2, '0')} — {nextReel.chapter.title}
+                  </span>
+                  <span className={`hidden md:inline font-mono text-[10.5px] ${ui.textMuted}`}>
+                    · 5-Beat 3D Écorché Reel · {nextReel.reason}
+                  </span>
                 </div>
                 <button
                   type="button"
                   data-testid="codex-launch-todays-recall"
-                  onClick={() => onLaunchChapter(todaysRecall.chapter, 'learn')}
-                  className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${ui.pillButtonActive}`}
+                  onClick={() => onLaunchChapter(nextReel.chapter, 'learn')}
+                  className={`shrink-0 rounded-md px-3 py-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider transition ${primaryCta}`}
                 >
-                  Start 5-Step Lesson →
+                  Play {String(nextReel.chapter.number).padStart(2, '0')} →
                 </button>
               </div>
 
-              {/* 15 Chapters organized by Parts I..V */}
+              {/* 15 Visual Blueprint Cards */}
               <div className="space-y-5 pb-6">
-                {PART_ORDER.map((part) => {
-                  const list = CODEX_CHAPTERS.filter((c) => c.part === part.id);
+                {PART_TRACKS.map((track) => {
+                  const list = CODEX_CHAPTERS.filter((c) => c.part === track.id);
                   return (
-                    <div key={part.id} className="space-y-2.5">
-                      <h3 className={`text-xs font-bold uppercase tracking-wider ${ui.textMuted}`}>
-                        {part.label}
-                      </h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div key={track.id} className="space-y-2.5">
+                      <div className="flex items-center gap-2 border-b border-current/10 pb-1">
+                        <span className={`font-mono text-[10px] font-bold ${accentText}`}>
+                          {track.code}
+                        </span>
+                        <span className={`font-mono text-[10px] font-bold tracking-wider ${ui.textMuted}`}>
+                          // {track.title}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                         {list.map((ch) => {
                           const canOpen = isChapterUnlocked(ch, entitlement);
                           const summary = getChapterProgressSummary(progress, ch.id);
                           const stepsCount = summary.stepsViewed.length;
-                          const lessonLabel = !canOpen
-                            ? 'Unlock Full Codex'
+                          const chNum = String(ch.number).padStart(2, '0');
+                          const actionLabel = !canOpen
+                            ? 'Unlock'
                             : summary.lessonCompleted
-                              ? 'Review Lesson'
+                              ? 'Replay Reel →'
                               : stepsCount > 0
-                                ? `Resume (${stepsCount}/5)`
-                                : 'Start Lesson';
+                                ? `Resume (${stepsCount}/5) →`
+                                : 'Play Reel →';
+
                           return (
                             <div
                               key={ch.id}
-                              className={`text-left rounded-2xl border p-3.5 transition-all flex flex-col justify-between gap-2.5 ${ui.card} hover:border-blue-500/50`}
+                              data-testid={`codex-card-${ch.id}`}
+                              className={`flex gap-3 rounded-lg border p-2.5 transition-colors hover:border-[#E5A93C]/50 ${surfaceCard}`}
                             >
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="rounded-md bg-blue-600/15 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-600">
-                                    CH {String(ch.number).padStart(2, '0')}
-                                  </span>
-                                  {ch.freePreview ? (
-                                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-                                      Free Preview
-                                    </span>
-                                  ) : canOpen ? (
-                                    <span className="rounded-md bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-500">
-                                      Unlocked
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500">
-                                      <LockIcon className="h-2.5 w-2.5" />
-                                      <span>Paid</span>
-                                    </span>
-                                  )}
-                                </div>
-                                <div className={`text-sm font-bold ${ui.textPrimary}`}>
-                                  {ch.title}
-                                </div>
-                                <p className={`text-[11px] leading-relaxed ${ui.textSecondary}`}>
-                                  {ch.hookOneLiner}
-                                </p>
-                              </div>
+                              <CodexChapterThumbSVG
+                                chapterId={ch.id}
+                                className="h-[72px] w-[96px] shrink-0 rounded border border-white/15"
+                              />
 
-                              <div className="space-y-2 pt-1">
-                                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                                  <span className={`font-mono ${ui.textMuted}`}>
-                                    {ch.scrubber.label} · ~{ch.durationMin}m
-                                  </span>
-                                  <div className="flex items-center gap-1.5 font-semibold">
-                                    {stepsCount > 0 && (
-                                      <span
-                                        data-testid={`codex-lesson-badge-${ch.id}`}
-                                        className={
-                                          summary.lessonCompleted
-                                            ? 'text-emerald-500'
-                                            : 'text-amber-500'
-                                        }
-                                      >
-                                        Lesson {stepsCount}/5
+                              <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                      <span className={`shrink-0 font-mono text-[10px] font-bold ${accentText}`}>
+                                        {chNum}
                                       </span>
-                                    )}
-                                    {summary.labCompleted && (
-                                      <span
-                                        data-testid={`codex-lab-badge-${ch.id}`}
-                                        className="text-sky-500"
-                                      >
-                                        · Lab Done
-                                        {summary.bestEyeScore !== null
-                                          ? ` (${summary.bestEyeScore}%)`
-                                          : ''}
+                                      <span className={`truncate font-mono text-[9px] font-semibold uppercase tracking-wider ${ui.textMuted}`}>
+                                        {ch.systemTag}
                                       </span>
-                                    )}
+                                    </div>
+                                    {!canOpen ? (
+                                      <LockIcon className="h-3 w-3 shrink-0 text-[#E5A93C]" />
+                                    ) : ch.freePreview ? (
+                                      <span className={`shrink-0 font-mono text-[9px] uppercase ${ui.textMuted}`}>
+                                        Free
+                                      </span>
+                                    ) : null}
                                   </div>
+
+                                  <h3 className={`truncate text-xs font-bold leading-snug ${ui.textPrimary}`}>
+                                    {ch.title}
+                                  </h3>
+                                  <p className={`line-clamp-2 text-[10.5px] leading-snug ${ui.textSecondary}`}>
+                                    {ch.hubTakeaway}
+                                  </p>
                                 </div>
 
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    data-testid={`codex-chapter-${ch.id}`}
-                                    onClick={() => handleAttemptChapter(ch, 'learn')}
-                                    className={`flex-1 rounded-xl px-3 py-1.5 text-center text-xs font-bold transition-colors ${ui.pillButtonActive}`}
+                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                  {/* 5 Micro Beat Pips */}
+                                  <div
+                                    data-testid={`codex-lesson-badge-${ch.id}`}
+                                    aria-label={`${stepsCount} of 5 beats completed`}
+                                    className="flex shrink-0 items-center gap-0.5"
                                   >
-                                    {lessonLabel}
-                                  </button>
-                                  {canOpen && (
+                                    {[1, 2, 3, 4, 5].map((pip) => (
+                                      <span
+                                        key={pip}
+                                        className={`inline-block h-1 w-3 rounded-[1px] ${
+                                          pip <= stepsCount
+                                            ? 'bg-[#E5A93C]'
+                                            : isLightTheme
+                                              ? 'bg-black/15'
+                                              : 'bg-white/15'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+
+                                  <div className="flex shrink-0 items-center gap-1">
                                     <button
                                       type="button"
-                                      data-testid={`codex-chapter-lab-${ch.id}`}
-                                      onClick={() => handleAttemptChapter(ch, 'practice')}
-                                      title="Jump straight to Pad Practice Lab"
-                                      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${ui.pillButton}`}
+                                      data-testid={`codex-chapter-${ch.id}`}
+                                      onClick={() => handleAttemptChapter(ch, 'learn')}
+                                      className={`rounded px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wide transition ${
+                                        canOpen ? primaryCta : subBtn
+                                      }`}
                                     >
-                                      Lab
+                                      {actionLabel}
                                     </button>
-                                  )}
+                                    {canOpen && (
+                                      <button
+                                        type="button"
+                                        data-testid={`codex-chapter-lab-${ch.id}`}
+                                        onClick={() => handleAttemptChapter(ch, 'practice')}
+                                        title="Open 2D Practice Lab"
+                                        className={`rounded border px-1.5 py-1 font-mono text-[9.5px] font-semibold uppercase transition ${subBtn}`}
+                                      >
+                                        Lab
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -507,21 +492,21 @@ export function CodexWorkspace({
 
           {activeView === 'sheets' && (
             <div className="space-y-3 pb-6">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className={`text-xs ${ui.textSecondary}`}>
-                  11 Interactive Edition 2 Practice Sheets bound directly to live 3D poses &amp; Pad labs.
+                  11 Interactive Studio Sheets paired with 3D poses and Pad verification.
                 </p>
                 {!unlocked && (
                   <button
                     type="button"
                     onClick={() => onOpenUnlockModal('All 11 Studio Sheets')}
-                    className="rounded-xl bg-amber-500 px-3 py-1 text-xs font-bold text-slate-950"
+                    className="rounded-lg bg-[#E5A93C] px-3 py-1 font-mono text-[10.5px] font-bold uppercase text-[#111214]"
                   >
                     Unlock All 11 Sheets
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
                 {CODEX_STUDIO_SHEETS.map((sheet) => {
                   const done = progress.completedSheets.includes(sheet.id);
                   return (
@@ -530,39 +515,30 @@ export function CodexWorkspace({
                       type="button"
                       data-testid={`codex-sheet-${sheet.id}`}
                       onClick={() => handleAttemptSheet(sheet, isCompact ? 'pad' : undefined)}
-                      className={`text-left rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 transition-all ${ui.card} hover:border-blue-500/50`}
+                      className={`flex flex-col justify-between gap-2 rounded-lg border p-3 text-left transition-colors hover:border-[#E5A93C]/50 ${surfaceCard}`}
                     >
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-blue-500">
+                          <span className={`inline-flex items-center gap-1 font-mono text-[10px] font-bold ${accentText}`}>
                             <LayersIcon className="h-3 w-3" />
                             <span>SHEET {String(sheet.number).padStart(2, '0')}</span>
                           </span>
                           {unlocked ? (
-                            done ? (
-                              <span className="text-[10px] font-semibold text-emerald-500">
-                                ✓ Completed
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-semibold text-blue-500">
-                                Ready
-                              </span>
-                            )
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500">
-                              <LockIcon className="h-2.5 w-2.5" />
-                              <span>Pro</span>
+                            <span className={`font-mono text-[9.5px] font-semibold uppercase ${done ? accentText : ui.textMuted}`}>
+                              {done ? '✓ Done' : 'Ready'}
                             </span>
+                          ) : (
+                            <LockIcon className="h-3 w-3 text-[#E5A93C]" />
                           )}
                         </div>
-                        <div className={`text-sm font-bold ${ui.textPrimary}`}>
+                        <div className={`text-xs font-bold ${ui.textPrimary}`}>
                           {sheet.title}
                         </div>
                         <p className={`text-[11px] ${ui.textSecondary}`}>
                           {sheet.subtitle}
                         </p>
                       </div>
-                      <div className={`font-mono text-[10px] ${ui.textMuted}`}>
+                      <div className={`font-mono text-[9.5px] uppercase ${ui.textMuted}`}>
                         Lab: {sheet.mode} · Step {sheet.visualStep}
                       </div>
                     </button>
@@ -574,20 +550,18 @@ export function CodexWorkspace({
 
           {activeView === 'gym' && (
             <div data-testid="codex-gym-pane" className="space-y-3 pb-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500">
-                      Free · Offline Ready
-                    </span>
-                    <h2 className={`text-sm sm:text-base font-bold ${ui.textPrimary}`}>
-                      3D Timed Gesture Gym
-                    </h2>
-                  </div>
-                  <p className={`text-xs ${ui.textSecondary}`}>
-                    Split Pad, Vellum Overlay, or 3D-Only Paper drills with live Orbit &amp; X-Ray Check. Your active WIP is sandboxed and restored on exit.
-                  </p>
+              <div className="space-y-0.5 border-b border-current/10 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`rounded border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider ${accentText}`}>
+                    Open Access · Offline Ready
+                  </span>
+                  <h2 className={`text-sm sm:text-base font-bold ${ui.textPrimary}`}>
+                    3D Timed Gesture Gym
+                  </h2>
                 </div>
+                <p className={`text-xs ${ui.textSecondary}`}>
+                  Split Pad, Vellum Overlay, or 3D-Only Paper drills with Orbit &amp; X-Ray Check. Active scene restores on exit.
+                </p>
               </div>
 
               <GestureGymSetupView
@@ -600,20 +574,18 @@ export function CodexWorkspace({
 
           {activeView === 'studies' && (
             <div data-testid="codex-studies-pane" className="space-y-3 pb-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500">
-                      Free · Local IndexedDB
-                    </span>
-                    <h2 className={`text-sm sm:text-base font-bold ${ui.textPrimary}`}>
-                      My Saved Studies
-                    </h2>
-                  </div>
-                  <p className={`text-xs ${ui.textSecondary}`}>
-                    Review Gesture Gym &amp; Codex Practice Lab drawings, inspect Spatial Eye scores, reopen in Pad, or export .PNG, layered .PSD, .SVG, and .WEBM timelapses offline.
-                  </p>
+              <div className="space-y-0.5 border-b border-current/10 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`rounded border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider ${accentText}`}>
+                    Local IndexedDB Archive
+                  </span>
+                  <h2 className={`text-sm sm:text-base font-bold ${ui.textPrimary}`}>
+                    My Saved Studies
+                  </h2>
                 </div>
+                <p className={`text-xs ${ui.textSecondary}`}>
+                  Review Gesture Gym &amp; Codex Draw-Over sheets, inspect Spatial Eye scores, reopen in Pad, or export offline.
+                </p>
               </div>
 
               <StudyGalleryView
@@ -645,13 +617,13 @@ export function CodexWorkspace({
         </div>
       </div>
 
-      {/* Bottom Summary Footnote */}
-      <div className={`shrink-0 border-t px-4 py-2 text-[10.5px] flex flex-wrap items-center justify-between gap-2 ${ui.hairline} ${ui.textMuted}`}>
+      {/* Minimal Architectural Footer */}
+      <div className={`shrink-0 border-t px-4 py-1.5 font-mono text-[10px] flex flex-wrap items-center justify-between gap-2 ${ui.hairline} ${ui.textMuted}`}>
         <span className="inline-flex items-center gap-1.5">
           <BookOpenIcon className="h-3 w-3" />
-          <span>The Living Machine · Edition 2 Interactive Reference &amp; Gesture Gym</span>
+          <span>THE LIVING MACHINE // INTERACTIVE ANATOMY ATELIER</span>
         </span>
-        <span className="hidden sm:inline">Zero external downloads · Procedural 3D, Gym &amp; Pad Labs</span>
+        <span className="hidden sm:inline">6-LAYER Z-ANATOMY · ZERO IDLE WEBGL DRAWS</span>
       </div>
     </section>
   );

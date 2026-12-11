@@ -1,18 +1,24 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import type {
-  CodexChapterId,
-  CodexChapterMode,
-  CodexChapterProgress,
-  CodexChapterSpec,
-  CodexLanguageMode,
-  CodexStudioSheetSpec,
-  CodexVisualStep,
-} from '@/types/codex';
-import type { StudioThemeId } from '@/types/anatomy';
+import {
+  BookOpenIcon,
+  ChevronDownIcon,
+  LockIcon,
+  XIcon,
+} from '@/components/StudioPrimitives';
 import { CODEX_CHAPTERS } from '@/data/livingMachine/chapters';
-import { LivingPlateControls } from '@/components/codex/LivingPlateControls';
+import type { StudioThemeId } from '@/types/anatomy';
+import {
+  CODEX_BEATS,
+  type CodexChapterId,
+  type CodexChapterMode,
+  type CodexChapterProgress,
+  type CodexChapterSpec,
+  type CodexLanguageMode,
+  type CodexLessonStepId,
+  type CodexStudioSheetSpec,
+} from '@/types/codex';
 
 export interface CodexOverlayBarProps {
   studioTheme: StudioThemeId;
@@ -23,28 +29,20 @@ export interface CodexOverlayBarProps {
   isMobilePocket: boolean;
   pocketSurface: 'studio' | 'pad';
   mode?: CodexChapterMode;
+  lessonStep?: CodexLessonStepId;
+  viewedLessonSteps?: readonly CodexLessonStepId[];
   languageMode?: CodexLanguageMode;
   audioMuted?: boolean;
   unlocked?: boolean;
   chapterProgressById?: Partial<Record<CodexChapterId, CodexChapterProgress>>;
-  activeStep: CodexVisualStep;
-  scrubberValue: number;
-  showStep3LayerToggle?: boolean;
-  step3AllLayersFull?: boolean;
-  hasPrev: boolean;
-  hasNext: boolean;
   onBarHeightChange: (heightPx: number) => void;
-  onSelectStep: (step: CodexVisualStep) => void;
-  onToggleStep3AllLayersFull?: () => void;
-  onChangeScrubber: (val: number) => void;
+  onSelectLessonStep?: (stepId: CodexLessonStepId) => void;
   onChangePocketSurface: (surface: 'studio' | 'pad') => void;
   onChangeMode?: (mode: CodexChapterMode) => void;
   onChangeLanguageMode?: (mode: CodexLanguageMode) => void;
   onToggleAudioMuted?: () => void;
   onSelectChapterId?: (chapterId: CodexChapterId) => void;
   onOpenDeskDeck: () => void;
-  onPrevChapter: () => void;
-  onNextChapter: () => void;
   onExitCodex: () => void;
 }
 
@@ -53,39 +51,30 @@ export function CodexOverlayBar({
   chapter,
   activeSheet = null,
   topOffsetPx,
-  isCompact,
   isMobilePocket,
   pocketSurface,
   mode = 'learn',
+  lessonStep = 'concept',
+  viewedLessonSteps = [],
   languageMode = 'plain',
   audioMuted = false,
   unlocked = false,
   chapterProgressById,
-  activeStep,
-  scrubberValue,
-  showStep3LayerToggle = false,
-  step3AllLayersFull = false,
-  hasPrev,
-  hasNext,
   onBarHeightChange,
-  onSelectStep,
-  onToggleStep3AllLayersFull,
-  onChangeScrubber,
+  onSelectLessonStep,
   onChangePocketSurface,
   onChangeMode,
   onChangeLanguageMode,
   onToggleAudioMuted,
   onSelectChapterId,
   onOpenDeskDeck,
-  onPrevChapter,
-  onNextChapter,
   onExitCodex,
 }: CodexOverlayBarProps) {
   const barRef = useRef<HTMLDivElement | null>(null);
   const jumpMenuRef = useRef<HTMLDivElement | null>(null);
   const [chaptersMenuOpen, setChaptersMenuOpen] = useState(false);
 
-  const isDark = studioTheme === 'dark';
+  const isLightTheme = studioTheme === 'light';
 
   useEffect(() => {
     const el = barRef.current;
@@ -98,7 +87,7 @@ export function CodexOverlayBar({
     const obs = new ResizeObserver(notify);
     obs.observe(el);
     return () => obs.disconnect();
-  }, [onBarHeightChange, isCompact, mode, isMobilePocket]);
+  }, [onBarHeightChange, mode, isMobilePocket]);
 
   useEffect(() => {
     if (!chaptersMenuOpen) return undefined;
@@ -111,157 +100,234 @@ export function CodexOverlayBar({
     return () => window.removeEventListener('mousedown', handleOutside);
   }, [chaptersMenuOpen]);
 
-  const barBg = isDark
-    ? 'border-zinc-700/90 bg-zinc-900/95 text-zinc-100'
-    : 'border-zinc-200/95 bg-white/95 text-zinc-900';
-  const btnMuted = isDark
-    ? 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
-    : 'border-zinc-200 bg-zinc-100 text-zinc-800 hover:bg-zinc-200';
-  const segWrap = isDark
-    ? 'border-zinc-700 bg-zinc-800'
-    : 'border-zinc-200 bg-zinc-100';
-
-  const labelTitle = activeSheet
-    ? `Sheet ${activeSheet.number}: ${activeSheet.title}`
-    : isCompact
-      ? `Ch. ${chapter.number}`
-      : `Ch. ${chapter.number}: ${chapter.title}`;
-
-  const langAndAudioControls = (
-    <div className="flex shrink-0 items-center gap-1">
-      {onChangeLanguageMode && (
-        <div className={`inline-flex items-center rounded-lg border p-0.5 ${segWrap}`}>
-          <button
-            type="button"
-            data-testid="codex-lang-plain"
-            onClick={() => onChangeLanguageMode('plain')}
-            className={`rounded-md font-bold transition ${
-              isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[10.5px]'
-            } ${
-              languageMode === 'plain'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : isDark
-                  ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-700 hover:text-zinc-950'
-            }`}
-          >
-            Plain
-          </button>
-          <button
-            type="button"
-            data-testid="codex-lang-pro"
-            onClick={() => onChangeLanguageMode('pro')}
-            className={`rounded-md font-bold transition ${
-              isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[10.5px]'
-            } ${
-              languageMode === 'pro'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : isDark
-                  ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-700 hover:text-zinc-950'
-            }`}
-          >
-            {isCompact ? 'Pro' : 'Pro Terms'}
-          </button>
-        </div>
-      )}
-      {onToggleAudioMuted && (
-        <button
-          type="button"
-          data-testid="codex-audio-mute-btn"
-          aria-label={audioMuted ? 'Unmute chimes' : 'Mute chimes'}
-          title={audioMuted ? 'Unmute lesson chimes' : 'Mute lesson chimes'}
-          onClick={onToggleAudioMuted}
-          className={`rounded-lg border font-semibold transition ${
-            isCompact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-[11px]'
-          } ${btnMuted}`}
-        >
-          {audioMuted ? '🔇' : '🔊'}
-        </button>
-      )}
-    </div>
-  );
+  const barSurface = isLightTheme
+    ? 'border-b border-black/15 bg-[#F4F4F2]/95 text-[#18181B]'
+    : 'border-b border-white/15 bg-[#111214]/95 text-[#F2EAD8]';
+  const ctrlBtn = isLightTheme
+    ? 'border-black/15 bg-black/[0.04] text-[#18181B] hover:bg-black/[0.09]'
+    : 'border-white/15 bg-white/[0.05] text-[#F2EAD8] hover:bg-white/[0.11]';
+  const menuPanel = isLightTheme
+    ? 'border-black/15 bg-[#F4F4F2] text-[#18181B]'
+    : 'border-white/15 bg-[#14161A] text-[#F2EAD8]';
+  const accentText = isLightTheme ? 'text-[#B45309]' : 'text-[#E5A93C]';
+  const chCode = String(chapter.number).padStart(2, '0');
 
   return (
-    <div
+    <header
       ref={barRef}
       data-testid="codex-overlay-bar"
       style={{ top: `${topOffsetPx}px` }}
-      className={`fixed left-0 right-0 z-30 border-b backdrop-blur-md shadow-sm transition-colors ${barBg}`}
+      className={`fixed inset-x-0 z-[55] h-10 backdrop-blur-md transition-colors ${barSurface}`}
     >
-      <div className="flex flex-col gap-1.5 px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-        {/* Row 1: Chapter Header + Plain/Pro + Sound + Learn/Lab + Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-initial sm:justify-start">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
-                {activeSheet ? `Sheet ${activeSheet.number}` : `Part ${chapter.part}`}
-              </span>
-              <span className="max-w-[115px] truncate text-xs font-bold sm:max-w-[230px] lg:max-w-[300px]">
-                {labelTitle}
-              </span>
-            </div>
-
-            {isMobilePocket && langAndAudioControls}
-          </div>
-
-          <div
-            className={`flex flex-wrap items-center gap-1 ${
-              isMobilePocket ? 'w-full justify-between sm:w-auto sm:justify-end' : ''
-            }`}
+      <div className="flex h-full w-full items-center justify-between gap-1 px-1.5 sm:gap-2 sm:px-3">
+        {/* Left: Hub + Chapter Number & Quick Switcher */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <button
+            type="button"
+            data-testid="codex-exit-btn"
+            onClick={onExitCodex}
+            className={`inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded border px-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider transition sm:px-2 ${ctrlBtn}`}
           >
-            {!isMobilePocket && langAndAudioControls}
-            {/* Universal Learn (5 Steps) | Practice Lab Segmented Control */}
-            {!activeSheet && onChangeMode && (
+            Hub
+          </button>
+
+          <div ref={jumpMenuRef} className="relative flex shrink-0 items-center">
+            <button
+              type="button"
+              data-testid="codex-chapters-jump-btn"
+              aria-expanded={chaptersMenuOpen}
+              onClick={() => setChaptersMenuOpen((prev) => !prev)}
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 transition sm:px-2 ${ctrlBtn}`}
+            >
+              <span className={`font-mono text-[10px] sm:text-[10.5px] font-bold tracking-tight ${accentText}`}>
+                {activeSheet ? (
+                  `SH ${String(activeSheet.number).padStart(2, '0')}`
+                ) : (
+                  <>
+                    <span className="hidden min-[420px]:inline">CH </span>
+                    {chCode}/15
+                  </>
+                )}
+              </span>
+              {!activeSheet && (
+                <span className="hidden max-w-[180px] truncate text-[11px] font-medium xl:inline">
+                  {chapter.title}
+                </span>
+              )}
+              <ChevronDownIcon className="h-3 w-3 opacity-70" />
+            </button>
+
+            {chaptersMenuOpen && (
               <div
-                className={`inline-flex items-center rounded-lg border p-0.5 ${segWrap}`}
-                role="group"
-                aria-label="Codex chapter study mode"
+                data-testid="codex-chapters-jump-menu"
+                className={`absolute left-0 top-full z-[65] mt-1.5 max-h-[70dvh] w-[min(320px,calc(100vw-16px))] overflow-y-auto rounded-lg border p-1.5 shadow-2xl ${menuPanel}`}
               >
-                <button
-                  type="button"
-                  data-testid="codex-mode-learn"
-                  onClick={() => onChangeMode('learn')}
-                  className={`rounded-md px-2 py-1 text-[10.5px] font-bold transition sm:text-[11px] ${
-                    mode === 'learn'
-                      ? 'bg-amber-500 text-white shadow-sm'
-                      : isDark
-                        ? 'text-zinc-300 hover:text-white'
-                        : 'text-zinc-700 hover:text-zinc-950'
-                  }`}
-                >
-                  {isCompact ? 'Learn' : 'Learn (5 Steps)'}
-                </button>
-                <button
-                  type="button"
-                  data-testid="codex-mode-practice"
-                  onClick={() => onChangeMode('practice')}
-                  className={`rounded-md px-2 py-1 text-[10.5px] font-bold transition sm:text-[11px] ${
-                    mode === 'practice'
-                      ? 'bg-zinc-900 text-white shadow-sm dark:bg-sky-500'
-                      : isDark
-                        ? 'text-zinc-300 hover:text-white'
-                        : 'text-zinc-700 hover:text-zinc-950'
-                  }`}
-                >
-                  {isCompact ? 'Lab' : 'Practice Lab'}
-                </button>
+                <div className="flex items-center justify-between border-b border-current/10 px-2 pb-1.5 pt-1">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-widest opacity-65">
+                    Codex Chapters · 01–15
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {onChangeLanguageMode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeLanguageMode(languageMode === 'pro' ? 'plain' : 'pro')
+                        }
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${ctrlBtn}`}
+                      >
+                        {languageMode === 'pro' ? 'Pro' : 'Plain'}
+                      </button>
+                    )}
+                    {onToggleAudioMuted && (
+                      <button
+                        type="button"
+                        data-testid="codex-audio-mute-btn"
+                        onClick={onToggleAudioMuted}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${ctrlBtn}`}
+                      >
+                        {audioMuted ? 'Muted' : 'Audio'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-1 space-y-0.5">
+                  {CODEX_CHAPTERS.map((ch) => {
+                    const isLocked = !ch.freePreview && !unlocked;
+                    const isCurrent = ch.id === chapter.id && !activeSheet;
+                    const prog = chapterProgressById?.[ch.id];
+                    const viewedCount = prog?.lessonStepsViewed?.length ?? 0;
+                    const num = String(ch.number).padStart(2, '0');
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        data-testid={`codex-jump-item-${ch.id}`}
+                        onClick={() => {
+                          setChaptersMenuOpen(false);
+                          onSelectChapterId?.(ch.id);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition ${
+                          isCurrent
+                            ? isLightTheme
+                              ? 'bg-[#18181B] text-[#F4F4F2]'
+                              : 'bg-[#E5A93C]/20 text-[#F2EAD8]'
+                            : isLightTheme
+                              ? 'hover:bg-black/[0.06]'
+                              : 'hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span
+                            className={`shrink-0 font-mono text-[10px] font-bold ${
+                              isCurrent && isLightTheme ? 'text-[#E5A93C]' : accentText
+                            }`}
+                          >
+                            {num}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[11px] font-semibold leading-tight">
+                              {ch.title}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[9px] opacity-70">
+                              <span>{ch.systemTag}</span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-0.5">
+                                {[1, 2, 3, 4, 5].map((pipIdx) => (
+                                  <span
+                                    key={pipIdx}
+                                    className={`inline-block h-1 w-2.5 rounded-[1px] ${
+                                      pipIdx <= viewedCount
+                                        ? 'bg-[#E5A93C]'
+                                        : 'bg-current opacity-20'
+                                    }`}
+                                  />
+                                ))}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        {isLocked ? (
+                          <LockIcon className="h-3 w-3 shrink-0 text-[#E5A93C]" />
+                        ) : (
+                          <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider opacity-60">
+                            {ch.freePreview ? 'Free' : 'Open'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
+          </div>
+        </div>
 
-            {/* Mobile Pocket 3D <-> Pad surface switcher during Practice Lab / Studio Sheet */}
-            {isMobilePocket && (mode === 'practice' || Boolean(activeSheet)) && (
-              <div className={`inline-flex items-center rounded-lg border p-0.5 ${segWrap}`}>
+        {/* Center: 5 Tactile Beat Pips (Learn) or Lab Surface Controls (Practice) */}
+        {mode === 'learn' && !activeSheet ? (
+          <nav
+            aria-label="5-Beat Spatial Reel"
+            className="flex min-w-0 items-center justify-center gap-1"
+          >
+            {CODEX_BEATS.map((b) => {
+              const isActive = lessonStep === b.stepId;
+              const isViewed = viewedLessonSteps.includes(b.stepId);
+              const num = String(b.index).padStart(2, '0');
+              return (
+                <button
+                  key={b.beat}
+                  type="button"
+                  data-testid={`codex-beat-pip-${b.index}`}
+                  data-step-id={b.stepId}
+                  title={`${num} ${b.title}`}
+                  onClick={() => onSelectLessonStep?.(b.stepId)}
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 font-mono text-[10px] font-semibold transition sm:px-2 ${
+                    isActive
+                      ? isLightTheme
+                        ? 'border-[#B45309] bg-[#18181B] text-[#F4F4F2]'
+                        : 'border-[#E5A93C] bg-[#E5A93C]/20 text-[#F2EAD8]'
+                      : isViewed
+                        ? isLightTheme
+                          ? 'border-black/20 bg-black/[0.04] text-[#18181B]'
+                          : 'border-white/20 bg-white/[0.04] text-[#F2EAD8]'
+                        : isLightTheme
+                          ? 'border-black/10 text-[#18181B]/65 hover:bg-black/[0.04]'
+                          : 'border-white/10 text-[#F2EAD8]/65 hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span
+                    className={
+                      isActive
+                        ? 'text-[#E5A93C]'
+                        : isViewed
+                          ? accentText
+                          : 'opacity-75'
+                    }
+                  >
+                    <span className="hidden min-[420px]:inline">0</span>
+                    {b.index}
+                  </span>
+                  <span className="hidden md:inline">{b.shortLabel}</span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : (
+          <div className="flex min-w-0 items-center justify-center gap-1">
+            {isMobilePocket && (
+              <div
+                className={`inline-flex items-center rounded border p-0.5 ${
+                  isLightTheme ? 'border-black/15 bg-black/[0.03]' : 'border-white/15 bg-white/[0.04]'
+                }`}
+              >
                 <button
                   type="button"
                   data-testid="codex-pocket-surface-3d"
                   onClick={() => onChangePocketSurface('studio')}
-                  className={`rounded-md px-2 py-1 text-[10.5px] font-bold transition ${
+                  className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
                     pocketSurface === 'studio'
-                      ? 'bg-blue-600 text-white'
-                      : isDark
-                        ? 'text-zinc-300'
-                        : 'text-zinc-700'
+                      ? 'bg-[#E5A93C] text-[#111214]'
+                      : 'opacity-70'
                   }`}
                 >
                   3D
@@ -270,153 +336,80 @@ export function CodexOverlayBar({
                   type="button"
                   data-testid="codex-pocket-surface-pad"
                   onClick={() => onChangePocketSurface('pad')}
-                  className={`rounded-md px-2 py-1 text-[10.5px] font-bold transition ${
+                  className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
                     pocketSurface === 'pad'
-                      ? 'bg-blue-600 text-white'
-                      : isDark
-                        ? 'text-zinc-300'
-                        : 'text-zinc-700'
+                      ? 'bg-[#E5A93C] text-[#111214]'
+                      : 'opacity-70'
                   }`}
                 >
                   Pad
                 </button>
               </div>
             )}
-
-            {/* Chapters Quick-Jump Dropdown */}
-            {onSelectChapterId && (
-              <div ref={jumpMenuRef} className="relative">
-                <button
-                  type="button"
-                  data-testid="codex-chapters-jump-btn"
-                  aria-expanded={chaptersMenuOpen}
-                  onClick={() => setChaptersMenuOpen((prev) => !prev)}
-                  className={`rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition sm:text-[11px] ${btnMuted}`}
-                >
-                  {isCompact ? `Ch.${chapter.number} ▾` : 'Chapters ▾'}
-                </button>
-                {chaptersMenuOpen && (
-                  <div
-                    data-testid="codex-chapters-jump-menu"
-                    className={`absolute right-0 top-full z-50 mt-1.5 max-h-[65dvh] w-72 overflow-y-auto rounded-xl border p-1.5 shadow-2xl ${
-                      isDark
-                        ? 'border-zinc-700 bg-zinc-900 text-zinc-100'
-                        : 'border-zinc-200 bg-white text-zinc-900'
-                    }`}
-                  >
-                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider opacity-60">
-                      All 15 Chapters · Codex
-                    </div>
-                    {CODEX_CHAPTERS.map((ch) => {
-                      const isLocked = !ch.freePreview && !unlocked;
-                      const isCurrent = ch.id === chapter.id && !activeSheet;
-                      const prog = chapterProgressById?.[ch.id];
-                      const stepsCount = prog?.lessonStepsViewed?.length ?? 0;
-                      return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          data-testid={`codex-jump-item-${ch.id}`}
-                          onClick={() => {
-                            setChaptersMenuOpen(false);
-                            onSelectChapterId(ch.id);
-                          }}
-                          className={`mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
-                            isCurrent
-                              ? 'bg-amber-500/15 font-bold text-amber-600 dark:text-amber-300'
-                              : isDark
-                                ? 'hover:bg-zinc-800'
-                                : 'hover:bg-zinc-100'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-semibold">
-                              {ch.number}. {ch.title}
-                            </div>
-                            <div className="text-[10px] opacity-70">
-                              Part {ch.part} ·{' '}
-                              {stepsCount > 0 ? `Lesson ${stepsCount}/5` : 'Not started'}
-                              {prog?.labCompleted ? ' · Lab ✓' : ''}
-                            </div>
-                          </div>
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
-                              isLocked
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                : ch.freePreview
-                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                            }`}
-                          >
-                            {isLocked ? 'Locked' : ch.freePreview ? 'Free' : 'Open'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+            {!activeSheet && onChangeMode && (
+              <button
+                type="button"
+                data-testid="codex-mode-learn"
+                onClick={() => onChangeMode('learn')}
+                className={`inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded border px-2 font-mono text-[10px] font-bold uppercase tracking-wider transition ${ctrlBtn}`}
+              >
+                ← Reel
+              </button>
             )}
-
-            <button
-              type="button"
-              data-testid="codex-open-desk-btn"
-              onClick={onOpenDeskDeck}
-              className={`rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition sm:text-[11px] ${btnMuted}`}
-            >
-              Deck
-            </button>
-
-            <button
-              type="button"
-              data-testid="codex-prev-chapter-btn"
-              disabled={!hasPrev}
-              onClick={onPrevChapter}
-              title="Previous chapter"
-              className={`rounded-lg border px-1.5 py-1 text-[10.5px] font-semibold transition disabled:opacity-35 sm:px-2 sm:text-[11px] ${btnMuted}`}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              data-testid="codex-next-chapter-btn"
-              disabled={!hasNext}
-              onClick={onNextChapter}
-              title="Next chapter"
-              className={`rounded-lg border px-1.5 py-1 text-[10.5px] font-semibold transition disabled:opacity-35 sm:px-2 sm:text-[11px] ${btnMuted}`}
-            >
-              ›
-            </button>
-
-            <button
-              type="button"
-              data-testid="codex-exit-btn"
-              onClick={onExitCodex}
-              className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold transition sm:text-[11px] ${
-                isDark
-                  ? 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                  : 'border-zinc-300 bg-zinc-900 text-white hover:bg-zinc-800'
-              }`}
-            >
-              Hub
-            </button>
           </div>
-        </div>
+        )}
 
-        {/* Row 2: Live 4-Step Plate Controls + Biomechanical Scrubber */}
-        <LivingPlateControls
-          studioTheme={studioTheme}
-          activeStep={activeStep}
-          scrubber={chapter.scrubber}
-          scrubberValue={scrubberValue}
-          isCompact={isCompact}
-          showStep3LayerToggle={showStep3LayerToggle}
-          step3AllLayersFull={step3AllLayersFull}
-          onToggleStep3AllLayersFull={onToggleStep3AllLayersFull}
-          onSelectStep={onSelectStep}
-          onChangeScrubber={onChangeScrubber}
-        />
+        {/* Right: Plain/Pro + Desk Deck + Lab + Close */}
+        <div className="flex shrink-0 items-center gap-1">
+          {onChangeLanguageMode && (
+            <button
+              type="button"
+              data-testid={languageMode === 'pro' ? 'codex-lang-plain' : 'codex-lang-pro'}
+              onClick={() =>
+                onChangeLanguageMode(languageMode === 'pro' ? 'plain' : 'pro')
+              }
+              title="Toggle Plain vs Anatomical Pro Terms"
+              className={`hidden h-7 shrink-0 items-center whitespace-nowrap rounded border px-2 font-mono text-[10px] font-semibold uppercase tracking-wider transition sm:inline-flex ${ctrlBtn}`}
+            >
+              {languageMode === 'pro' ? 'Pro' : 'Plain'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="codex-open-desk-btn"
+            aria-label="Open Desk Deck"
+            title="Desk Deck"
+            onClick={onOpenDeskDeck}
+            className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider transition sm:px-2 ${ctrlBtn}`}
+          >
+            <BookOpenIcon className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Deck</span>
+          </button>
+
+          {!activeSheet && onChangeMode && mode === 'learn' && (
+            <button
+              type="button"
+              data-testid="codex-mode-practice"
+              onClick={() => onChangeMode('practice')}
+              className={`inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded border px-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider transition sm:px-2 ${ctrlBtn}`}
+            >
+              Lab
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="codex-close-btn"
+            aria-label="Exit Codex Session"
+            title="Exit back to Hub"
+            onClick={onExitCodex}
+            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border transition ${ctrlBtn}`}
+          >
+            <XIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }

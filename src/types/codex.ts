@@ -1,6 +1,7 @@
 import type { JointAngles } from '@/types/anatomy';
 import type { MannequinModelId } from '@/data/modelCatalog';
 import type { ConstructiveMode, DrawingStyleId } from '@/types/drawing';
+import type { ZAnatomyLayerKey } from '@/types/scene';
 
 /** Live 4-step "Living Machine Plate" progression within Codex. */
 export type CodexVisualStep = 1 | 2 | 3 | 4;
@@ -75,12 +76,136 @@ export interface CodexLessonStepMeta {
 }
 
 export const CODEX_LESSON_STEPS: ReadonlyArray<CodexLessonStepMeta> = [
-  { id: 'concept', number: 1, shortLabel: '1.Concept', label: '1. Concept' },
-  { id: 'mechanics', number: 2, shortLabel: '2.Mechanics', label: '2. Mechanics' },
-  { id: 'states', number: 3, shortLabel: '3.States', label: '3. States' },
-  { id: 'forensic', number: 4, shortLabel: '4.Trap/Fix', label: '4. Trap vs Fix' },
-  { id: 'palpation', number: 5, shortLabel: '5.Palpate', label: '5. Palpation' },
+  { id: 'concept', number: 1, shortLabel: '01 Hook', label: '01. Visual Secret' },
+  { id: 'mechanics', number: 2, shortLabel: '02 Cable', label: '02. Pull the Cable' },
+  { id: 'states', number: 3, shortLabel: '03 Sniper', label: '03. Landmark Sniper' },
+  { id: 'forensic', number: 4, shortLabel: '04 Redline', label: '04. Redline Snap' },
+  { id: 'palpation', number: 5, shortLabel: '05 Draw', label: '05. 60s Draw-Over' },
 ];
+
+export type CodexBeatKind = 'hook' | 'cable' | 'redline' | 'sniper' | 'draw';
+
+export interface CodexBeatMeta {
+  index: 1 | 2 | 3 | 4 | 5;
+  beat: CodexBeatKind;
+  stepId: CodexLessonStepId;
+  shortLabel: string;
+  title: string;
+}
+
+export const CODEX_BEATS: ReadonlyArray<CodexBeatMeta> = [
+  { index: 1, beat: 'hook', stepId: 'concept', shortLabel: 'HOOK', title: 'Visual Secret' },
+  { index: 2, beat: 'cable', stepId: 'mechanics', shortLabel: 'CABLE', title: 'Pull the Cable' },
+  { index: 3, beat: 'redline', stepId: 'forensic', shortLabel: 'REDLINE', title: 'Redline Snap' },
+  { index: 4, beat: 'sniper', stepId: 'states', shortLabel: 'SNIPER', title: 'Landmark Sniper' },
+  { index: 5, beat: 'draw', stepId: 'palpation', shortLabel: 'DRAW', title: '60s Draw-Over' },
+];
+
+export function beatForLessonStep(stepId: CodexLessonStepId): CodexBeatMeta {
+  return CODEX_BEATS.find((b) => b.stepId === stepId) ?? CODEX_BEATS[0];
+}
+
+export function lessonStepForBeat(beat: CodexBeatKind): CodexLessonStepId {
+  return CODEX_BEATS.find((b) => b.beat === beat)?.stepId ?? 'concept';
+}
+
+export type EcorcheBeatMode =
+  | 'spotlight-prime'
+  | 'xray-bone'
+  | 'notan-edge'
+  | 'full'
+  | 'clay';
+
+export interface EcorcheCameraPreset {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface GuruForceCableSpec {
+  id: string;
+  label: string;
+  originBone: string;
+  insertionBone: string;
+  originOffset?: [number, number, number];
+  insertionOffset?: [number, number, number];
+  colorHex?: string;
+}
+
+export type GuruShapePrimitiveKind =
+  | 'robo-bean'
+  | 'clavicle-handlebar'
+  | 'scapula-wedge'
+  | 't-junction-arc'
+  | 'forearm-x-cross'
+  | 'coin-stack-rings'
+  | 'pelvis-tilt-wedge'
+  | 'ankle-slant-bar'
+  | 'quad-wedge'
+  | 'spine-s-curve'
+  | 'neck-v-sling'
+  | 'hand-wedge'
+  | 'head-loomis-axis'
+  | 'ribcage-egg'
+  | 'value-notan-arc';
+
+export interface GuruRedlineVectorSpec {
+  labelLie: string;
+  labelFix: string;
+  fromBone: string;
+  toBone: string;
+  fromOffset?: [number, number, number];
+  toOffset?: [number, number, number];
+  mode: 'parallel-lie' | 'flat-bar' | 'stiff-stack' | 'broken-axis';
+}
+
+export interface GuruShorthandSpec {
+  cables: GuruForceCableSpec[];
+  primitiveKind: GuruShapePrimitiveKind;
+  primitiveBones: string[];
+  redline: GuruRedlineVectorSpec;
+}
+
+export interface RedlineSnapChallenge {
+  cluePrompt: string;
+  snapRule: string;
+  targetBoneName: string;
+  targetLabel: string;
+  trapAngles: Record<string, JointAngles>;
+  fixAngles: Record<string, JointAngles>;
+  disableCouplingOnTrap?: boolean;
+}
+
+export interface LandmarkSniperTarget {
+  prompt: string;
+  targetName: string;
+  boneName: string;
+  boneOffset?: [number, number, number];
+  landmarkPinNumber?: number;
+  cameraView: EcorcheCameraPreset;
+  visualMode: 'xray-bone' | 'clay';
+  highlightLayer: ZAnatomyLayerKey;
+  hitCaption: string;
+}
+
+export interface DrawOverMissionSpec {
+  prompt: string;
+  pencilHex: string;
+  strokesGoal: number;
+  tip: string;
+}
+
+export interface CodexReelSpec {
+  chapterId: CodexChapterId;
+  hookPrompt: string;
+  hookFocusBone: string;
+  cablePrompt: string;
+  cableTargetBone: string;
+  cableTargetDelta: number;
+  redline: RedlineSnapChallenge;
+  sniper: LandmarkSniperTarget;
+  draw: DrawOverMissionSpec;
+  shorthand: GuruShorthandSpec;
+}
 
 export type CodexChapterMode = 'learn' | 'practice';
 
@@ -258,6 +383,11 @@ export interface CodexChapterSpec {
   palpation30s: string;
   pocketMicroBrief: string;
   focusRegions: string[];
+  systemTag: string;
+  hubTakeaway: string;
+  regionalCamera: EcorcheCameraPreset;
+  primaryLayers: ZAnatomyLayerKey[];
+  schematicId: CodexSchematicId;
   recommendedModelId: MannequinModelId;
   presetPoseId: string;
   initialView: CodexViewSnapId;
