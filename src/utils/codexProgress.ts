@@ -9,6 +9,7 @@ import type {
   CodexRecallEntry,
   CodexSheetId,
   CodexStudyCapture,
+  RouletteMode,
 } from '@/types/codex';
 
 export const CODEX_PROGRESS_STORAGE_KEY = 'mortal-mesh:codex:v1';
@@ -64,6 +65,12 @@ export function createDefaultCodexProgress(): CodexProgressState {
     lastStudyDateIso: null,
     awardedRewardIds: [],
     quickChecksPassed: [],
+    dailyRouletteStreak: 0,
+    lastDailySeedCompleted: null,
+    dailySeedRoundScores: [],
+    rouletteBestScore: 0,
+    rouletteMasteredIds: [],
+    rouletteMissedIds: [],
   };
 }
 
@@ -106,6 +113,29 @@ export function loadCodexProgress(): CodexProgressState {
         : [],
       quickChecksPassed: Array.isArray(parsed.quickChecksPassed)
         ? parsed.quickChecksPassed
+        : [],
+      dailyRouletteStreak:
+        typeof parsed.dailyRouletteStreak === 'number' &&
+        Number.isFinite(parsed.dailyRouletteStreak)
+          ? parsed.dailyRouletteStreak
+          : 0,
+      lastDailySeedCompleted:
+        typeof parsed.lastDailySeedCompleted === 'string'
+          ? parsed.lastDailySeedCompleted
+          : null,
+      dailySeedRoundScores: Array.isArray(parsed.dailySeedRoundScores)
+        ? parsed.dailySeedRoundScores
+        : [],
+      rouletteBestScore:
+        typeof parsed.rouletteBestScore === 'number' &&
+        Number.isFinite(parsed.rouletteBestScore)
+          ? parsed.rouletteBestScore
+          : 0,
+      rouletteMasteredIds: Array.isArray(parsed.rouletteMasteredIds)
+        ? parsed.rouletteMasteredIds
+        : [],
+      rouletteMissedIds: Array.isArray(parsed.rouletteMissedIds)
+        ? parsed.rouletteMissedIds
         : [],
     };
   } catch {
@@ -266,7 +296,7 @@ export function getChapterProgressSummary(
   };
 }
 
-function getLocalDateIso(now = Date.now()): string {
+export function getLocalDateIso(now = Date.now()): string {
   const d = new Date(now);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -433,5 +463,98 @@ export function getTodaysRecallDrill(
       ? `Next recall in ${oldest.rec.intervalDays}d (${oldest.rec.bestAccuracy ?? 100}% best)`
       : 'Review Free Preview',
     isDue: false,
+  };
+}
+
+export function recordRouletteRun(
+  current: CodexProgressState,
+  payload: {
+    mode: RouletteMode;
+    dateSeedIso: string;
+    totalScore: number;
+    results: ReadonlyArray<{
+      trapId: string;
+      hitTier: 'bullseye' | 'hit' | 'timeout';
+      score: number;
+    }>;
+  },
+  now = Date.now()
+): CodexProgressState {
+  const todayIso = payload.dateSeedIso || getLocalDateIso(now);
+  const masteredSet = new Set<string>(current.rouletteMasteredIds ?? []);
+  const missedSet = new Set<string>(current.rouletteMissedIds ?? []);
+
+  for (const r of payload.results) {
+    if (r.hitTier === 'timeout') {
+      if (!masteredSet.has(r.trapId)) {
+        missedSet.add(r.trapId);
+      }
+    } else {
+      masteredSet.add(r.trapId);
+      missedSet.delete(r.trapId);
+    }
+  }
+
+  const prevDailyStreak = current.dailyRouletteStreak ?? 0;
+  const nextDailyStreak =
+    payload.mode === 'daily'
+      ? computeNextStreak(current.lastDailySeedCompleted, prevDailyStreak, todayIso)
+      : prevDailyStreak;
+
+  const rewardKey =
+    payload.mode === 'daily' ? `roulette-daily:${todayIso}` : `roulette-blitz:${now}`;
+  const prevRewards = current.awardedRewardIds ?? [];
+  const alreadyAwardedDaily =
+    payload.mode === 'daily' && prevRewards.includes(rewardKey);
+  const xpGain = payload.mode === 'daily' ? (alreadyAwardedDaily ? 0 : 25) : 15;
+
+  const next: CodexProgressState = {
+    ...current,
+    xp: (current.xp ?? 0) + xpGain,
+    streakDays: computeNextStreak(current.lastStudyDateIso, current.streakDays, todayIso),
+    lastStudyDateIso: todayIso,
+    awardedRewardIds: alreadyAwardedDaily
+      ? prevRewards
+      : [...prevRewards, rewardKey].slice(-64),
+    dailyRouletteStreak: nextDailyStreak,
+    lastDailySeedCompleted:
+      payload.mode === 'daily' ? todayIso : current.lastDailySeedCompleted ?? null,
+    dailySeedRoundScores:
+      payload.mode === 'daily'
+        ? payload.results.map((r) => r.score)
+        : current.dailySeedRoundScores ?? [],
+    rouletteBestScore: Math.max(current.rouletteBestScore ?? 0, payload.totalScore),
+    rouletteMasteredIds: Array.from(masteredSet),
+    rouletteMissedIds: Array.from(missedSet),
+  };
+  saveCodexProgress(next);
+  return next;
+}
+
+export function getRouletteDailySummary(
+  state: CodexProgressState,
+  todayIso = getLocalDateIso()
+): {
+  todayCompleted: boolean;
+  roundDots: [boolean, boolean, boolean];
+  streak: number;
+  bestScore: number;
+  masteredCount: number;
+  todayIso: string;
+} {
+  const todayCompleted = state.lastDailySeedCompleted === todayIso;
+  const scores = todayCompleted ? state.dailySeedRoundScores ?? [] : [];
+  const roundDots: [boolean, boolean, boolean] = [
+    todayCompleted && (scores[0] ?? 1) > 0,
+    todayCompleted && (scores[1] ?? 1) > 0,
+    todayCompleted && (scores[2] ?? 1) > 0,
+  ];
+  return {
+    todayCompleted,
+    roundDots,
+    streak: state.dailyRouletteStreak ?? 0,
+    bestScore: state.rouletteBestScore ?? 0,
+    masteredCount: state.rouletteMasteredIds?.length ?? 0,
+    todayIso,
   };
 }

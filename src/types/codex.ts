@@ -1,6 +1,7 @@
 import type { JointAngles } from '@/types/anatomy';
 import type { MannequinModelId } from '@/data/modelCatalog';
 import type { ConstructiveMode, DrawingStyleId } from '@/types/drawing';
+import type { PadDocumentV1 } from '@/types/pad';
 import type { ZAnatomyLayerKey } from '@/types/scene';
 
 /** Live 4-step "Living Machine Plate" progression within Codex. */
@@ -616,6 +617,103 @@ export interface CodexProgressState {
   lastStudyDateIso?: string | null;
   awardedRewardIds?: string[];
   quickChecksPassed?: CodexChapterId[];
+  dailyRouletteStreak?: number;
+  lastDailySeedCompleted?: string | null;
+  dailySeedRoundScores?: number[];
+  rouletteBestScore?: number;
+  rouletteMasteredIds?: string[];
+  rouletteMissedIds?: string[];
+}
+
+export type RouletteRegion = 'upper' | 'axial' | 'lower';
+
+export type RouletteMode = 'daily' | 'blitz';
+
+export type RouletteBeat = 'spot' | 'draw' | 'podium';
+
+export interface RedlineRouletteTrapSpec {
+  id: string;
+  number: number;
+  title: string;
+  region: RouletteRegion;
+  chapterRef: CodexChapterId;
+  presetPoseId: string;
+  cameraView: EcorcheCameraPreset;
+  primaryLayers: ZAnatomyLayerKey[];
+  trapAngles: Record<string, JointAngles>;
+  fixAngles: Record<string, JointAngles>;
+  disableCouplingOnTrap?: boolean;
+  targetBoneName: string;
+  targetOffset?: [number, number, number];
+  targetLabel: string;
+  hitRadiusPx?: number;
+  shorthand: GuruShorthandSpec;
+  guruRule: string;
+  drawPrompt: string;
+  drawColorHex: string;
+}
+
+export interface RouletteRoundResult {
+  roundIndex: number;
+  trapSpec: RedlineRouletteTrapSpec;
+  hitTier: 'bullseye' | 'hit' | 'timeout';
+  score: number;
+  elapsedSec: number;
+  strokesDrawn: number;
+  trapSnapshotUrl: string | null;
+  fixSnapshotUrl: string | null;
+  vellumSketchUrl: string | null;
+  guruOverlaySvgData: string | null;
+  stageWidth: number;
+  stageHeight: number;
+  padDocument: PadDocumentV1 | null;
+}
+
+export interface RouletteSessionState {
+  mode: RouletteMode;
+  dateSeedIso: string;
+  traps: RedlineRouletteTrapSpec[];
+  roundIndex: number;
+  beat: RouletteBeat;
+  isRevealed: boolean;
+  lastHitTier: 'bullseye' | 'hit' | 'timeout' | null;
+  lastSpotElapsedSec: number;
+  pendingTrapSnapshotUrl: string | null;
+  pendingFixSnapshotUrl: string | null;
+  results: RouletteRoundResult[];
+}
+
+export type StudyCardFormat = '4x5' | '9x16';
+
+export type StudyCardThemeId = 'dark-slate' | 'aged-vellum' | 'indigo-blueprint';
+
+export type StudyCardLayoutMode =
+  | 'composite-redline'
+  | 'trap-vs-fix'
+  | 'trio-strip';
+
+export interface StudyCardTrioPanel {
+  label: string;
+  imageUrl: string;
+  sketchUrl?: string | null;
+  guruSvgData?: string | null;
+  badge?: string;
+}
+
+export interface StudyCardPayload {
+  title: string;
+  specTag: string;
+  eyeScore: number | null;
+  guruRule: string;
+  stageWidth: number;
+  stageHeight: number;
+  primarySnapshotUrl: string;
+  trapSnapshotUrl?: string | null;
+  vellumSketchUrl?: string | null;
+  guruOverlaySvgData?: string | null;
+  trioPanels?: StudyCardTrioPanel[];
+  defaultLayout?: StudyCardLayoutMode;
+  slug: string;
 }
 
 export interface CodexEntitlementRecord {

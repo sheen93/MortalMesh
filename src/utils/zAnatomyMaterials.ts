@@ -303,11 +303,11 @@ function lerpClamp01(a: number, b: number, t: number): number {
 }
 
 /**
- * Generates chapter-focused 6-layer Écorché channel visibility, opacity & muted clay
- * ghosting across Beat 01..05 modes (`spotlight-prime`, `xray-bone`, `notan-edge`, `clay`, `full`).
+ * Generates focused 6-layer Écorché channel visibility, opacity & muted clay
+ * ghosting for arbitrary prime-mover layer arrays across Codex Reels & Redline Roulette.
  */
-export function focusEcorcheChannels(
-  chapterId: CodexChapterId,
+export function buildFocusedEcorcheLayers(
+  primaryLayers: readonly ZAnatomyLayerKey[],
   beatMode: EcorcheBeatMode = 'spotlight-prime',
   peelPct?: number
 ): ZAnatomy6LayerState {
@@ -319,10 +319,9 @@ export function focusEcorcheChannels(
   }
 
   const primarySet = new Set<ZAnatomyLayerKey>(
-    CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS[chapterId] ?? [
-      'muscle_flexor',
-      'muscle_extensor',
-    ]
+    primaryLayers.length > 0
+      ? primaryLayers
+      : ['muscle_flexor', 'muscle_extensor']
   );
   const hasPrimaryFilter = primarySet.size > 0;
   const muscleKeys: readonly ZAnatomyLayerKey[] = [
@@ -378,6 +377,22 @@ export function focusEcorcheChannels(
     colorMode: 'functional',
     layers,
   };
+}
+
+/**
+ * Generates chapter-focused 6-layer Écorché channel visibility, opacity & muted clay
+ * ghosting across Beat 01..05 modes (`spotlight-prime`, `xray-bone`, `notan-edge`, `clay`, `full`).
+ */
+export function focusEcorcheChannels(
+  chapterId: CodexChapterId,
+  beatMode: EcorcheBeatMode = 'spotlight-prime',
+  peelPct?: number
+): ZAnatomy6LayerState {
+  const primary = CODEX_CHAPTER_PRIMARY_MUSCLE_LAYERS[chapterId] ?? [
+    'muscle_flexor',
+    'muscle_extensor',
+  ];
+  return buildFocusedEcorcheLayers(primary, beatMode, peelPct);
 }
 
 export function buildPadXRayGhostLayers(

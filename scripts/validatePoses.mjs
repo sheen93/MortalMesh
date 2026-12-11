@@ -38,6 +38,9 @@ const {
   buildHandGestureBones,
   getHandFingerBoneNames,
 } = require('@/data/handGestures');
+const {
+  REDLINE_ROULETTE_POOL,
+} = require('@/data/livingMachine/redlineRoulettePool');
 
 const EXPECTED_CATEGORY_COUNTS = {
   foundation: 5,
@@ -192,11 +195,72 @@ for (const gesture of HAND_GESTURES) {
   }
 }
 
+if (REDLINE_ROULETTE_POOL.length !== 18) {
+  errors.push(`Expected 18 Roulette traps, found ${REDLINE_ROULETTE_POOL.length}`);
+}
+
+const seenTrapIds = new Set();
+for (const trap of REDLINE_ROULETTE_POOL) {
+  if (seenTrapIds.has(trap.id)) {
+    errors.push(`Duplicate Roulette trap id: "${trap.id}"`);
+  }
+  seenTrapIds.add(trap.id);
+
+  if (!seenIds.has(trap.presetPoseId)) {
+    errors.push(
+      `Roulette trap "${trap.id}" references unknown presetPoseId "${trap.presetPoseId}"`
+    );
+  }
+  if (!poseableSet.has(trap.targetBoneName)) {
+    errors.push(
+      `Roulette trap "${trap.id}" references invalid targetBoneName "${trap.targetBoneName}"`
+    );
+  }
+  const wordCount = trap.guruRule.trim().split(/\s+/).filter(Boolean).length;
+  if (wordCount > 12) {
+    errors.push(
+      `Roulette trap "${trap.id}" guruRule exceeds 12 words (${wordCount}): "${trap.guruRule}"`
+    );
+  }
+
+  for (const [phase, angleMap] of [
+    ['trapAngles', trap.trapAngles],
+    ['fixAngles', trap.fixAngles],
+  ]) {
+    for (const [boneName, angles] of Object.entries(angleMap)) {
+      if (!poseableSet.has(boneName)) {
+        errors.push(
+          `Roulette trap "${trap.id}" (${phase}) references invalid bone "${boneName}"`
+        );
+        continue;
+      }
+      for (const axis of ['x', 'y', 'z']) {
+        if (!Number.isFinite(angles[axis])) {
+          errors.push(
+            `Roulette trap "${trap.id}" (${phase}) bone "${boneName}.${axis}" is not finite`
+          );
+        }
+      }
+      const spec = getJointSpec(boneName);
+      const clamped = clampJointAngles(angles, spec, true);
+      if (
+        clamped.x !== angles.x ||
+        clamped.y !== angles.y ||
+        clamped.z !== angles.z
+      ) {
+        errors.push(
+          `Roulette trap "${trap.id}" (${phase}) bone "${boneName}" exceeds ROM or uses locked axis: raw=${JSON.stringify(angles)}, clamped=${JSON.stringify(clamped)}`
+        );
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error('Pose & gesture validation FAILED:\n' + errors.map((e) => ' - ' + e).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  `VALIDATED ${POSE_PRESETS.length} POSES (categories=${JSON.stringify(categoryCounts)}) + ${HAND_GESTURES.length}x2 HAND GESTURES (0 ROM/bone violations)`
+  `VALIDATED ${POSE_PRESETS.length} POSES (categories=${JSON.stringify(categoryCounts)}) + ${HAND_GESTURES.length}x2 HAND GESTURES + ${REDLINE_ROULETTE_POOL.length} ROULETTE TRAPS (${REDLINE_ROULETTE_POOL.length * 2} trap/fix poses) (0 ROM/bone violations)`
 );

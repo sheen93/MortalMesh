@@ -54,6 +54,7 @@ export interface CodexReelOverlayProps {
   ) => void;
   onToggleDrawXRay: () => void;
   onScoreDrawEye: () => Promise<number | null> | number | null;
+  onOpenShareCard?: (eyeScore: number | null) => void;
   onCompleteChapter: (eyeScore: number | null) => void;
 }
 
@@ -111,6 +112,7 @@ export function CodexReelOverlay({
   onAwardXp,
   onToggleDrawXRay,
   onScoreDrawEye,
+  onOpenShareCard,
   onCompleteChapter,
 }: CodexReelOverlayProps) {
   const uid = useId();
@@ -332,6 +334,16 @@ export function CodexReelOverlay({
             >
               {latestEyeScore !== null ? `Eye ${latestEyeScore}%` : 'Score Eye'}
             </button>
+            {onOpenShareCard && (
+              <button
+                type="button"
+                data-testid="codex-share-study-card-btn"
+                onClick={() => onOpenShareCard(latestEyeScore)}
+                className="rounded border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wide text-[#E5A93C] transition hover:bg-[#E5A93C]/25"
+              >
+                Share 4:5 Card
+              </button>
+            )}
             <button
               type="button"
               data-testid="codex-complete-chapter-btn"

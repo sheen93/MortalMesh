@@ -139,7 +139,12 @@ import {
   type CodexViewSnapId,
   type CodexVisualConfig,
   type CodexVisualStep,
+  type RedlineRouletteTrapSpec,
   type RedlineSnapChallenge,
+  type RouletteMode,
+  type RouletteRoundResult,
+  type RouletteSessionState,
+  type StudyCardPayload,
   beatForLessonStep,
 } from '@/types/codex';
 import type { ProjectedBonePoint } from '@/components/codex/GuruShorthand3DOverlay';
@@ -147,11 +152,13 @@ import {
   awardCodexXp,
   createDefaultCodexPrefs,
   createDefaultCodexProgress,
+  getLocalDateIso,
   loadCodexPrefs,
   loadCodexProgress,
   markSheetCompleted,
   recordCodexLessonStep,
   recordCodexPractice,
+  recordRouletteRun,
   saveCodexPrefs,
   saveCodexStudyCapture,
 } from '@/utils/codexProgress';
@@ -207,17 +214,33 @@ const PadLabTemplates = dynamic(
     import('@/components/pad/PadLabTemplates').then((m) => m.PadLabTemplates),
   { ssr: false }
 );
+const DailyRedlineRoulette = dynamic(
+  () =>
+    import('@/components/codex/DailyRedlineRoulette').then(
+      (m) => m.DailyRedlineRoulette
+    ),
+  { ssr: false }
+);
+const ShareStudyCardModal = dynamic(
+  () =>
+    import('@/components/codex/ShareStudyCardModal').then(
+      (m) => m.ShareStudyCardModal
+    ),
+  { ssr: false }
+);
 import {
   clampStudioDrawing,
   DEFAULT_STUDIO_DRAWING,
   isDrawingActive,
   type StudioDrawingConfig,
 } from '@/types/drawing';
-import type {
-  PadDocumentV1,
-  PadLayoutMode,
-  PadXRaySource,
-  WorkspaceTier,
+import {
+  createEmptyPadDocument,
+  type PadDocumentV1,
+  type PadLayoutMode,
+  type PadStudyRecord,
+  type PadXRaySource,
+  type WorkspaceTier,
 } from '@/types/pad';
 import type { PadBridge } from '@/types/padBridge';
 import { savePadStudy } from '@/utils/padStorage';
@@ -249,6 +272,7 @@ import {
   type ZAnatomyLayerPresetId,
 } from '@/types/scene';
 import {
+  buildFocusedEcorcheLayers,
   buildPadXRayGhostLayers,
   focusEcorcheChannels,
   getCodexStep3ZAnatomyLayers,
@@ -477,6 +501,19 @@ export default function HomePage() {
   const [codexReelSpec, setCodexReelSpec] = useState<CodexReelSpec | null>(null);
   const [codexOverlayTick, setCodexOverlayTick] = useState(0);
   const codexBeat5InitKeyRef = useRef('');
+  const codexBeat3TrapSnapshotRef = useRef<{
+    chapterId: CodexChapterId;
+    dataUrl: string | null;
+  } | null>(null);
+  const [activeRouletteSession, setActiveRouletteSession] =
+    useState<RouletteSessionState | null>(null);
+  const pendingRouletteTrapAnglesRef = useRef<{
+    angles: Record<string, JointAngles>;
+    disableCoupling: boolean;
+  } | null>(null);
+  const [shareCardPayload, setShareCardPayload] =
+    useState<StudyCardPayload | null>(null);
+  const [isShareCardOpen, setIsShareCardOpen] = useState(false);
   const [pendingDeepLinkChapterId, setPendingDeepLinkChapterId] =
     useState<CodexChapterId | null>(null);
   const [activeCodexSession, setActiveCodexSession] = useState<{
@@ -1184,8 +1221,12 @@ export default function HomePage() {
   const handleMannequinBridgeChange = useCallback(
     (id: string, bridge: PoseBridge | null) => {
       if (bridge) {
+        const wasMissing = !bridgesRef.current.has(id);
         bridgesRef.current.set(id, bridge);
         tryFocusPendingBone(id, bridge);
+        if (wasMissing) {
+          setBridgeReadyVersion((v) => v + 1);
+        }
       } else {
         bridgesRef.current.delete(id);
       }
@@ -1228,6 +1269,7 @@ export default function HomePage() {
       }));
       const bridge = bridgesRef.current.get(id);
       tryFocusPendingBone(id, bridge);
+      setBridgeReadyVersion((v) => v + 1);
     },
     [tryFocusPendingBone]
   );
@@ -3258,6 +3300,9 @@ export default function HomePage() {
       setPadLayoutOverride(null);
       setActiveGymSession(null);
       setActiveCodexSession(null);
+      setActiveRouletteSession(null);
+      pendingRouletteTrapAnglesRef.current = null;
+      codexBeat3TrapSnapshotRef.current = null;
       setCodexReelSpec(null);
       setCodexPeelPct(35);
       setCodexSniperResult('idle');
@@ -4146,6 +4191,16 @@ export default function HomePage() {
   const applyCodexRedlineMode = useCallback(
     (nextMode: CodexForensicToggle, redline: RedlineSnapChallenge) => {
       if (!activeCodexSession) return;
+      if (nextMode === 'fix' && activeCodexSession.forensicMode === 'trap') {
+        const snap = snapshotBridgeRef.current?.captureDataUrl({
+          transparent: true,
+          scale: 2,
+        });
+        codexBeat3TrapSnapshotRef.current = {
+          chapterId: activeCodexSession.chapter.id,
+          dataUrl: snap?.dataUrl ?? null,
+        };
+      }
       const bones = nextMode === 'trap' ? redline.trapAngles : redline.fixAngles;
       const shouldCoupling = redline.disableCouplingOnTrap
         ? nextMode === 'fix'
@@ -4519,6 +4574,554 @@ export default function HomePage() {
   const handleExitCodexToHub = useCallback(() => {
     exitSandboxAndRestore('Returned to Living Machine Codex', 'codex');
   }, [exitSandboxAndRestore]);
+
+  const stageRouletteTrap = useCallback((trap: RedlineRouletteTrapSpec) => {
+    const preset = getPosePreset(trap.presetPoseId);
+    const primaryFig: MannequinRecord = {
+      ...createInitialMannequin('z-anatomy'),
+      activePosePresetId: preset ? preset.id : trap.presetPoseId,
+      groundSnapEnabled: preset ? preset.groundSnap : true,
+      elevationY: preset && !preset.groundSnap ? preset.elevationY : 0,
+      muscleLayerEnabled: false,
+      zAnatomy6Layers: buildFocusedEcorcheLayers(
+        trap.primaryLayers,
+        'spotlight-prime',
+        35
+      ),
+    };
+
+    bridgesRef.current.clear();
+    poseByIdRef.current.clear();
+    setMannequins([primaryFig]);
+    setActiveMannequinId('figure-1');
+    setHistoryById({});
+    setStudioProps([]);
+    setSelectedPropId(null);
+
+    setKeyLight(
+      clampStudioLighting({
+        ...DEFAULT_STUDIO_LIGHTING,
+        ...LIGHTING_PRESETS.rembrandt,
+        presetId: 'rembrandt',
+        notanEnabled: false,
+      })
+    );
+    setControlMode('fk');
+    setJointsDisplay('hidden');
+    setGroundEnabled(true);
+    setGravityEnabled(false);
+    setActivePreset('1-point');
+    setLensCurvature(0);
+    setShowPerspectiveGuides(false);
+    setShowHeadRuler(false);
+    setDrawing(DEFAULT_STUDIO_DRAWING);
+    setCodexVisual({
+      ...DEFAULT_CODEX_VISUAL_CONFIG,
+      enabled: true,
+      activeStep: 3,
+      functionalMuscleColors: true,
+      showClinicalJointCues: true,
+      kineticCoupling2to1: !trap.disableCouplingOnTrap,
+      layer2MuscleModelId: 'z-anatomy',
+      hasSculptedEcorche: true,
+    });
+
+    ignoreCameraRestUntilRef.current = Date.now() + 300;
+    if (cameraBridgeRef.current) {
+      cameraBridgeRef.current.setView(trap.cameraView, false);
+    } else {
+      pendingCameraRestoreRef.current = trap.cameraView;
+    }
+
+    pendingRouletteTrapAnglesRef.current = {
+      angles: trap.trapAngles,
+      disableCoupling: Boolean(trap.disableCouplingOnTrap),
+    };
+    setSceneLoadId((prev) => prev + 1);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+    );
+  }, []);
+
+  // Apply deferred Roulette broken Trap pose angles once mounted
+  useEffect(() => {
+    if (!activeRouletteSession) return;
+    const pending = pendingRouletteTrapAnglesRef.current;
+    if (!pending) return;
+    const bridge = bridgesRef.current.get('figure-1');
+    if (!bridge) return;
+    pendingRouletteTrapAnglesRef.current = null;
+    bridge.applyPoseAnglesBatch(pending.angles, {
+      commitHistory: false,
+      applyKineticCoupling: !pending.disableCoupling,
+    });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+    );
+    const settleId = window.setTimeout(() => {
+      setCodexOverlayTick((t) => t + 1);
+    }, 140);
+    return () => window.clearTimeout(settleId);
+  }, [activeRouletteSession, bridgeReadyVersion, sceneLoadId]);
+
+  const handleLaunchRoulette = useCallback(
+    (mode: RouletteMode) => {
+      enterSandboxIfNeeded();
+      const dateIso = getLocalDateIso();
+      void import('@/data/livingMachine/redlineRoulettePool').then(
+        ({ getDailyRouletteTraps, getBlitzRouletteTraps }) => {
+          const prevIds = activeRouletteSession?.traps.map((t) => t.id) ?? [];
+          const traps =
+            mode === 'daily'
+              ? getDailyRouletteTraps(dateIso)
+              : getBlitzRouletteTraps(
+                  codexProgress.rouletteMasteredIds,
+                  codexProgress.rouletteMissedIds,
+                  prevIds
+                );
+          if (traps.length === 0) return;
+
+          setActiveTutorialDrillId(null);
+          setActiveGymSession(null);
+          setActiveCodexSession(null);
+          setIsPoseLibraryOpen(false);
+          setIsPhotoToPoseOpen(false);
+          setIsSnapshotOpen(false);
+          setIsStudioHelpOpen(false);
+          setIsJointsPopoverOpen(false);
+          setActiveRightRailTab(null);
+          setIsSidebarOpen(false);
+          setIsHudMinimized(false);
+          setCodexDeskDrawerOpen(false);
+          setPadLayoutOverride(null);
+          setLeftHandedFlip(false);
+          setPadFlipHorizontal(false);
+          setToast(null);
+          handleCloseContextualPopover();
+
+          setActiveRouletteSession({
+            mode,
+            dateSeedIso: dateIso,
+            traps,
+            roundIndex: 0,
+            beat: 'spot',
+            isRevealed: false,
+            lastHitTier: null,
+            lastSpotElapsedSec: 0,
+            pendingTrapSnapshotUrl: null,
+            pendingFixSnapshotUrl: null,
+            results: [],
+          });
+          stageRouletteTrap(traps[0]);
+        }
+      );
+    },
+    [
+      activeRouletteSession?.traps,
+      codexProgress.rouletteMasteredIds,
+      codexProgress.rouletteMissedIds,
+      enterSandboxIfNeeded,
+      handleCloseContextualPopover,
+      stageRouletteTrap,
+    ]
+  );
+
+  const handleRouletteRevealRound = useCallback(
+    (hitTier: 'bullseye' | 'hit' | 'timeout', spotElapsedSec: number) => {
+      if (!activeRouletteSession || activeRouletteSession.isRevealed) return;
+      const trap = activeRouletteSession.traps[activeRouletteSession.roundIndex];
+      if (!trap) return;
+
+      const trapCap = snapshotBridgeRef.current?.captureDataUrl({
+        transparent: true,
+        scale: 2,
+      });
+      const trapSnapshotUrl = trapCap?.dataUrl ?? null;
+
+      setCodexVisual((prev) => ({ ...prev, kineticCoupling2to1: true }));
+      const bridge =
+        bridgesRef.current.get('figure-1') ??
+        bridgesRef.current.get(activeMannequinId);
+      bridge?.applyPoseAnglesBatch(trap.fixAngles, {
+        commitHistory: false,
+        applyKineticCoupling: true,
+      });
+
+      setActiveRouletteSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              isRevealed: true,
+              lastHitTier: hitTier,
+              lastSpotElapsedSec: spotElapsedSec,
+              pendingTrapSnapshotUrl: trapSnapshotUrl,
+              pendingFixSnapshotUrl: null,
+            }
+          : null
+      );
+
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const fixCap = snapshotBridgeRef.current?.captureDataUrl({
+            transparent: true,
+            scale: 2,
+          });
+          setActiveRouletteSession((prev) =>
+            prev
+              ? { ...prev, pendingFixSnapshotUrl: fixCap?.dataUrl ?? null }
+              : null
+          );
+          setCodexOverlayTick((t) => t + 1);
+        })
+      );
+    },
+    [activeMannequinId, activeRouletteSession]
+  );
+
+  const handleRouletteEnterDrawBeat = useCallback(() => {
+    if (!activeRouletteSession) return;
+    const trap = activeRouletteSession.traps[activeRouletteSession.roundIndex];
+    if (!trap) return;
+
+    ignoreCameraRestUntilRef.current = Date.now() + 250;
+    cameraBridgeRef.current?.setView(trap.cameraView, false);
+
+    setPadLayoutOverride('vellum');
+    setVellumInteraction('draw');
+    setVellumOpacity(0.32);
+    setVellumXRayActive(false);
+
+    if (padBridgeRef.current) {
+      padBridgeRef.current.clearPad(true);
+      padBridgeRef.current.resetZoom();
+      padBridgeRef.current.setTool('pencil');
+      padBridgeRef.current.setActiveLayer('construction');
+      padBridgeRef.current.setColor(trap.drawColorHex);
+      padBridgeRef.current.setXRayCheck({ active: false });
+      padBridgeRef.current.setLandmarkPinMode(false, null);
+      padBridgeRef.current.setBlindCurtain(false);
+      padBridgeRef.current.setLabTemplate({ enabled: false });
+    }
+
+    setActiveRouletteSession((prev) =>
+      prev ? { ...prev, beat: 'draw' } : null
+    );
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+    );
+  }, [activeRouletteSession]);
+
+  const handleRouletteCompleteRound = useCallback(
+    async (strokesDrawn: number) => {
+      if (!activeRouletteSession) return;
+      const trap = activeRouletteSession.traps[activeRouletteSession.roundIndex];
+      if (!trap) return;
+
+      const studioPaneEl = document.querySelector(
+        '[data-testid="studio-3d-pane"]'
+      ) as HTMLElement | null;
+      const paneRect = studioPaneEl?.getBoundingClientRect();
+      const stageWidth = Math.max(120, Math.round(paneRect?.width ?? viewport.width));
+      const stageHeight = Math.max(120, Math.round(paneRect?.height ?? viewport.height));
+
+      const fixUrl =
+        activeRouletteSession.pendingFixSnapshotUrl ??
+        snapshotBridgeRef.current?.captureDataUrl({
+          transparent: true,
+          scale: 2,
+        })?.dataUrl ??
+        null;
+
+      const { captureAlignedPadSketchDataUrl, captureGuruOverlaySvgData } =
+        await import('@/utils/studyReelCardExporter');
+
+      const vellumSketchUrl = captureAlignedPadSketchDataUrl(
+        padBridgeRef.current,
+        studioPaneEl,
+        padFlipHorizontal
+      );
+      const guruOverlaySvgData = captureGuruOverlaySvgData(stageWidth, stageHeight);
+      const padDocument = padBridgeRef.current?.serializeDocument() ?? null;
+
+      const tier = activeRouletteSession.lastHitTier ?? 'timeout';
+      const basePts = tier === 'bullseye' ? 90 : tier === 'hit' ? 75 : 35;
+      const strokeBonus = strokesDrawn > 0 ? 10 : 0;
+      const score = Math.min(100, basePts + strokeBonus);
+
+      const roundResult: RouletteRoundResult = {
+        roundIndex: activeRouletteSession.roundIndex,
+        trapSpec: trap,
+        hitTier: tier,
+        score,
+        elapsedSec: activeRouletteSession.lastSpotElapsedSec,
+        strokesDrawn,
+        trapSnapshotUrl: activeRouletteSession.pendingTrapSnapshotUrl,
+        fixSnapshotUrl: fixUrl,
+        vellumSketchUrl,
+        guruOverlaySvgData,
+        stageWidth,
+        stageHeight,
+        padDocument,
+      };
+
+      const nextResults = [...activeRouletteSession.results, roundResult];
+      const nextIdx = activeRouletteSession.roundIndex + 1;
+
+      if (nextIdx < activeRouletteSession.traps.length) {
+        setPadLayoutOverride(null);
+        setActiveRouletteSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                roundIndex: nextIdx,
+                beat: 'spot',
+                isRevealed: false,
+                lastHitTier: null,
+                lastSpotElapsedSec: 0,
+                pendingTrapSnapshotUrl: null,
+                pendingFixSnapshotUrl: null,
+                results: nextResults,
+              }
+            : null
+        );
+        stageRouletteTrap(activeRouletteSession.traps[nextIdx]);
+      } else {
+        setPadLayoutOverride(null);
+        const totalScore = nextResults.reduce((s, r) => s + r.score, 0);
+        setActiveRouletteSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                beat: 'podium',
+                results: nextResults,
+              }
+            : null
+        );
+        setCodexProgress((prev) =>
+          recordRouletteRun(prev, {
+            mode: activeRouletteSession.mode,
+            dateSeedIso: activeRouletteSession.dateSeedIso,
+            totalScore,
+            results: nextResults.map((r) => ({
+              trapId: r.trapSpec.id,
+              hitTier: r.hitTier,
+              score: r.score,
+            })),
+          })
+        );
+      }
+    },
+    [
+      activeRouletteSession,
+      padFlipHorizontal,
+      stageRouletteTrap,
+      viewport.height,
+      viewport.width,
+    ]
+  );
+
+  const handleSaveRouletteRoundStudy = useCallback(
+    async (roundIndex: number) => {
+      if (!activeRouletteSession) return;
+      const res = activeRouletteSession.results[roundIndex];
+      if (!res) return;
+
+      const doc =
+        res.padDocument ??
+        createEmptyPadDocument('warm-newsprint', 'off');
+      let thumb: string | null = res.fixSnapshotUrl ?? res.trapSnapshotUrl ?? null;
+
+      if (res.vellumSketchUrl || res.fixSnapshotUrl) {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 720;
+          canvas.height = 720;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const loadImg = (src: string) =>
+              new Promise<HTMLImageElement | null>((resolve) => {
+                const img = new window.Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+              });
+            const [fImg, sImg] = await Promise.all([
+              res.fixSnapshotUrl ? loadImg(res.fixSnapshotUrl) : Promise.resolve(null),
+              res.vellumSketchUrl ? loadImg(res.vellumSketchUrl) : Promise.resolve(null),
+            ]);
+            const baseW = fImg?.naturalWidth || res.stageWidth;
+            const baseH = fImg?.naturalHeight || res.stageHeight;
+            const fit = Math.min(720 / Math.max(1, baseW), 720 / Math.max(1, baseH));
+            const dw = baseW * fit;
+            const dh = baseH * fit;
+            const dx = (720 - dw) * 0.5;
+            const dy = (720 - dh) * 0.5;
+            if (fImg) ctx.drawImage(fImg, dx, dy, dw, dh);
+            if (sImg) ctx.drawImage(sImg, dx, dy, dw, dh);
+            thumb = canvas.toDataURL('image/png');
+          }
+        } catch {
+          // Keep snapshot fallback cleanly
+        }
+      }
+
+      await savePadStudy({
+        id: `roulette-${Date.now()}-${roundIndex}`,
+        title: `Roulette: ${res.trapSpec.title}`,
+        createdAt: Date.now(),
+        posePresetId: res.trapSpec.presetPoseId,
+        moduleId: res.trapSpec.chapterRef,
+        sourceKind: 'codex',
+        thumbnailDataUrl: thumb,
+        eyeScore: res.score,
+        document: doc,
+      });
+      setStudyRefreshToken((p) => p + 1);
+      showToast('Saved Redline Roulette study offline', 'success');
+    },
+    [activeRouletteSession, showToast]
+  );
+
+  const handleOpenCodexBeat5ShareCard = useCallback(
+    async (eyeScore: number | null) => {
+      if (!activeCodexSession) return;
+      const studioPaneEl = document.querySelector(
+        '[data-testid="studio-3d-pane"]'
+      ) as HTMLElement | null;
+      const rect = studioPaneEl?.getBoundingClientRect();
+      const stageWidth = Math.max(120, Math.round(rect?.width ?? viewport.width));
+      const stageHeight = Math.max(120, Math.round(rect?.height ?? viewport.height));
+
+      const primarySnap = snapshotBridgeRef.current?.captureDataUrl({
+        transparent: true,
+        scale: 2,
+      });
+      if (!primarySnap?.dataUrl) {
+        showToast('3D snapshot unavailable yet', 'error');
+        return;
+      }
+
+      const { captureAlignedPadSketchDataUrl, captureGuruOverlaySvgData } =
+        await import('@/utils/studyReelCardExporter');
+      const vellumSketchUrl = captureAlignedPadSketchDataUrl(
+        padBridgeRef.current,
+        studioPaneEl,
+        padFlipHorizontal
+      );
+      const guruOverlaySvgData = captureGuruOverlaySvgData(stageWidth, stageHeight);
+
+      const trapSnap =
+        codexBeat3TrapSnapshotRef.current?.chapterId === activeCodexSession.chapter.id
+          ? codexBeat3TrapSnapshotRef.current.dataUrl
+          : null;
+
+      const chNum = String(activeCodexSession.chapter.number).padStart(2, '0');
+      setShareCardPayload({
+        title: `Ch. ${chNum} · ${activeCodexSession.chapter.title}`,
+        specTag: `CH ${chNum} · ${activeCodexSession.chapter.systemTag}`,
+        eyeScore:
+          eyeScore ?? padBridgeRef.current?.getLatestEyeScore() ?? null,
+        guruRule: activeCodexSession.chapter.hubTakeaway,
+        stageWidth,
+        stageHeight,
+        primarySnapshotUrl: primarySnap.dataUrl,
+        trapSnapshotUrl: trapSnap,
+        vellumSketchUrl,
+        guruOverlaySvgData,
+        defaultLayout: 'composite-redline',
+        slug: `${activeCodexSession.chapter.id}-study`,
+      });
+      setIsShareCardOpen(true);
+    },
+    [
+      activeCodexSession,
+      padFlipHorizontal,
+      showToast,
+      viewport.height,
+      viewport.width,
+    ]
+  );
+
+  const handleOpenRouletteShareCard = useCallback(
+    (roundIndex?: number) => {
+      if (!activeRouletteSession || activeRouletteSession.results.length === 0) {
+        return;
+      }
+      const results = activeRouletteSession.results;
+      const best =
+        typeof roundIndex === 'number'
+          ? results[roundIndex] ?? results[0]
+          : [...results].sort((a, b) => b.score - a.score)[0];
+      if (!best) return;
+
+      const totalScore = results.reduce((s, r) => s + r.score, 0);
+      const trioPanels =
+        typeof roundIndex !== 'number' && results.length === 3
+          ? results.map((r, i) => ({
+              label: `RND 0${i + 1} · ${r.trapSpec.title}`,
+              imageUrl: r.fixSnapshotUrl ?? r.trapSnapshotUrl ?? '',
+              sketchUrl: r.vellumSketchUrl,
+              guruSvgData: r.guruOverlaySvgData,
+            }))
+          : undefined;
+
+      setShareCardPayload({
+        title: best.trapSpec.title,
+        specTag:
+          activeRouletteSession.mode === 'daily'
+            ? `DAILY ROULETTE · ${activeRouletteSession.dateSeedIso}`
+            : 'REDLINE BLITZ · 3 ROUNDS',
+        eyeScore: Math.round((totalScore / 300) * 100),
+        guruRule: best.trapSpec.guruRule,
+        stageWidth: best.stageWidth,
+        stageHeight: best.stageHeight,
+        primarySnapshotUrl: best.fixSnapshotUrl ?? best.trapSnapshotUrl ?? '',
+        trapSnapshotUrl: best.trapSnapshotUrl,
+        vellumSketchUrl: best.vellumSketchUrl,
+        guruOverlaySvgData: best.guruOverlaySvgData,
+        trioPanels,
+        defaultLayout: best.trapSnapshotUrl ? 'trap-vs-fix' : 'composite-redline',
+        slug:
+          activeRouletteSession.mode === 'daily'
+            ? `daily-roulette-${activeRouletteSession.dateSeedIso}`
+            : `blitz-${best.trapSpec.id}`,
+      });
+      setIsShareCardOpen(true);
+    },
+    [activeRouletteSession]
+  );
+
+  const handleOpenSavedStudyCard = useCallback(
+    async (study: PadStudyRecord) => {
+      const { renderPadDocumentToTransparentDataUrl } = await import(
+        '@/utils/studyReelCardExporter'
+      );
+      const vellumSketchUrl = renderPadDocumentToTransparentDataUrl(
+        study.document,
+        1080
+      );
+      const baseSnap = study.thumbnailDataUrl || vellumSketchUrl || '';
+      if (!baseSnap) {
+        showToast('Study has no renderable artwork yet', 'error');
+        return;
+      }
+
+      setShareCardPayload({
+        title: study.title,
+        specTag: `ARCHIVE · ${(study.sourceKind ?? 'CODEX').toUpperCase()}`,
+        eyeScore: typeof study.eyeScore === 'number' ? Math.round(study.eyeScore) : null,
+        guruRule: `Offline Atelier Study · ${study.document.strokes.length} redline strokes (${study.posePresetId ?? 'Custom Stage'}).`,
+        stageWidth: 1080,
+        stageHeight: 1080,
+        primarySnapshotUrl: baseSnap,
+        vellumSketchUrl: study.thumbnailDataUrl ? vellumSketchUrl : null,
+        defaultLayout: 'composite-redline',
+        slug: study.id.slice(0, 24),
+      });
+      setIsShareCardOpen(true);
+    },
+    [showToast]
+  );
 
   const handleNextTutorialDrill = useCallback(() => {
     if (!activeTutorialDrillId) return;
@@ -5516,24 +6119,31 @@ export default function HomePage() {
     isCodexPracticeActive &&
     viewport.isMobile &&
     activeCodexSession.pocketSurface === 'studio';
+  const isRouletteActive = activeRouletteSession !== null;
+  const isRouletteDrawActive =
+    isRouletteActive && activeRouletteSession.beat === 'draw';
   const showPadWorkspace =
-    inPadTier || isGymPadActive || isCodexPadActive;
+    inPadTier || isGymPadActive || isCodexPadActive || isRouletteDrawActive;
   const inPadVellum = showPadWorkspace && effectivePadLayout === 'vellum';
   const containStudioInPane =
     showPadWorkspace ||
     isCodexStudioOnly ||
-    isCodexLearnActive;
+    isCodexLearnActive ||
+    isRouletteActive;
   const padHeaderHeightPx = viewport.isMobile ? 76 : 44;
   const gymHudHeightPx = viewport.isMobile ? 96 : 58;
-  const activePadTopOffsetPx = isGymPadActive
-    ? gymHudHeightPx
-    : isCodexPracticeActive && isCodexPadActive
-      ? padHeaderHeightPx + codexBarHeightPx
-      : isCodexLearnActive || isCodexStudioOnly
-        ? codexBarHeightPx
-        : showPadWorkspace
-          ? padHeaderHeightPx
-          : 0;
+  const rouletteHudHeightPx = 36;
+  const activePadTopOffsetPx = isRouletteActive
+    ? rouletteHudHeightPx
+    : isGymPadActive
+      ? gymHudHeightPx
+      : isCodexPracticeActive && isCodexPadActive
+        ? padHeaderHeightPx + codexBarHeightPx
+        : isCodexLearnActive || isCodexStudioOnly
+          ? codexBarHeightPx
+          : showPadWorkspace
+            ? padHeaderHeightPx
+            : 0;
   const studioModeBarOffsetPx = 0;
   const vellumRightToolstripInsetPx = 0;
   const dockBottomOffsetPx = inPadVellum
@@ -5621,11 +6231,17 @@ export default function HomePage() {
   const effectiveHudMinimized =
     isHudMinimized || isGestureGymActive || vellumDrawLocked3D;
   const studioPaneWidth =
-    !isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'split'
+    !isCodexLearnActive &&
+    !isRouletteActive &&
+    showPadWorkspace &&
+    effectivePadLayout === 'split'
       ? Math.max(120, Math.round(viewport.width * splitRatio))
       : viewport.width;
   const studioPaneHeight =
-    !isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'stacked'
+    !isCodexLearnActive &&
+    !isRouletteActive &&
+    showPadWorkspace &&
+    effectivePadLayout === 'stacked'
       ? Math.max(120, Math.round((viewport.height - activePadTopOffsetPx) * 0.42))
       : containStudioInPane
         ? Math.max(120, viewport.height - activePadTopOffsetPx)
@@ -5651,16 +6267,27 @@ export default function HomePage() {
     splitRatio,
     leftHandedFlip,
     isCodexLearnActive,
+    isRouletteActive,
   ]);
 
   let studioPaneStyle: CSSProperties = { inset: 0 };
   if (containStudioInPane) {
-    if (!isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'split') {
+    if (
+      !isCodexLearnActive &&
+      !isRouletteActive &&
+      showPadWorkspace &&
+      effectivePadLayout === 'split'
+    ) {
       const pct = `${(splitRatio * 100).toFixed(3)}%`;
       studioPaneStyle = leftHandedFlip
         ? { top: activePadTopOffsetPx, bottom: 0, right: 0, width: pct }
         : { top: activePadTopOffsetPx, bottom: 0, left: 0, width: pct };
-    } else if (!isCodexLearnActive && showPadWorkspace && effectivePadLayout === 'stacked') {
+    } else if (
+      !isCodexLearnActive &&
+      !isRouletteActive &&
+      showPadWorkspace &&
+      effectivePadLayout === 'stacked'
+    ) {
       studioPaneStyle = {
         top: activePadTopOffsetPx,
         left: 0,
@@ -5679,7 +6306,9 @@ export default function HomePage() {
 
   const codexRecomputeKey = activeCodexSession
     ? `${activeCodexSession.chapter.id}:${activeCodexSession.lessonStep}:${activeCodexSession.forensicMode ?? 'none'}:${codexSniperResult}:${codexPeelPct}:${Math.round(activeCodexSession.scrubberValue)}:${cameraRestSeq}:${poseCommitVersion}:${sceneLoadId}:${bridgeReadyVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`
-    : 'idle';
+    : activeRouletteSession
+      ? `rr:${activeRouletteSession.roundIndex}:${activeRouletteSession.beat}:${activeRouletteSession.isRevealed ? '1' : '0'}:${cameraRestSeq}:${poseCommitVersion}:${sceneLoadId}:${bridgeReadyVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`
+      : 'idle';
   const themeVars = {
     backgroundColor: activeTheme.bg,
     '--studio-track': activeTheme.rangeVars.track,
@@ -5720,7 +6349,7 @@ export default function HomePage() {
               : undefined
         }
       />
-      {!showPadWorkspace && !isCodexLabActive && (
+      {!showPadWorkspace && !isCodexLabActive && !isRouletteActive && (
         <WorkspaceModeBar
           tier={workspaceTier}
           onSelectTier={handleSelectWorkspaceTier}
@@ -5799,7 +6428,8 @@ export default function HomePage() {
       />
       {workspaceTier === 'codex' &&
         !activeGymSession &&
-        !isCodexLabActive && (
+        !isCodexLabActive &&
+        !isRouletteActive && (
           <CodexWorkspace
             studioTheme={studioTheme}
             isCompact={viewport.isMobile}
@@ -5825,6 +6455,8 @@ export default function HomePage() {
                 );
               });
             }}
+            onLaunchRoulette={handleLaunchRoulette}
+            onOpenStudyCard={(study) => void handleOpenSavedStudyCard(study)}
             onStartGymSession={handleStartGymSession}
             onReopenStudyInPad={(doc) => {
               setWorkspaceTier('pad');
@@ -5928,6 +6560,9 @@ export default function HomePage() {
                 }
                 return padBridgeRef.current?.getLatestEyeScore() ?? null;
               }}
+              onOpenShareCard={(score) =>
+                void handleOpenCodexBeat5ShareCard(score)
+              }
               onCompleteChapter={(score) =>
                 void handleCompleteCodexReelChapter(score)
               }
@@ -5935,6 +6570,43 @@ export default function HomePage() {
           )}
         </div>
       )}
+      {activeRouletteSession && (
+        <DailyRedlineRoulette
+          session={activeRouletteSession}
+          progress={codexProgress}
+          studioTheme={studioTheme}
+          audioMuted={codexPrefs.audioMuted}
+          isCompact={viewport.isMobile}
+          paneWidth={studioPaneWidth}
+          paneHeight={studioPaneHeight}
+          recomputeKey={codexRecomputeKey}
+          padBridge={padBridgeRef.current}
+          projectBonePoint={projectCodexBoneToPane}
+          onCenterCamera={() => {
+            const trap =
+              activeRouletteSession.traps[activeRouletteSession.roundIndex];
+            if (trap) {
+              cameraBridgeRef.current?.setView(trap.cameraView, false);
+            }
+          }}
+          onRevealRound={handleRouletteRevealRound}
+          onEnterDrawBeat={handleRouletteEnterDrawBeat}
+          onCompleteRound={(strokes) => void handleRouletteCompleteRound(strokes)}
+          onSaveRoundStudy={(idx) => handleSaveRouletteRoundStudy(idx)}
+          onExportStudyCard={handleOpenRouletteShareCard}
+          onPlayBlitz={() => handleLaunchRoulette('blitz')}
+          onExit={() =>
+            exitSandboxAndRestore('Returned to Living Machine Codex', 'codex')
+          }
+        />
+      )}
+      <ShareStudyCardModal
+        isOpen={isShareCardOpen}
+        payload={shareCardPayload}
+        studioTheme={studioTheme}
+        onClose={() => setIsShareCardOpen(false)}
+        onToast={showToast}
+      />
       <DeskDeckPanel
         studioTheme={studioTheme}
         unlocked={Boolean(codexEntitlement?.unlocked)}
@@ -6101,7 +6773,10 @@ export default function HomePage() {
             isDragging={isDragging}
             onDraggingChange={setIsDragging}
             jointsDisplay={
-              isGestureGymActive || vellumDrawLocked3D || isCodexLearnActive
+              isGestureGymActive ||
+              vellumDrawLocked3D ||
+              isCodexLearnActive ||
+              isRouletteActive
                 ? 'hidden'
                 : jointsDisplay
             }
@@ -6230,9 +6905,31 @@ export default function HomePage() {
                 projectBonePoint={projectCodexBoneToPane}
               />
             )}
+          {isRouletteActive &&
+            activeRouletteSession &&
+            (activeRouletteSession.isRevealed ||
+              activeRouletteSession.beat === 'draw') &&
+            activeRouletteSession.traps[activeRouletteSession.roundIndex] && (
+              <GuruShorthand3DOverlay
+                shorthand={
+                  activeRouletteSession.traps[activeRouletteSession.roundIndex]
+                    .shorthand
+                }
+                activeBeat={
+                  activeRouletteSession.beat === 'draw' ? 'draw' : 'redline'
+                }
+                scrubberValue={50}
+                forensicMode="fix"
+                sniperHit
+                paneWidth={studioPaneWidth}
+                paneHeight={studioPaneHeight}
+                recomputeKey={codexRecomputeKey}
+                projectBonePoint={projectCodexBoneToPane}
+              />
+            )}
         </div>
 
-        {!isCodexLearnActive && (
+        {!isCodexLearnActive && !isRouletteActive && (
           <>
           <FloatingSidebar
           studioTheme={studioTheme}
@@ -6354,7 +7051,7 @@ export default function HomePage() {
         />
           </>
         )}
-        {!isCodexLearnActive && (
+        {!isCodexLearnActive && !isRouletteActive && (
           <StudioDock
             studioTheme={studioTheme}
             jointsDisplay={jointsDisplay}
@@ -6441,8 +7138,15 @@ export default function HomePage() {
         onToast={showToast}
         headerHeightPx={padHeaderHeightPx}
         topOffsetPx={activePadTopOffsetPx}
-        hideTopHeader={isGymPadActive || isCodexBeat5DrawActive}
-        pauseAutosave={activeTutorialDrillId !== null || isGymPadActive || isCodexPadActive}
+        hideTopHeader={
+          isGymPadActive || isCodexBeat5DrawActive || isRouletteDrawActive
+        }
+        pauseAutosave={
+          activeTutorialDrillId !== null ||
+          isGymPadActive ||
+          isCodexPadActive ||
+          isRouletteDrawActive
+        }
         canvasOverlayNode={
           activeCodexSession && isCodexPracticeActive && isCodexPadActive ? (
             <PadLabTemplates

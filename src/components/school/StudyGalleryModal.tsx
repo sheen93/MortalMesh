@@ -27,6 +27,7 @@ interface StudyGalleryViewProps {
   studioTheme: StudioThemeId;
   snapshotBridge: SnapshotBridge | null;
   onReopenInPad: (doc: PadDocumentV1) => void;
+  onOpenStudyCard?: (study: PadStudyRecord) => void;
   onToast: (message: string, tone?: 'success' | 'error') => void;
   refreshToken?: number;
 }
@@ -35,6 +36,7 @@ export function StudyGalleryView({
   studioTheme,
   snapshotBridge,
   onReopenInPad,
+  onOpenStudyCard,
   onToast,
   refreshToken = 0,
 }: StudyGalleryViewProps) {
@@ -160,13 +162,13 @@ export function StudyGalleryView({
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1">
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-emerald-400">
+                    <span className="rounded border border-[#E5A93C]/35 bg-[#E5A93C]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[#E5A93C]">
                       {sourceBadge}
                     </span>
                     {typeof study.eyeScore === 'number' && (
                       <span
                         data-testid={`study-eye-score-${study.id}`}
-                        className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-amber-400"
+                        className="rounded border border-[#C98B32]/35 bg-[#C98B32]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#E5A93C]"
                       >
                         Eye {Math.round(study.eyeScore)}%
                       </span>
@@ -198,6 +200,17 @@ export function StudyGalleryView({
               </button>
 
               <div className="flex flex-wrap items-center gap-1">
+                {onOpenStudyCard && (
+                  <button
+                    type="button"
+                    data-testid={`study-export-card-${study.id}`}
+                    disabled={isBusy}
+                    onClick={() => onOpenStudyCard(study)}
+                    className="rounded-lg border border-[#E5A93C]/45 bg-[#E5A93C]/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-[#E5A93C] transition hover:bg-[#E5A93C]/25"
+                  >
+                    4:5 Card
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid={`study-export-png-${study.id}`}

@@ -31,12 +31,14 @@ import type {
   CodexPartId,
   CodexProgressState,
   CodexStudioSheetSpec,
+  RouletteMode,
 } from '@/types/codex';
-import type { PadDocumentV1 } from '@/types/pad';
+import type { PadDocumentV1, PadStudyRecord } from '@/types/pad';
 import { isChapterUnlocked } from '@/utils/codexEntitlement';
 import {
   getChapterProgressSummary,
   getCodexMasterySummary,
+  getRouletteDailySummary,
   getTodaysRecallDrill,
 } from '@/utils/codexProgress';
 
@@ -65,6 +67,8 @@ export interface CodexWorkspaceProps {
     sheet: CodexStudioSheetSpec,
     pocketSurface?: 'studio' | 'pad'
   ) => void;
+  onLaunchRoulette?: (mode: RouletteMode) => void;
+  onOpenStudyCard?: (study: PadStudyRecord) => void;
   onStartGymSession: (config: GymSessionConfig) => void;
   onReopenStudyInPad: (doc: PadDocumentV1) => void;
   onOpenUnlockModal: (targetTitle?: string) => void;
@@ -95,6 +99,8 @@ export function CodexWorkspace({
   onChangeLanguageMode,
   onLaunchChapter,
   onLaunchSheet,
+  onLaunchRoulette,
+  onOpenStudyCard,
   onStartGymSession,
   onReopenStudyInPad,
   onOpenUnlockModal,
@@ -116,6 +122,10 @@ export function CodexWorkspace({
 
   const unlocked = Boolean(entitlement?.unlocked);
   const mastery = useMemo(() => getCodexMasterySummary(progress), [progress]);
+  const rouletteSummary = useMemo(
+    () => getRouletteDailySummary(progress),
+    [progress]
+  );
   const nextReel = useMemo(
     () => getTodaysRecallDrill(progress, CODEX_CHAPTERS, unlocked),
     [progress, unlocked]
@@ -288,6 +298,18 @@ export function CodexWorkspace({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {onLaunchRoulette && (
+                    <button
+                      type="button"
+                      data-testid="codex-roulette-btn"
+                      data-tour="codex-roulette-btn"
+                      onClick={() => onLaunchRoulette('daily')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-1 font-mono text-[10.5px] font-bold uppercase tracking-wide text-[#E5A93C] transition hover:bg-[#E5A93C]/25"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#D9433A]" />
+                      <span>Roulette · 60s</span>
+                    </button>
+                  )}
                   {onChangeLanguageMode && (
                     <div className={`inline-flex items-center rounded-lg p-0.5 ${ui.segmentedTrack}`}>
                       <button
@@ -339,6 +361,64 @@ export function CodexWorkspace({
 
           {activeView === 'chapters' && (
             <>
+              {/* Daily Redline Roulette Strip */}
+              {onLaunchRoulette && (
+                <div
+                  data-testid="codex-roulette-strip"
+                  className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border px-3 py-2 ${surfaceCard}`}
+                >
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="shrink-0 rounded border border-[#D9433A]/50 bg-[#D9433A]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D9433A]">
+                      DAILY REDLINE ROULETTE
+                    </span>
+                    <div
+                      data-testid="codex-roulette-dots"
+                      aria-label="Daily 3-round progress"
+                      className="flex items-center gap-1 font-mono text-xs"
+                    >
+                      {rouletteSummary.roundDots.map((done, i) => (
+                        <span
+                          key={i}
+                          className={
+                            done
+                              ? 'text-[#E5A93C]'
+                              : isLightTheme
+                                ? 'text-black/30'
+                                : 'text-white/30'
+                          }
+                        >
+                          {done ? '◉' : '○'}
+                        </span>
+                      ))}
+                    </div>
+                    <span className={`font-mono text-[10.5px] font-semibold ${ui.textMuted}`}>
+                      STREAK {rouletteSummary.streak}D · {rouletteSummary.masteredCount}/18 TRAPS
+                      {rouletteSummary.bestScore > 0
+                        ? ` · BEST ${rouletteSummary.bestScore}`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="codex-roulette-daily-btn"
+                      onClick={() => onLaunchRoulette('daily')}
+                      className={`rounded-md px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition ${primaryCta}`}
+                    >
+                      {rouletteSummary.todayCompleted ? 'Replay Daily →' : 'Daily Seed →'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="codex-roulette-blitz-btn"
+                      onClick={() => onLaunchRoulette('blitz')}
+                      className={`rounded-md border px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition ${subBtn}`}
+                    >
+                      Endless Blitz
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Sleek 1-Row NEXT REEL Command Strip */}
               <div
                 data-testid="codex-todays-recall-card"
@@ -593,6 +673,7 @@ export function CodexWorkspace({
                 snapshotBridge={snapshotBridge}
                 refreshToken={studyRefreshToken}
                 onReopenInPad={onReopenStudyInPad}
+                onOpenStudyCard={onOpenStudyCard}
                 onToast={onToast}
               />
             </div>
