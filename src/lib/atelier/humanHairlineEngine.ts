@@ -1,3 +1,4 @@
+import getStroke from 'perfect-freehand';
 import { ATELIER_PAPER_PALETTES } from '@/lib/atelier/atelierPaperShaders';
 import type {
   AtelierDraftsmanFrame,
@@ -7,11 +8,13 @@ import type {
   AtelierProjectedPoint,
   AtelierSkeletonProjection,
   AtelierStageNumber,
+  HairlineFacePolygon,
   HairlineOccludedSolid,
   HumanDraftsmanStroke,
 } from '@/types/atelier';
 import type { StudioThemeId } from '@/types/anatomy';
 import type {
+  MeshCrossSectionSample,
   PoseBridge,
   PoseMeshEnvelope,
   Vec3Tuple,
@@ -41,6 +44,18 @@ const ATELIER_ENVELOPE_SEGMENTS: ReadonlyArray<{
   { id: 'thighR', startBone: 'thigh_r', endBone: 'calf_r', uMin: 0.14, uMax: 0.86, maxWorldRadius: 0.14 },
   { id: 'calfL', startBone: 'calf_l', endBone: 'foot_l', uMin: 0.14, uMax: 0.86, maxWorldRadius: 0.1 },
   { id: 'calfR', startBone: 'calf_r', endBone: 'foot_r', uMin: 0.14, uMax: 0.86, maxWorldRadius: 0.1 },
+];
+
+const BOX_FACES: ReadonlyArray<{
+  role: HairlineFacePolygon['tone'];
+  idx: readonly [number, number, number, number];
+}> = [
+  { role: 'plate', idx: [0, 1, 2, 3] }, // +Z Front
+  { role: 'plate-side', idx: [4, 7, 6, 5] }, // -Z Back
+  { role: 'plate-side', idx: [1, 5, 6, 2] }, // +X Right
+  { role: 'plate-side', idx: [4, 0, 3, 7] }, // -X Left
+  { role: 'plate-top', idx: [3, 2, 6, 7] }, // +Y Top
+  { role: 'plate-side', idx: [4, 5, 1, 0] }, // -Y Bottom
 ];
 
 function clamp(v: number, min: number, max: number): number {
@@ -252,6 +267,7 @@ export function projectAtelierSkeleton(params: {
     torsoFwd
   );
 
+  // Use true deformed skull vertex height for crownW when sampled within cranium radius
   const crownOffset =
     envelope &&
     Number.isFinite(envelope.crownWorldPos[1]) &&
@@ -304,6 +320,7 @@ export function projectAtelierSkeleton(params: {
   const toeLW = clampFootY(add3(ballLW, scale3(footFwdL, 0.048)));
   const toeRW = clampFootY(add3(ballRW, scale3(footFwdR, 0.048)));
 
+  // Envelope-driven box sizing (+5% clearance around mesh, maintaining visible lumbar gap)
   const cranSec = envelope?.sections.cranium;
   const thoraxSec = envelope?.sections.thorax;
   const pelvisSec = envelope?.sections.pelvis;
@@ -655,24 +672,381 @@ function getAtelierInkPalette(paperTheme: AtelierPaperThemeId = 'warm-vellum') {
     spiralHex: p.isLightPaper ? '#9A5B14' : '#E5A93C',
     boneHex: p.sanguineChalk,
     labelBg: p.labelBg,
-    paperFill: p.bgHex,
     useMultiplyBlend: p.useMultiplyBlend,
     isLightPaper: p.isLightPaper,
   };
 }
 
 /**
- * Stage 02 & Stage 04 3D volumetric boxes and limb cylinders are now rendered natively
- * by the rigged 3D ConstructiveOverlay with true WebGL Z-buffer occlusion.
+ * True backface culling + painter's depth sort using world outward normals
+ * and screen-space winding sign. Keeps ONLY 1-3 front-facing planes!
  */
-export function renderOccludedHairlineSolids(): HairlineOccludedSolid[] {
-  return [];
+function buildOccludedBoxSolid(params: {
+  id: string;
+  centerW: Vec3;
+  vertsW: readonly Vec3[];
+  vertsP: readonly AtelierProjectedPoint[];
+  flipHorizontal: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  t0: number;
+  t1: number;
+  withHatch?: boolean;
+}): HairlineOccludedSolid | null {
+  const {
+    id,
+    centerW,
+    vertsW,
+    vertsP,
+    flipHorizontal,
+    strokeColor,
+    strokeWidth,
+    t0,
+    t1,
+    withHatch = false,
+  } = params;
+  if (
+    vertsW.length < 8 ||
+    vertsP.length < 8 ||
+    vertsP.some((v) => !v.visible)
+  ) {
+    return null;
+  }
+
+  const faces: HairlineFacePolygon[] = [];
+  for (let fIdx = 0; fIdx < BOX_FACES.length; fIdx += 1) {
+    const f = BOX_FACES[fIdx];
+    let idx = [f.idx[0], f.idx[1], f.idx[2], f.idx[3]];
+
+    // Verify outward CCW winding in world space
+    const w0 = vertsW[idx[0]];
+    const w1 = vertsW[idx[1]];
+    const w2 = vertsW[idx[2]];
+    const w3 = vertsW[idx[3]];
+    const fcW: Vec3 = [
+      (w0[0] + w1[0] + w2[0] + w3[0]) * 0.25,
+      (w0[1] + w1[1] + w2[1] + w3[1]) * 0.25,
+      (w0[2] + w1[2] + w2[2] + w3[2]) * 0.25,
+    ];
+    const normalW = cross3(sub3(w1, w0), sub3(w2, w0));
+    if (dot3(normalW, sub3(fcW, centerW)) < 0) {
+      idx = [idx[0], idx[3], idx[2], idx[1]];
+    }
+
+    const pts = idx.map((i) => vertsP[i]);
+    // Screen space Y points down, so CCW outward face has negative signedArea
+    const signedArea =
+      (pts[1].x - pts[0].x) * (pts[2].y - pts[0].y) -
+      (pts[1].y - pts[0].y) * (pts[2].x - pts[0].x);
+    const isFront = flipHorizontal ? signedArea > 1 : signedArea < -1;
+    if (!isFront) continue;
+
+    const avgDepth =
+      (pts[0].depth + pts[1].depth + pts[2].depth + pts[3].depth) / 4;
+    const polyPts: Pt2[] = pts.map((pt) => ({ x: pt.x, y: pt.y }));
+    const ticks: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    if (withHatch && f.role === 'plate-side') {
+      for (let i = 1; i <= 3; i += 1) {
+        const u = i / 4;
+        ticks.push({
+          x1: polyPts[0].x + (polyPts[3].x - polyPts[0].x) * u,
+          y1: polyPts[0].y + (polyPts[3].y - polyPts[0].y) * u,
+          x2: polyPts[1].x + (polyPts[2].x - polyPts[1].x) * u,
+          y2: polyPts[1].y + (polyPts[2].y - polyPts[1].y) * u,
+        });
+      }
+    }
+    faces.push({
+      id: `${id}-f${fIdx}`,
+      points: polyPts,
+      depth: avgDepth,
+      tone: f.role,
+      strokeColor,
+      strokeWidth,
+      ...(ticks.length > 0 ? { ticks } : {}),
+    });
+  }
+
+  if (faces.length === 0) return null;
+  faces.sort((a, b) => b.depth - a.depth);
+  const averageDepth =
+    faces.reduce((acc, f) => acc + f.depth, 0) / faces.length;
+  return { id, averageDepth, faces, t0, t1 };
 }
 
-function norm2(dx: number, dy: number): Pt2 {
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-6) return { x: 1, y: 0 };
-  return { x: dx / len, y: dy / len };
+/**
+ * Depth-sorted Stage 4 occluded limb cylinder quad with hairline plate backing.
+ */
+function buildOccludedCylinderSolid(params: {
+  id: string;
+  prox: AtelierProjectedPoint;
+  dist: AtelierProjectedPoint;
+  halfWProx: number;
+  halfWDist: number;
+  strokeColor: string;
+  strokeWidth: number;
+  t0: number;
+  t1: number;
+}): HairlineOccludedSolid | null {
+  const {
+    id,
+    prox,
+    dist,
+    halfWProx,
+    halfWDist,
+    strokeColor,
+    strokeWidth,
+    t0,
+    t1,
+  } = params;
+  if (!prox.visible || !dist.visible) return null;
+  const segLen = Math.hypot(dist.x - prox.x, dist.y - prox.y);
+  if (segLen < 8) return null;
+  const dir = norm2(dist.x - prox.x, dist.y - prox.y);
+  const perp = { x: -dir.y, y: dir.x };
+  const p0 = { x: prox.x - perp.x * halfWProx, y: prox.y - perp.y * halfWProx };
+  const p1 = { x: prox.x + perp.x * halfWProx, y: prox.y + perp.y * halfWProx };
+  const p2 = { x: dist.x + perp.x * halfWDist, y: dist.y + perp.y * halfWDist };
+  const p3 = { x: dist.x - perp.x * halfWDist, y: dist.y - perp.y * halfWDist };
+  const avgDepth = (prox.depth + dist.depth) * 0.5;
+  return {
+    id,
+    averageDepth: avgDepth,
+    faces: [
+      {
+        id: `${id}-cyl`,
+        points: [p0, p1, p2, p3],
+        depth: avgDepth,
+        tone: 'cylinder',
+        strokeColor,
+        strokeWidth,
+      },
+    ],
+    t0,
+    t1,
+  };
+}
+
+function getLimbHalfWidthPx(
+  ext: AtelierExtendedProjection,
+  segId: string,
+  fallbackPx: number
+): number {
+  const sec: MeshCrossSectionSample | undefined =
+    ext.skeleton.envelope?.sections[segId];
+  if (!sec || sec.sampleCount < 2) return fallbackPx;
+  const sampled = Math.hypot(sec.rightX - sec.leftX, sec.rightY - sec.leftY) * 0.54;
+  return clamp(sampled, 6, ext.skeleton.headHeightPx * 0.45);
+}
+
+export function renderOccludedHairlineSolids(params: {
+  ext: AtelierExtendedProjection;
+  stage: AtelierStageNumber;
+  paperTheme: AtelierPaperThemeId;
+  focusLandmark: AtelierFocusLandmark;
+}): HairlineOccludedSolid[] {
+  const { ext, stage, paperTheme, focusLandmark } = params;
+  if (stage !== 2 && stage !== 4) return [];
+  const palette = getAtelierInkPalette(paperTheme);
+  const strokeColor =
+    stage === 2 ? palette.colEraseBlueHex : palette.graphiteHex;
+  const sw = stage === 2 ? 1.05 : 1.5;
+  const solids: HairlineOccludedSolid[] = [];
+  const p = ext.skeleton.points;
+  const h = ext.skeleton.headHeightPx;
+
+  const maybeAdd = (s: HairlineOccludedSolid | null) => {
+    if (s) solids.push(s);
+  };
+
+  if (stage === 2) {
+    maybeAdd(
+      buildOccludedBoxSolid({
+        id: 'solid-rib-s2',
+        centerW: ext.worldBoxes.ribBox.center,
+        vertsW: ext.worldBoxes.ribBox.verts,
+        vertsP: ext.solidVertices.ribBox,
+        flipHorizontal: ext.flipHorizontal,
+        strokeColor,
+        strokeWidth: sw,
+        t0: 0.24,
+        t1: 0.46,
+      })
+    );
+    maybeAdd(
+      buildOccludedBoxSolid({
+        id: 'solid-pelvis-s2',
+        centerW: ext.worldBoxes.pelvisBox.center,
+        vertsW: ext.worldBoxes.pelvisBox.verts,
+        vertsP: ext.solidVertices.pelvisBox,
+        flipHorizontal: ext.flipHorizontal,
+        strokeColor,
+        strokeWidth: sw,
+        t0: 0.44,
+        t1: 0.64,
+      })
+    );
+    if (focusLandmark === 'head-neck' || focusLandmark === 'full') {
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-head-s2',
+          centerW: ext.worldBoxes.headBox.center,
+          vertsW: ext.worldBoxes.headBox.verts,
+          vertsP: ext.solidVertices.headBox,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor,
+          strokeWidth: sw,
+          t0: 0.12,
+          t1: 0.28,
+        })
+      );
+    }
+  } else {
+    const showTrunkSolids =
+      focusLandmark === 'full' ||
+      focusLandmark === 'torso' ||
+      focusLandmark === 'shoulder' ||
+      focusLandmark === 'head-neck';
+
+    if (focusLandmark === 'head-neck' || focusLandmark === 'full') {
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-head-s4',
+          centerW: ext.worldBoxes.headBox.center,
+          vertsW: ext.worldBoxes.headBox.verts,
+          vertsP: ext.solidVertices.headBox,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor,
+          strokeWidth: sw,
+          t0: 0.06,
+          t1: 0.24,
+          withHatch: true,
+        })
+      );
+    }
+    if (showTrunkSolids && focusLandmark !== 'head-neck') {
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-rib-s4',
+          centerW: ext.worldBoxes.ribBox.center,
+          vertsW: ext.worldBoxes.ribBox.verts,
+          vertsP: ext.solidVertices.ribBox,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor,
+          strokeWidth: sw,
+          t0: 0.16,
+          t1: 0.42,
+          withHatch: true,
+        })
+      );
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-pelvis-s4',
+          centerW: ext.worldBoxes.pelvisBox.center,
+          vertsW: ext.worldBoxes.pelvisBox.verts,
+          vertsP: ext.solidVertices.pelvisBox,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor,
+          strokeWidth: sw,
+          t0: 0.34,
+          t1: 0.58,
+          withHatch: true,
+        })
+      );
+    }
+
+    // Stage 4 Occluded Chain-Link Limb Cylinders scoped to regional study
+    const limbSpecs: ReadonlyArray<{
+      id: string;
+      segId: string;
+      group: 'arm' | 'leg';
+      a: AtelierProjectedPoint;
+      b: AtelierProjectedPoint;
+      fallbackHW: number;
+      t0: number;
+      t1: number;
+    }> = [
+      { id: 'solid-uarm-l', segId: 'upperArmL', group: 'arm', a: p.shoulderL, b: p.elbowL, fallbackHW: h * 0.16, t0: 0.46, t1: 0.64 },
+      { id: 'solid-uarm-r', segId: 'upperArmR', group: 'arm', a: p.shoulderR, b: p.elbowR, fallbackHW: h * 0.16, t0: 0.48, t1: 0.66 },
+      { id: 'solid-larm-l', segId: 'forearmL', group: 'arm', a: p.elbowL, b: p.wristL, fallbackHW: h * 0.125, t0: 0.54, t1: 0.72 },
+      { id: 'solid-larm-r', segId: 'forearmR', group: 'arm', a: p.elbowR, b: p.wristR, fallbackHW: h * 0.125, t0: 0.56, t1: 0.74 },
+      { id: 'solid-thigh-l', segId: 'thighL', group: 'leg', a: p.hipL, b: p.kneeL, fallbackHW: h * 0.22, t0: 0.6, t1: 0.78 },
+      { id: 'solid-thigh-r', segId: 'thighR', group: 'leg', a: p.hipR, b: p.kneeR, fallbackHW: h * 0.22, t0: 0.62, t1: 0.8 },
+      { id: 'solid-calf-l', segId: 'calfL', group: 'leg', a: p.kneeL, b: p.ankleL, fallbackHW: h * 0.15, t0: 0.68, t1: 0.86 },
+      { id: 'solid-calf-r', segId: 'calfR', group: 'leg', a: p.kneeR, b: p.ankleR, fallbackHW: h * 0.15, t0: 0.7, t1: 0.88 },
+    ];
+    for (const limb of limbSpecs) {
+      if (focusLandmark === 'arm-hand' && limb.group !== 'arm') continue;
+      if (focusLandmark === 'leg-foot' && limb.group !== 'leg') continue;
+      if (focusLandmark === 'head-neck') continue;
+      const hw = getLimbHalfWidthPx(ext, limb.segId, limb.fallbackHW);
+      maybeAdd(
+        buildOccludedCylinderSolid({
+          id: limb.id,
+          prox: limb.a,
+          dist: limb.b,
+          halfWProx: hw * 0.94,
+          halfWDist: hw * 0.78,
+          strokeColor: palette.colEraseBlueHex,
+          strokeWidth: 1.05,
+          t0: limb.t0,
+          t1: limb.t1,
+        })
+      );
+    }
+
+    if (focusLandmark === 'arm-hand') {
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-palm-r-s4',
+          centerW: ext.worldBoxes.palmBoxR.center,
+          vertsW: ext.worldBoxes.palmBoxR.verts,
+          vertsP: ext.solidVertices.palmBoxR,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor: palette.amberAccentHex,
+          strokeWidth: 1.4,
+          t0: 0.68,
+          t1: 0.86,
+        })
+      );
+    }
+    if (focusLandmark === 'leg-foot' || focusLandmark === 'full') {
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-foot-l-s4',
+          centerW: ext.worldBoxes.footWedgeL.center,
+          vertsW: ext.worldBoxes.footWedgeL.verts,
+          vertsP: ext.solidVertices.footWedgeL,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor: palette.amberAccentHex,
+          strokeWidth: 1.4,
+          t0: 0.74,
+          t1: 0.92,
+        })
+      );
+      maybeAdd(
+        buildOccludedBoxSolid({
+          id: 'solid-foot-r-s4',
+          centerW: ext.worldBoxes.footWedgeR.center,
+          vertsW: ext.worldBoxes.footWedgeR.verts,
+          vertsP: ext.solidVertices.footWedgeR,
+          flipHorizontal: ext.flipHorizontal,
+          strokeColor: palette.amberAccentHex,
+          strokeWidth: 1.4,
+          t0: 0.76,
+          t1: 0.94,
+        })
+      );
+    }
+  }
+
+  solids.sort((a, b) => b.averageDepth - a.averageDepth);
+  return solids;
+}
+
+function deterministicHash(seed: number, i: number): number {
+  const x = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 function polylineLength(pts: readonly Pt2[]): number {
@@ -681,6 +1055,369 @@ function polylineLength(pts: readonly Pt2[]): number {
     sum += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
   }
   return Math.max(1, sum);
+}
+
+function openSvgPath(pts: readonly Pt2[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const mx = ((pts[i].x + pts[i + 1].x) * 0.5).toFixed(1);
+    const my = ((pts[i].y + pts[i + 1].y) * 0.5).toFixed(1);
+    d += ` Q ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)}, ${mx} ${my}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+  return d;
+}
+
+function closedPolygonSvgPath(outline: number[][]): string {
+  if (outline.length < 3) return '';
+  const parts: string[] = [
+    `M ${outline[0][0].toFixed(1)} ${outline[0][1].toFixed(1)}`,
+  ];
+  for (let i = 0; i < outline.length; i += 1) {
+    const p0 = outline[i];
+    const p1 = outline[(i + 1) % outline.length];
+    const mx = ((p0[0] + p1[0]) * 0.5).toFixed(1);
+    const my = ((p0[1] + p1[1]) * 0.5).toFixed(1);
+    parts.push(`Q ${p0[0].toFixed(1)} ${p0[1].toFixed(1)}, ${mx} ${my}`);
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+
+function norm2(dx: number, dy: number): Pt2 {
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { x: 1, y: 0 };
+  return { x: dx / len, y: dy / len };
+}
+
+function buildHumanSubdividedPolyline(
+  anchors: readonly Pt2[],
+  wobblePx: number,
+  seed: number,
+  overshootPx = 0
+): Array<[number, number, number]> {
+  if (anchors.length < 2) return [];
+  const raw: Pt2[] = anchors.map((pt) => ({ x: pt.x, y: pt.y }));
+  if (overshootPx > 0.2) {
+    const d0 = norm2(raw[1].x - raw[0].x, raw[1].y - raw[0].y);
+    const n = raw.length - 1;
+    const dn = norm2(raw[n].x - raw[n - 1].x, raw[n].y - raw[n - 1].y);
+    raw[0] = { x: raw[0].x - d0.x * overshootPx, y: raw[0].y - d0.y * overshootPx };
+    raw[n] = { x: raw[n].x + dn.x * overshootPx, y: raw[n].y + dn.y * overshootPx };
+  }
+
+  const out: Array<[number, number, number]> = [];
+  let idx = 0;
+  for (let s = 0; s < raw.length - 1; s += 1) {
+    const a = raw[s];
+    const b = raw[s + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(4, Math.min(18, Math.round(segLen / 10)));
+    const nx = -(b.y - a.y) / Math.max(1, segLen);
+    const ny = (b.x - a.x) / Math.max(1, segLen);
+    for (let k = 0; k < (s === raw.length - 2 ? steps + 1 : steps); k += 1) {
+      const t = k / steps;
+      const globalT = (s + t) / (raw.length - 1);
+      const jitter =
+        Math.sin(idx * 1.45 + seed) * wobblePx * 0.55 +
+        (deterministicHash(seed, idx) - 0.5) * wobblePx * 0.6;
+      const bell = 0.42 + 0.42 * Math.sin(globalT * Math.PI);
+      out.push([
+        a.x + (b.x - a.x) * t + nx * jitter,
+        a.y + (b.y - a.y) * t + ny * jitter,
+        bell,
+      ]);
+      idx += 1;
+    }
+  }
+  return out;
+}
+
+function makeRibbonStroke(params: {
+  id: string;
+  anchors: readonly Pt2[];
+  color: string;
+  pigment?: PigmentRole;
+  opacity?: number;
+  size: number;
+  thinning?: number;
+  wobblePx?: number;
+  overshootPx?: number;
+  seed?: number;
+  layer: HumanDraftsmanStroke['layer'];
+  t0: number;
+  t1: number;
+}): HumanDraftsmanStroke {
+  const {
+    id,
+    anchors,
+    color,
+    pigment = 'graphite',
+    opacity = 0.94,
+    size,
+    thinning = 0.55,
+    wobblePx = 0.75,
+    overshootPx = 0,
+    seed = 1,
+    layer,
+    t0,
+    t1,
+  } = params;
+  const pts = buildHumanSubdividedPolyline(anchors, wobblePx, seed, overshootPx);
+  const outline = getStroke(pts, {
+    size,
+    thinning,
+    smoothing: 0.58,
+    streamline: 0.45,
+    simulatePressure: false,
+    start: { taper: Math.max(1.2, size * 0.32), cap: true },
+    end: { taper: Math.max(1.2, size * 0.38), cap: true },
+    last: true,
+  });
+  return {
+    id,
+    kind: 'ribbon',
+    d: closedPolygonSvgPath(outline),
+    approxLength: polylineLength(anchors),
+    color,
+    pigment,
+    opacity,
+    strokeWidth: size,
+    isFilledRibbon: true,
+    layer,
+    t0,
+    t1,
+  };
+}
+
+function makeDraftingStroke(params: {
+  id: string;
+  anchors: readonly Pt2[];
+  color: string;
+  pigment?: PigmentRole;
+  opacity?: number;
+  strokeWidth?: number;
+  wobblePx?: number;
+  overshootPx?: number;
+  dashed?: boolean;
+  seed?: number;
+  layer: HumanDraftsmanStroke['layer'];
+  t0: number;
+  t1: number;
+}): HumanDraftsmanStroke {
+  const {
+    id,
+    anchors,
+    color,
+    pigment = 'graphite',
+    opacity = 0.88,
+    strokeWidth = 1.2,
+    wobblePx = 0.5,
+    overshootPx = 3,
+    dashed = false,
+    seed = 2,
+    layer,
+    t0,
+    t1,
+  } = params;
+  const sub = buildHumanSubdividedPolyline(anchors, wobblePx, seed, overshootPx);
+  const pts = sub.map(([x, y]) => ({ x, y }));
+  return {
+    id,
+    kind: 'hairline',
+    d: openSvgPath(pts),
+    approxLength: polylineLength(pts),
+    color,
+    pigment,
+    opacity,
+    strokeWidth,
+    dashed,
+    layer,
+    t0,
+    t1,
+  };
+}
+
+function makeSearchingEllipseStroke(params: {
+  id: string;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotRad?: number;
+  revolutions?: number;
+  startAngleRad?: number;
+  endAngleRad?: number;
+  color: string;
+  pigment?: PigmentRole;
+  opacity?: number;
+  strokeWidth?: number;
+  seed?: number;
+  layer?: HumanDraftsmanStroke['layer'];
+  t0: number;
+  t1: number;
+}): HumanDraftsmanStroke {
+  const {
+    id,
+    cx,
+    cy,
+    rx,
+    ry,
+    rotRad = 0,
+    revolutions = 1.28,
+    startAngleRad,
+    endAngleRad,
+    color,
+    pigment = 'blue',
+    opacity = 0.78,
+    strokeWidth = 1.0,
+    seed = 3,
+    layer = 'underdrawing',
+    t0,
+    t1,
+  } = params;
+  const isArc =
+    typeof startAngleRad === 'number' && typeof endAngleRad === 'number';
+  const a0 = isArc ? startAngleRad : 0;
+  const span = isArc ? endAngleRad - startAngleRad : Math.PI * 2 * revolutions;
+  const steps = isArc ? 18 : 40;
+  const cosR = Math.cos(rotRad);
+  const sinR = Math.sin(rotRad);
+  const pts: Pt2[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const theta = a0 + (i / steps) * span;
+    const harmonic = 1 + 0.024 * Math.sin(3 * theta + seed);
+    const lx = Math.cos(theta) * rx * harmonic;
+    const ly = Math.sin(theta) * ry * harmonic;
+    pts.push({
+      x: cx + lx * cosR - ly * sinR,
+      y: cy + lx * sinR + ly * cosR,
+    });
+  }
+  return {
+    id,
+    kind: 'ellipse',
+    d: openSvgPath(pts),
+    approxLength: Math.max(16, Math.abs(span) * (rx + ry) * 0.5),
+    color,
+    pigment,
+    opacity,
+    strokeWidth,
+    layer,
+    t0,
+    t1,
+  };
+}
+
+function makeCurvedArrowStroke(params: {
+  id: string;
+  from: Pt2;
+  via: Pt2;
+  to: Pt2;
+  color: string;
+  pigment?: PigmentRole;
+  opacity?: number;
+  strokeWidth?: number;
+  text?: string;
+  textOffset?: Pt2;
+  t0: number;
+  t1: number;
+}): HumanDraftsmanStroke {
+  const {
+    id,
+    from,
+    via,
+    to,
+    color,
+    pigment = 'amber',
+    opacity = 0.94,
+    strokeWidth = 1.5,
+    text,
+    textOffset,
+    t0,
+    t1,
+  } = params;
+  const pts: Pt2[] = [];
+  const steps = 14;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const mt = 1 - t;
+    pts.push({
+      x: mt * mt * from.x + 2 * mt * t * via.x + t * t * to.x,
+      y: mt * mt * from.y + 2 * mt * t * via.y + t * t * to.y,
+    });
+  }
+  const prev = pts[pts.length - 2];
+  const tip = pts[pts.length - 1];
+  const dir = norm2(tip.x - prev.x, tip.y - prev.y);
+  const perp = { x: -dir.y, y: dir.x };
+  const headLen = 6.5;
+  const wing = 3.4;
+  const b1 = {
+    x: tip.x - dir.x * headLen + perp.x * wing,
+    y: tip.y - dir.y * headLen + perp.y * wing,
+  };
+  const b2 = {
+    x: tip.x - dir.x * headLen - perp.x * wing,
+    y: tip.y - dir.y * headLen - perp.y * wing,
+  };
+  const arrowHeadD = `M ${b1.x.toFixed(1)} ${b1.y.toFixed(1)} L ${tip.x.toFixed(
+    1
+  )} ${tip.y.toFixed(1)} L ${b2.x.toFixed(1)} ${b2.y.toFixed(1)} Z`;
+
+  return {
+    id,
+    kind: 'arrow',
+    d: openSvgPath(pts),
+    approxLength: polylineLength(pts),
+    color,
+    pigment,
+    opacity,
+    strokeWidth,
+    arrowHeadD,
+    ...(text
+      ? {
+          text,
+          textPos: {
+            x: via.x + (textOffset?.x ?? 0),
+            y: via.y + (textOffset?.y ?? -9),
+          },
+        }
+      : {}),
+    layer: 'callout',
+    t0,
+    t1,
+  };
+}
+
+function makeMicroLabelStroke(params: {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  pigment?: PigmentRole;
+  t0: number;
+  t1: number;
+}): HumanDraftsmanStroke {
+  return {
+    id: params.id,
+    kind: 'label',
+    d: `M ${params.x.toFixed(1)} ${params.y.toFixed(1)}`,
+    approxLength: 1,
+    color: params.color,
+    pigment: params.pigment ?? 'amber',
+    opacity: 0.96,
+    strokeWidth: 1,
+    text: params.text,
+    textPos: { x: params.x, y: params.y },
+    layer: 'callout',
+    t0: params.t0,
+    t1: params.t1,
+  };
 }
 
 function mid2(a: Pt2, b: Pt2, t = 0.5): Pt2 {
@@ -697,417 +1434,31 @@ function offsetPerp(a: Pt2, b: Pt2, along: number, perpPx: number): Pt2 {
   return { x: base.x - dir.y * perpPx, y: base.y + dir.x * perpPx };
 }
 
-/**
- * Smooth Catmull-Rom to cubic Bezier SVG path for fluid classical drafting lines.
- */
-function makeSmoothCurvePath(pts: readonly Pt2[], tension = 0.45): string {
-  if (pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  if (pts.length === 2) {
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(
-      1
-    )} ${pts[1].y.toFixed(1)}`;
-  }
-
-  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i += 1) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const c1x = p1.x + ((p2.x - p0.x) * tension) / 3;
-    const c1y = p1.y + ((p2.y - p0.y) * tension) / 3;
-    const c2x = p2.x - ((p3.x - p1.x) * tension) / 3;
-    const c2y = p2.y - ((p3.y - p1.y) * tension) / 3;
-    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(
-      1
-    )}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-  }
-  return d;
-}
-
-function makeStraightPath(pts: readonly Pt2[], overshootPx = 0): string {
-  if (pts.length < 2) return '';
-  const copy = pts.map((pt) => ({ x: pt.x, y: pt.y }));
-  if (overshootPx > 0.2) {
-    const d0 = norm2(copy[1].x - copy[0].x, copy[1].y - copy[0].y);
-    const n = copy.length - 1;
-    const dn = norm2(copy[n].x - copy[n - 1].x, copy[n].y - copy[n - 1].y);
-    copy[0] = { x: copy[0].x - d0.x * overshootPx, y: copy[0].y - d0.y * overshootPx };
-    copy[n] = { x: copy[n].x + dn.x * overshootPx, y: copy[n].y + dn.y * overshootPx };
-  }
-  return copy
-    .map((pt, idx) =>
-      `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`
-    )
-    .join(' ');
-}
-
-function makeEllipsePath(
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  rotDeg = 0
-): string {
-  const rad = (rotDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const steps = 32;
-  const pts: Pt2[] = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const theta = (i / steps) * Math.PI * 2;
-    const lx = Math.cos(theta) * rx;
-    const ly = Math.sin(theta) * ry;
-    pts.push({
-      x: cx + lx * cos - ly * sin,
-      y: cy + lx * sin + ly * cos,
-    });
-  }
-  return makeStraightPath(pts, 0);
-}
-
-function makeHairlineStroke(params: {
+function makeClosedLoopContour(params: {
   id: string;
   pts: readonly Pt2[];
-  smooth?: boolean;
-  overshootPx?: number;
   color: string;
   pigment: PigmentRole;
-  opacity?: number;
-  strokeWidth?: number;
-  dashed?: boolean;
-  layer?: HumanDraftsmanStroke['layer'];
+  size: number;
+  seed?: number;
+  layer: HumanDraftsmanStroke['layer'];
   t0: number;
   t1: number;
 }): HumanDraftsmanStroke {
-  const d = params.smooth
-    ? makeSmoothCurvePath(params.pts)
-    : makeStraightPath(params.pts, params.overshootPx ?? 0);
-  return {
+  const closed = [...params.pts, params.pts[0]];
+  return makeRibbonStroke({
     id: params.id,
-    kind: 'hairline',
-    d,
-    approxLength: polylineLength(params.pts),
+    anchors: closed,
     color: params.color,
     pigment: params.pigment,
-    opacity: params.opacity ?? 0.88,
-    strokeWidth: params.strokeWidth ?? 1.0,
-    dashed: params.dashed,
-    layer: params.layer ?? 'structure',
+    size: params.size,
+    thinning: 0.42,
+    wobblePx: 0.55,
+    seed: params.seed ?? 5,
+    layer: params.layer,
     t0: params.t0,
     t1: params.t1,
-  };
-}
-
-function makeHollowJointRing(params: {
-  id: string;
-  pt: Pt2;
-  r: number;
-  color: string;
-  paperFill: string;
-  strokeWidth?: number;
-  pigment?: PigmentRole;
-  t0: number;
-  t1: number;
-}): HumanDraftsmanStroke {
-  return {
-    id: params.id,
-    kind: 'tick',
-    d: makeEllipsePath(params.pt.x, params.pt.y, params.r, params.r),
-    approxLength: 2 * Math.PI * params.r,
-    color: params.color,
-    pigment: params.pigment ?? 'graphite',
-    opacity: 0.94,
-    strokeWidth: params.strokeWidth ?? 1.1,
-    pinPt: {
-      x: params.pt.x,
-      y: params.pt.y,
-      r: params.r,
-      fill: params.paperFill,
-    },
-    layer: 'structure',
-    t0: params.t0,
-    t1: params.t1,
-  };
-}
-
-function makeCrosshairPin(params: {
-  id: string;
-  pt: Pt2;
-  color: string;
-  paperFill: string;
-  t0: number;
-  t1: number;
-}): HumanDraftsmanStroke[] {
-  const r = 3.2;
-  const arm = 5.2;
-  return [
-    makeHollowJointRing({
-      id: `${params.id}-ring`,
-      pt: params.pt,
-      r,
-      color: params.color,
-      paperFill: params.paperFill,
-      strokeWidth: 0.9,
-      pigment: 'blue',
-      t0: params.t0,
-      t1: params.t1,
-    }),
-    {
-      id: `${params.id}-cross`,
-      kind: 'tick',
-      d: `M ${(params.pt.x - arm).toFixed(1)} ${params.pt.y.toFixed(1)} L ${(
-        params.pt.x + arm
-      ).toFixed(1)} ${params.pt.y.toFixed(1)} M ${params.pt.x.toFixed(1)} ${(
-        params.pt.y - arm
-      ).toFixed(1)} L ${params.pt.x.toFixed(1)} ${(params.pt.y + arm).toFixed(1)}`,
-      approxLength: arm * 4,
-      color: params.color,
-      pigment: 'blue',
-      opacity: 0.82,
-      strokeWidth: 0.85,
-      layer: 'underdrawing',
-      t0: params.t0,
-      t1: params.t1,
-    },
-  ];
-}
-
-function makeCurvedArrowStroke(params: {
-  id: string;
-  from: Pt2;
-  via: Pt2;
-  to: Pt2;
-  color: string;
-  pigment?: PigmentRole;
-  opacity?: number;
-  strokeWidth?: number;
-  text?: string;
-  textOffset?: Pt2;
-  textAnchor?: 'start' | 'end' | 'middle';
-  t0: number;
-  t1: number;
-}): HumanDraftsmanStroke {
-  const {
-    id,
-    from,
-    via,
-    to,
-    color,
-    pigment = 'amber',
-    opacity = 0.9,
-    strokeWidth = 1.05,
-    text,
-    textOffset,
-    textAnchor = 'middle',
-    t0,
-    t1,
-  } = params;
-  const pts: Pt2[] = [];
-  const steps = 16;
-  for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
-    const mt = 1 - t;
-    pts.push({
-      x: mt * mt * from.x + 2 * mt * t * via.x + t * t * to.x,
-      y: mt * mt * from.y + 2 * mt * t * via.y + t * t * to.y,
-    });
-  }
-  const prev = pts[pts.length - 2];
-  const tip = pts[pts.length - 1];
-  const dir = norm2(tip.x - prev.x, tip.y - prev.y);
-  const perp = { x: -dir.y, y: dir.x };
-  const headLen = 5.5;
-  const wing = 2.6;
-  const b1 = {
-    x: tip.x - dir.x * headLen + perp.x * wing,
-    y: tip.y - dir.y * headLen + perp.y * wing,
-  };
-  const b2 = {
-    x: tip.x - dir.x * headLen - perp.x * wing,
-    y: tip.y - dir.y * headLen - perp.y * wing,
-  };
-  const arrowHeadD = `M ${b1.x.toFixed(1)} ${b1.y.toFixed(1)} L ${tip.x.toFixed(
-    1
-  )} ${tip.y.toFixed(1)} L ${b2.x.toFixed(1)} ${b2.y.toFixed(1)} Z`;
-
-  return {
-    id,
-    kind: 'arrow',
-    d: makeStraightPath(pts),
-    approxLength: polylineLength(pts),
-    color,
-    pigment,
-    opacity,
-    strokeWidth,
-    arrowHeadD,
-    ...(text
-      ? {
-          text,
-          textPos: {
-            x: via.x + (textOffset?.x ?? 0),
-            y: via.y + (textOffset?.y ?? -7),
-          },
-          textAnchor,
-          fontSize: 8,
-        }
-      : {}),
-    layer: 'callout',
-    t0,
-    t1,
-  };
-}
-
-interface MarginCalloutItem {
-  id: string;
-  anchorPt: Pt2;
-  label: string;
-  color: string;
-  pigment: PigmentRole;
-  t0: number;
-  t1: number;
-}
-
-/**
- * Bilateral Vesalius margin callout columns with vertical collision resolution,
- * 45°/horizontal leader hairlines, and crisp hollow anchor rings on exact 3D landmarks.
- */
-function buildMarginCalloutColumn(params: {
-  side: 'left' | 'right';
-  items: readonly MarginCalloutItem[];
-  skel: AtelierSkeletonProjection;
-  paperFill: string;
-  viewportWidth: number;
-  viewportHeight: number;
-}): HumanDraftsmanStroke[] {
-  const { side, items, skel, paperFill, viewportWidth: vw, viewportHeight: vh } =
-    params;
-  if (items.length === 0 || vw < 260 || vh < 280) return [];
-
-  const isCompact = vw < 520;
-  const capped = isCompact ? items.slice(0, 3) : items;
-  const fontSize = isCompact ? 7.5 : 8.5;
-  const env = skel.envelope;
-  const figMinX = env
-    ? env.bboxMinX
-    : Math.min(skel.figureCenterX - skel.shoulderWidthPx * 0.85, skel.points.shoulderR.x - 16);
-  const figMaxX = env
-    ? env.bboxMaxX
-    : Math.max(skel.figureCenterX + skel.shoulderWidthPx * 0.85, skel.points.shoulderL.x + 16);
-
-  const minMargin = isCompact ? 10 : 18;
-  const longestChars = capped.reduce(
-    (maxLen, it) => Math.max(maxLen, it.label.length),
-    8
-  );
-  const reqLabelPx = Math.max(
-    isCompact ? 76 : 128,
-    Math.ceil(longestChars * fontSize * 0.63) + 10
-  );
-  const maxLeftX = Math.max(minMargin + reqLabelPx, vw * 0.44);
-  const minRightX = Math.min(vw - minMargin - reqLabelPx, vw * 0.56);
-  const colX =
-    side === 'left'
-      ? clamp(figMinX - (isCompact ? 16 : 30), minMargin + reqLabelPx, maxLeftX)
-      : clamp(
-          figMaxX + (isCompact ? 16 : 30),
-          minRightX,
-          vw - minMargin - reqLabelPx
-        );
-
-  const minTopY = side === 'left' ? (isCompact ? 132 : 146) : isCompact ? 132 : 152;
-  const maxBotY = vh - (isCompact ? 136 : 116);
-  const minGap = isCompact ? 22 : 26;
-
-  const sorted = [...capped].sort((a, b) => a.anchorPt.y - b.anchorPt.y);
-  const ys = sorted.map((it) => clamp(it.anchorPt.y, minTopY, maxBotY));
-
-  for (let i = 1; i < ys.length; i += 1) {
-    if (ys[i] < ys[i - 1] + minGap) {
-      ys[i] = ys[i - 1] + minGap;
-    }
-  }
-  if (ys.length > 0 && ys[ys.length - 1] > maxBotY) {
-    ys[ys.length - 1] = maxBotY;
-    for (let i = ys.length - 2; i >= 0; i -= 1) {
-      if (ys[i] > ys[i + 1] - minGap) {
-        ys[i] = ys[i + 1] - minGap;
-      }
-    }
-    if (ys[0] < minTopY) {
-      ys[0] = minTopY;
-      for (let i = 1; i < ys.length; i += 1) {
-        ys[i] = Math.min(maxBotY, Math.max(ys[i], ys[i - 1] + minGap));
-      }
-    }
-  }
-
-  const out: HumanDraftsmanStroke[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    const it = sorted[i];
-    const labelY = ys[i];
-    const ax = clamp(it.anchorPt.x, 12, vw - 12);
-    const ay = clamp(it.anchorPt.y, 44, vh - 44);
-    const lineEndX = side === 'left' ? colX + 6 : colX - 6;
-    const dy = labelY - ay;
-    const diagDist = clamp(Math.abs(dy), 0, 22);
-    const elbowX =
-      side === 'left'
-        ? Math.max(lineEndX + 8, ax - Math.max(10, diagDist))
-        : Math.min(lineEndX - 8, ax + Math.max(10, diagDist));
-
-    const pts: Pt2[] =
-      Math.abs(elbowX - lineEndX) > 4
-        ? [
-            { x: ax, y: ay },
-            { x: elbowX, y: labelY },
-            { x: lineEndX, y: labelY },
-          ]
-        : [
-            { x: ax, y: ay },
-            { x: lineEndX, y: labelY },
-          ];
-
-    out.push({
-      id: `${it.id}-leader`,
-      kind: 'hairline',
-      d: makeStraightPath(pts),
-      approxLength: polylineLength(pts),
-      color: it.color,
-      pigment: it.pigment,
-      opacity: 0.68,
-      strokeWidth: 0.85,
-      pinPt: {
-        x: ax,
-        y: ay,
-        r: 2.5,
-        fill: paperFill,
-      },
-      layer: 'callout',
-      t0: it.t0,
-      t1: it.t1,
-    });
-
-    out.push({
-      id: `${it.id}-lbl`,
-      kind: 'label',
-      d: `M ${colX.toFixed(1)} ${labelY.toFixed(1)}`,
-      approxLength: 1,
-      color: it.color,
-      pigment: it.pigment,
-      opacity: 0.94,
-      strokeWidth: 0.85,
-      text: it.label,
-      textPos: { x: colX, y: labelY + 2.5 },
-      textAnchor: side === 'left' ? 'end' : 'start',
-      fontSize,
-      layer: 'callout',
-      t0: clamp(it.t0 + 0.06, 0, 0.95),
-      t1: it.t1,
-    });
-  }
-  return out;
+  });
 }
 
 export function synthesizeHumanDraftsmanStrokes(params: {
@@ -1124,80 +1475,60 @@ export function synthesizeHumanDraftsmanStrokes(params: {
     stage,
     paperTheme = 'warm-vellum',
     focusLandmark,
+    femaleComparison,
     exaggerationStyle,
   } = params;
   const p = ext.skeleton.points;
-  const vw = ext.skeleton.width;
-  const vh = ext.skeleton.height;
   const h = ext.skeleton.headHeightPx;
   const sw = ext.skeleton.shoulderWidthPx;
   const palette = getAtelierInkPalette(paperTheme);
   const strokes: HumanDraftsmanStroke[] = [];
-  const solids = renderOccludedHairlineSolids();
-  const isCompact = vw < 520;
   const env = ext.skeleton.envelope;
-  const figMinX = env
-    ? env.bboxMinX
-    : Math.min(ext.skeleton.figureCenterX - sw * 0.85, p.shoulderR.x - 18);
-  const figMaxX = env
-    ? env.bboxMaxX
-    : Math.max(ext.skeleton.figureCenterX + sw * 0.85, p.shoulderL.x + 18);
+
+  const solids = renderOccludedHairlineSolids({
+    ext,
+    stage,
+    paperTheme,
+    focusLandmark,
+  });
 
   const weightedAnkle = p.heelL.y >= p.heelR.y ? p.heelL : p.heelR;
   const weightedKnee = p.heelL.y >= p.heelR.y ? p.kneeL : p.kneeR;
+  const strokeUnit = clamp(h * 0.044, 1.9, 3.8);
+
+  const thoraxHalfW = getLimbHalfWidthPx(ext, 'thorax', sw * 0.45);
+  const waistHalfW = getLimbHalfWidthPx(ext, 'waist', sw * 0.34);
+  const thighLHW = getLimbHalfWidthPx(ext, 'thighL', h * 0.24);
+  const calfLHW = getLimbHalfWidthPx(ext, 'calfL', h * 0.16);
+  const uArmLHW = getLimbHalfWidthPx(ext, 'upperArmL', h * 0.17);
+  const fArmLHW = getLimbHalfWidthPx(ext, 'forearmL', h * 0.13);
 
   if (stage === 1) {
-    // Stage 01: Vertical Suprasternal Plumb, Fluid Sanguine LOA, Amber Tilt Bars & 12 Hollow Joint Rings
+    // Stage 01: Vertical Suprasternal Notch Plumb, S-Curve Line of Action, Acromion/ASIS Bars & 12 Joint Circles
     strokes.push(
-      makeHairlineStroke({
+      makeDraftingStroke({
         id: 's1-plumb',
-        pts: [
+        anchors: [
           { x: p.sternalNotch.x, y: ext.skeleton.crownScreenY - h * 0.14 },
           { x: p.sternalNotch.x, y: ext.skeleton.soleScreenY },
         ],
         color: palette.colEraseBlueHex,
         pigment: 'blue',
         opacity: 0.72,
-        strokeWidth: 0.9,
+        strokeWidth: 1.05,
         dashed: true,
+        overshootPx: 0,
+        wobblePx: 0.25,
         layer: 'underdrawing',
         t0: 0.0,
-        t1: 0.2,
-      }),
-      makeHairlineStroke({
-        id: 's1-plumb-cross',
-        pts: [
-          { x: p.sternalNotch.x - 9, y: ext.skeleton.soleScreenY },
-          { x: p.sternalNotch.x + 9, y: ext.skeleton.soleScreenY },
-        ],
-        color: palette.colEraseBlueHex,
-        pigment: 'blue',
-        opacity: 0.8,
-        strokeWidth: 0.95,
-        layer: 'underdrawing',
-        t0: 0.14,
-        t1: 0.24,
-      }),
-      {
-        id: 's1-plumb-lbl',
-        kind: 'label',
-        d: `M ${(p.sternalNotch.x + 12).toFixed(1)} ${(ext.skeleton.soleScreenY - 4).toFixed(1)}`,
-        approxLength: 1,
-        color: palette.colEraseBlueHex,
-        pigment: 'blue',
-        opacity: 0.86,
-        strokeWidth: 0.85,
-        text: 'GRAVITY PLUMB',
-        textPos: { x: p.sternalNotch.x + 12, y: ext.skeleton.soleScreenY - 4 },
-        textAnchor: 'start',
-        fontSize: isCompact ? 7.5 : 8,
-        layer: 'callout',
-        t0: 0.2,
-        t1: 0.34,
-      },
-      makeHairlineStroke({
-        id: 's1-loa-curve',
-        pts: [
+        t1: 0.18,
+      })
+    );
+
+    strokes.push(
+      makeRibbonStroke({
+        id: 's1-loa',
+        anchors: [
           p.crown,
           p.sternalNotch,
           p.ribCenter,
@@ -1206,1301 +1537,1141 @@ export function synthesizeHumanDraftsmanStrokes(params: {
           weightedKnee,
           weightedAnkle,
         ],
-        smooth: true,
         color: palette.sanguineHex,
         pigment: 'sanguine',
-        opacity: 0.9,
-        strokeWidth: 1.75,
+        size: strokeUnit * 1.45,
+        thinning: 0.6,
+        wobblePx: 0.9,
+        seed: 7,
         layer: 'structure',
-        t0: 0.1,
-        t1: 0.42,
+        t0: 0.08,
+        t1: 0.36,
       })
     );
 
-    const pushTiltBar = (
+    // Acromion-to-acromion shoulder bar & ASIS-to-ASIS pelvic bar
+    strokes.push(
+      makeDraftingStroke({
+        id: 's1-shoulder-tilt',
+        anchors: [p.shoulderR, p.sternalNotch, p.shoulderL],
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        strokeWidth: 2.0,
+        overshootPx: 6,
+        seed: 11,
+        layer: 'structure',
+        t0: 0.28,
+        t1: 0.44,
+      }),
+      makeDraftingStroke({
+        id: 's1-hip-tilt',
+        anchors: [p.asisR, p.pelvisCenter, p.asisL],
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        strokeWidth: 2.0,
+        overshootPx: 6,
+        seed: 13,
+        layer: 'structure',
+        t0: 0.34,
+        t1: 0.5,
+      })
+    );
+
+    // Looms Cranial Oval + Brow/Centerline cross
+    const headTilt =
+      Math.atan2(p.chin.y - p.crown.y, p.chin.x - p.crown.x) - Math.PI / 2;
+    strokes.push(
+      makeSearchingEllipseStroke({
+        id: 's1-head-oval',
+        cx: (p.crown.x + p.chin.x) * 0.5,
+        cy: (p.crown.y + p.chin.y) * 0.5,
+        rx: h * 0.34,
+        ry: h * 0.5,
+        rotRad: headTilt,
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.5,
+        t0: 0.42,
+        t1: 0.58,
+      }),
+      makeDraftingStroke({
+        id: 's1-brow-cross',
+        anchors: [
+          { x: p.brow.x - h * 0.24, y: p.brow.y },
+          { x: p.brow.x + h * 0.24, y: p.brow.y },
+        ],
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        strokeWidth: 0.95,
+        overshootPx: 2,
+        layer: 'underdrawing',
+        t0: 0.48,
+        t1: 0.6,
+      })
+    );
+
+    // Straight Stick Bone Rods
+    const limbChains: Array<{ id: string; pts: Pt2[]; t0: number; t1: number }> = [
+      { id: 's1-arm-l', pts: [p.shoulderL, p.elbowL, p.wristL, p.fingertipL], t0: 0.54, t1: 0.74 },
+      { id: 's1-arm-r', pts: [p.shoulderR, p.elbowR, p.wristR, p.fingertipR], t0: 0.58, t1: 0.78 },
+      { id: 's1-leg-l', pts: [p.hipL, p.kneeL, p.ankleL, p.toeL], t0: 0.66, t1: 0.86 },
+      { id: 's1-leg-r', pts: [p.hipR, p.kneeR, p.ankleR, p.toeR], t0: 0.7, t1: 0.9 },
+    ];
+    for (const ch of limbChains) {
+      strokes.push(
+        makeRibbonStroke({
+          id: ch.id,
+          anchors: ch.pts,
+          color: palette.graphiteHex,
+          pigment: 'graphite',
+          size: strokeUnit,
+          thinning: 0.42,
+          wobblePx: 0.65,
+          layer: 'structure',
+          t0: ch.t0,
+          t1: ch.t1,
+        })
+      );
+    }
+
+    // 12 Crisp Drafting Joint Circles
+    const jointNodes: Pt2[] = [
+      p.shoulderL,
+      p.shoulderR,
+      p.elbowL,
+      p.elbowR,
+      p.wristL,
+      p.wristR,
+      p.hipL,
+      p.hipR,
+      p.kneeL,
+      p.kneeR,
+      p.ankleL,
+      p.ankleR,
+    ];
+    jointNodes.forEach((jn, idx) => {
+      strokes.push(
+        makeSearchingEllipseStroke({
+          id: `s1-jnt-${idx}`,
+          cx: jn.x,
+          cy: jn.y,
+          rx: clamp(h * 0.065, 3.8, 6.2),
+          ry: clamp(h * 0.065, 3.8, 6.2),
+          revolutions: 1.05,
+          color: palette.graphiteHex,
+          pigment: 'graphite',
+          strokeWidth: 1.35,
+          layer: 'structure',
+          t0: 0.55 + idx * 0.02,
+          t1: 0.72 + idx * 0.02,
+        })
+      );
+    });
+
+    // Rhythm arrow or Pinch/Flare Male vs Female + Stiff vs Flow corner compare
+    if (femaleComparison) {
+      strokes.push(
+        makeCurvedArrowStroke({
+          id: 's1-waist-pinch',
+          from: { x: p.waist.x - waistHalfW - 22, y: p.waist.y },
+          via: { x: p.waist.x - waistHalfW - 4, y: p.waist.y - 5 },
+          to: { x: p.waist.x - waistHalfW * 0.7, y: p.waist.y },
+          color: palette.amberAccentHex,
+          pigment: 'amber',
+          text: 'PINCH',
+          textOffset: { x: -32, y: -12 },
+          t0: 0.84,
+          t1: 0.98,
+        }),
+        makeCurvedArrowStroke({
+          id: 's1-iliac-flare',
+          from: { x: p.waist.x + waistHalfW * 0.7, y: p.waist.y },
+          via: { x: p.hipL.x + thighLHW + 8, y: p.hipL.y },
+          to: { x: p.hipL.x + thighLHW + 18, y: p.hipL.y + 12 },
+          color: palette.sanguineHex,
+          pigment: 'sanguine',
+          text: 'FLARE',
+          textOffset: { x: 18, y: -6 },
+          t0: 0.86,
+          t1: 1.0,
+        })
+      );
+    } else if (ext.skeleton.width >= 520) {
+      // Compact X STIFF vs Check FLOW mini legend cleanly in upper right margin
+      const figMaxX = env?.bboxMaxX ?? p.shoulderL.x;
+      const cmpX = Math.min(ext.skeleton.width - 108, Math.max(figMaxX + 42, ext.skeleton.width * 0.68));
+      const cmpY = Math.max(94, ext.skeleton.topY + h * 0.8);
+      strokes.push(
+        makeDraftingStroke({
+          id: 's1-stiff-line',
+          anchors: [
+            { x: cmpX, y: cmpY },
+            { x: cmpX, y: cmpY + 42 },
+          ],
+          color: palette.colEraseBlueHex,
+          pigment: 'blue',
+          strokeWidth: 1.15,
+          overshootPx: 0,
+          wobblePx: 0.1,
+          layer: 'underdrawing',
+          t0: 0.84,
+          t1: 0.94,
+        }),
+        makeMicroLabelStroke({
+          id: 's1-stiff-lbl',
+          x: cmpX - 18,
+          y: cmpY - 8,
+          text: '✕ STIFF',
+          color: palette.colEraseBlueHex,
+          pigment: 'blue',
+          t0: 0.86,
+          t1: 0.96,
+        }),
+        makeDraftingStroke({
+          id: 's1-flow-s-line',
+          anchors: [
+            { x: cmpX + 50, y: cmpY },
+            { x: cmpX + 43, y: cmpY + 14 },
+            { x: cmpX + 56, y: cmpY + 29 },
+            { x: cmpX + 49, y: cmpY + 42 },
+          ],
+          color: palette.sanguineHex,
+          pigment: 'sanguine',
+          strokeWidth: 1.6,
+          overshootPx: 0,
+          wobblePx: 0.3,
+          layer: 'callout',
+          t0: 0.88,
+          t1: 0.98,
+        }),
+        makeMicroLabelStroke({
+          id: 's1-flow-lbl',
+          x: cmpX + 34,
+          y: cmpY - 8,
+          text: '✓ FLOW',
+          color: palette.sanguineHex,
+          pigment: 'sanguine',
+          t0: 0.9,
+          t1: 1.0,
+        })
+      );
+    }
+  } else if (stage === 2) {
+    // Stage 02: Vertex-Accurate 0..8 Loomis Crown-to-Sole Ruler + Bammes Rib Egg + Handlebar Clavicles
+    const figMinX = env?.bboxMinX ?? ext.skeleton.figureCenterX - sw;
+    const rulerX = clamp(figMinX - 58, 16, Math.max(16, p.crown.x - sw * 0.95));
+    const rulerTop = ext.skeleton.crownScreenY;
+    const rulerBot = Math.max(ext.skeleton.soleScreenY, rulerTop + h * 5.2);
+    const headUnit = (rulerBot - rulerTop) / 8;
+    const labels = [
+      'CROWN',
+      'CHIN',
+      'AXILLA',
+      'NAVEL',
+      'PUBIS',
+      'THIGH',
+      'KNEE',
+      'SHIN',
+      'SOLE',
+    ];
+
+    strokes.push(
+      makeDraftingStroke({
+        id: 's2-ruler-spine',
+        anchors: [
+          { x: rulerX, y: rulerTop },
+          { x: rulerX, y: rulerBot },
+        ],
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        strokeWidth: 1.15,
+        overshootPx: 4,
+        wobblePx: 0.25,
+        layer: 'underdrawing',
+        t0: 0.0,
+        t1: 0.16,
+      })
+    );
+    for (let u = 0; u <= 8; u += 1) {
+      const ty = rulerTop + headUnit * u;
+      strokes.push(
+        makeDraftingStroke({
+          id: `s2-tick-${u}`,
+          anchors: [
+            { x: rulerX - 6, y: ty },
+            { x: rulerX + 16, y: ty },
+          ],
+          color: palette.colEraseBlueHex,
+          pigment: 'blue',
+          strokeWidth: u === 0 || u === 4 || u === 8 ? 1.45 : 0.95,
+          overshootPx: 0,
+          wobblePx: 0.2,
+          layer: 'underdrawing',
+          t0: 0.02 + u * 0.02,
+          t1: 0.12 + u * 0.02,
+        }),
+        makeMicroLabelStroke({
+          id: `s2-lbl-${u}`,
+          x: rulerX + 20,
+          y: ty - 2,
+          text: `${u} ${labels[u]}`,
+          color: palette.colEraseBlueHex,
+          pigment: 'blue',
+          t0: 0.05 + u * 0.02,
+          t1: 0.16 + u * 0.02,
+        })
+      );
+    }
+
+    // Cranial sphere + jaw wedge + Bammes Ribcage Egg + Costal Notch
+    strokes.push(
+      makeSearchingEllipseStroke({
+        id: 's2-cranium',
+        cx: (p.crown.x + p.brow.x) * 0.5,
+        cy: (p.crown.y + p.brow.y) * 0.52,
+        rx: h * 0.36,
+        ry: h * 0.38,
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        strokeWidth: 1.15,
+        t0: 0.14,
+        t1: 0.3,
+      }),
+      makeDraftingStroke({
+        id: 's2-jaw-line',
+        anchors: [p.brow, p.chin],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.45,
+        overshootPx: 3,
+        layer: 'structure',
+        t0: 0.22,
+        t1: 0.34,
+      }),
+      makeSearchingEllipseStroke({
+        id: 's2-rib-egg',
+        cx: p.ribCenter.x,
+        cy: p.ribCenter.y,
+        rx: thoraxHalfW * 1.04,
+        ry: h * 0.72,
+        rotRad: ext.skeleton.torsoAngleRad + Math.PI / 2,
+        color: palette.sanguineHex,
+        pigment: 'sanguine',
+        strokeWidth: 1.45,
+        t0: 0.3,
+        t1: 0.48,
+      }),
+      makeDraftingStroke({
+        id: 's2-costal-notch',
+        anchors: [
+          { x: p.costalArch.x - thoraxHalfW * 0.46, y: p.costalArch.y + h * 0.22 },
+          mid2(p.sternalNotch, p.costalArch, 0.72),
+          { x: p.costalArch.x + thoraxHalfW * 0.46, y: p.costalArch.y + h * 0.22 },
+        ],
+        color: palette.sanguineHex,
+        pigment: 'sanguine',
+        strokeWidth: 1.35,
+        overshootPx: 2,
+        layer: 'structure',
+        t0: 0.4,
+        t1: 0.56,
+      })
+    );
+
+    // Handlebar Clavicles & Simplified Limbs clamped cleanly above soleScreenY
+    strokes.push(
+      makeRibbonStroke({
+        id: 's2-clavicles',
+        anchors: [
+          p.shoulderR,
+          mid2(p.shoulderR, p.sternalNotch, 0.55),
+          p.sternalNotch,
+          mid2(p.sternalNotch, p.shoulderL, 0.45),
+          p.shoulderL,
+        ],
+        color: palette.sanguineHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 0.95,
+        thinning: 0.4,
+        layer: 'structure',
+        t0: 0.5,
+        t1: 0.68,
+      }),
+      makeDraftingStroke({
+        id: 's2-arms-simple-l',
+        anchors: [p.shoulderL, p.elbowL, p.wristL, p.fingertipL],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.45,
+        overshootPx: 2,
+        layer: 'structure',
+        t0: 0.66,
+        t1: 0.84,
+      }),
+      makeDraftingStroke({
+        id: 's2-arms-simple-r',
+        anchors: [p.shoulderR, p.elbowR, p.wristR, p.fingertipR],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.45,
+        overshootPx: 2,
+        layer: 'structure',
+        t0: 0.68,
+        t1: 0.86,
+      }),
+      makeDraftingStroke({
+        id: 's2-legs-simple-l',
+        anchors: [p.hipL, p.kneeL, p.ankleL, p.toeL],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.45,
+        overshootPx: 0,
+        layer: 'structure',
+        t0: 0.76,
+        t1: 0.94,
+      }),
+      makeDraftingStroke({
+        id: 's2-legs-simple-r',
+        anchors: [p.hipR, p.kneeR, p.ankleR, p.toeR],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        strokeWidth: 1.45,
+        overshootPx: 0,
+        layer: 'structure',
+        t0: 0.78,
+        t1: 0.96,
+      })
+    );
+  } else if (stage === 3) {
+    // Stage 03: Structural Skeleton Landmarks (Costal Arch, Downward-V Inguinal Line, Radius/Ulna Cross, Q-Angle, Malleoli)
+    strokes.push(
+      makeSearchingEllipseStroke({
+        id: 's3-ghost-rib',
+        cx: p.ribCenter.x,
+        cy: p.ribCenter.y,
+        rx: thoraxHalfW * 0.96,
+        ry: h * 0.68,
+        rotRad: ext.skeleton.torsoAngleRad + Math.PI / 2,
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        opacity: 0.24,
+        strokeWidth: 0.9,
+        t0: 0.0,
+        t1: 0.2,
+      })
+    );
+
+    const archSpan = thoraxHalfW * 0.56;
+    const pubisPt: Pt2 = {
+      x: p.pelvisCenter.x,
+      y: p.pelvisCenter.y + h * 0.26,
+    };
+    strokes.push(
+      makeRibbonStroke({
+        id: 's3-costal-arch',
+        anchors: [
+          { x: p.costalArch.x - archSpan, y: p.costalArch.y + h * 0.24 },
+          mid2(p.sternalNotch, p.costalArch, 0.72),
+          { x: p.costalArch.x + archSpan, y: p.costalArch.y + h * 0.24 },
+        ],
+        color: palette.boneHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.15,
+        layer: 'structure',
+        t0: 0.16,
+        t1: 0.36,
+      }),
+      // Anatomically true Downward-V Inguinal Line (ASIS -> lower Pubic Symphysis -> ASIS)
+      makeRibbonStroke({
+        id: 's3-inguinal-v',
+        anchors: [p.asisR, pubisPt, p.asisL],
+        color: palette.boneHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.1,
+        layer: 'structure',
+        t0: 0.28,
+        t1: 0.48,
+      })
+    );
+
+    // Forearm Radius (Sanguine) crossing over stationary Ulna (Col-Erase Blue)
+    const ulnaShaft = [p.elbowL, lerpPt(p.elbowL, p.wristL, 1.0)];
+    const rOff = clamp(fArmLHW * 0.52, 4.5, 11);
+    const radiusMidA = offsetPerp(p.elbowL, p.wristL, 0.18, -rOff);
+    const radiusMidB = offsetPerp(p.elbowL, p.wristL, 0.78, rOff);
+    strokes.push(
+      makeDraftingStroke({
+        id: 's3-ulna-l',
+        anchors: ulnaShaft,
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        strokeWidth: 1.55,
+        overshootPx: 2,
+        layer: 'structure',
+        t0: 0.42,
+        t1: 0.62,
+      }),
+      makeRibbonStroke({
+        id: 's3-radius-cross-l',
+        anchors: [p.elbowL, radiusMidA, radiusMidB, p.wristL],
+        color: palette.sanguineHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.1,
+        layer: 'structure',
+        t0: 0.48,
+        t1: 0.7,
+      }),
+      makeCurvedArrowStroke({
+        id: 's3-radius-callout',
+        from: offsetPerp(p.elbowL, p.wristL, 0.44, -rOff * 1.8),
+        via: offsetPerp(p.elbowL, p.wristL, 0.56, rOff * 0.8),
+        to: offsetPerp(p.elbowL, p.wristL, 0.68, rOff * 2.1),
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        text: 'RADIUS X',
+        textOffset: { x: 16, y: -6 },
+        t0: 0.62,
+        t1: 0.8,
+      })
+    );
+
+    // Femoral Q-Angle + Anterior Tibial S-Crest + High-In / Low-Out Malleolus Bar
+    strokes.push(
+      makeRibbonStroke({
+        id: 's3-femur-q-l',
+        anchors: [
+          offsetPerp(p.hipL, p.kneeL, 0.08, -thighLHW * 0.68),
+          p.kneeL,
+          offsetPerp(p.kneeL, p.ankleL, 0.5, calfLHW * 0.18),
+          p.ankleL,
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.05,
+        layer: 'structure',
+        t0: 0.68,
+        t1: 0.88,
+      }),
+      makeDraftingStroke({
+        id: 's3-malleolus-step',
+        anchors: [
+          { x: p.ankleL.x - calfLHW * 0.78, y: p.ankleL.y - h * 0.045 },
+          { x: p.ankleL.x + calfLHW * 0.78, y: p.ankleL.y + h * 0.045 },
+        ],
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        strokeWidth: 1.7,
+        overshootPx: 3,
+        layer: 'callout',
+        t0: 0.82,
+        t1: 0.96,
+      }),
+      makeMicroLabelStroke({
+        id: 's3-malleolus-lbl',
+        x: p.ankleL.x + calfLHW * 0.95,
+        y: p.ankleL.y + 4,
+        text: 'HI-IN / LO-OUT',
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        t0: 0.86,
+        t1: 1.0,
+      })
+    );
+  } else if (stage === 4) {
+    // Stage 04: Robo-Bean Twist + Front-Half Elliptical Limb Contours + Straight/Curved & Hand/Foot Guides
+    if (focusLandmark !== 'arm-hand' && focusLandmark !== 'leg-foot') {
+      strokes.push(
+        makeRibbonStroke({
+          id: 's4-robobean-twist',
+          anchors: [p.sternalNotch, p.ribCenter, p.waist, p.pelvisCenter],
+          color: palette.amberAccentHex,
+          pigment: 'amber',
+          size: strokeUnit * 1.15,
+          layer: 'structure',
+          t0: 0.4,
+          t1: 0.62,
+        })
+      );
+    }
+
+    const addFrontContourArc = (
       id: string,
-      a: Pt2,
-      b: Pt2,
+      a: AtelierProjectedPoint,
+      b: AtelierProjectedPoint,
+      t: number,
+      widthPx: number,
       t0: number,
       t1: number
     ) => {
-      const dir = norm2(b.x - a.x, b.y - a.y);
-      const perp = { x: -dir.y, y: dir.x };
-      const extA = { x: a.x - dir.x * 14, y: a.y - dir.y * 14 };
-      const extB = { x: b.x + dir.x * 14, y: b.y + dir.y * 14 };
+      const c = lerpPt(a, b, t);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      // Bow toward whichever endpoint has greater depth so foreshortening reads true
+      const bowTowardDistal = a.depth <= b.depth;
+      const startAng = bowTowardDistal ? -Math.PI * 0.45 : Math.PI * 0.55;
+      const endAng = bowTowardDistal ? Math.PI * 0.45 : Math.PI * 1.45;
       strokes.push(
-        makeHairlineStroke({
+        makeSearchingEllipseStroke({
           id,
-          pts: [extA, extB],
-          color: palette.amberAccentHex,
-          pigment: 'amber',
-          opacity: 0.88,
-          strokeWidth: 1.05,
-          layer: 'structure',
-          t0,
-          t1,
-        }),
-        makeHairlineStroke({
-          id: `${id}-tick-a`,
-          pts: [
-            { x: extA.x - perp.x * 3.5, y: extA.y - perp.y * 3.5 },
-            { x: extA.x + perp.x * 3.5, y: extA.y + perp.y * 3.5 },
-          ],
-          color: palette.amberAccentHex,
-          pigment: 'amber',
-          opacity: 0.88,
-          strokeWidth: 1.0,
-          layer: 'structure',
-          t0,
-          t1,
-        }),
-        makeHairlineStroke({
-          id: `${id}-tick-b`,
-          pts: [
-            { x: extB.x - perp.x * 3.5, y: extB.y - perp.y * 3.5 },
-            { x: extB.x + perp.x * 3.5, y: extB.y + perp.y * 3.5 },
-          ],
-          color: palette.amberAccentHex,
-          pigment: 'amber',
-          opacity: 0.88,
-          strokeWidth: 1.0,
-          layer: 'structure',
+          cx: c.x,
+          cy: c.y,
+          rx: widthPx * 0.42,
+          ry: widthPx,
+          rotRad: ang,
+          startAngleRad: startAng,
+          endAngleRad: endAng,
+          color: palette.colEraseBlueHex,
+          pigment: 'blue',
+          strokeWidth: 1.15,
           t0,
           t1,
         })
       );
     };
 
-    pushTiltBar('s1-shoulder-tilt', p.shoulderR, p.shoulderL, 0.28, 0.46);
-    pushTiltBar('s1-pelvis-tilt', p.asisR, p.asisL, 0.36, 0.54);
+    if (focusLandmark !== 'leg-foot' && focusLandmark !== 'head-neck') {
+      addFrontContourArc('s4-ring-uarm-l', p.shoulderL, p.elbowL, 0.36, uArmLHW, 0.5, 0.65);
+      addFrontContourArc('s4-ring-uarm-l2', p.shoulderL, p.elbowL, 0.72, uArmLHW * 0.9, 0.54, 0.69);
+      addFrontContourArc('s4-ring-larm-l', p.elbowL, p.wristL, 0.46, fArmLHW, 0.58, 0.74);
+    }
+    if (focusLandmark !== 'arm-hand' && focusLandmark !== 'head-neck') {
+      addFrontContourArc('s4-ring-thigh-l', p.hipL, p.kneeL, 0.38, thighLHW, 0.62, 0.78);
+      addFrontContourArc('s4-ring-thigh-l2', p.hipL, p.kneeL, 0.72, thighLHW * 0.85, 0.66, 0.82);
+      addFrontContourArc('s4-ring-calf-r', p.kneeR, p.ankleR, 0.38, calfLHW, 0.7, 0.86);
 
-    // Delicate Loomis Head Oval & Bone-Axis Stick Lines
-    const headCenter = mid2(p.crown, p.chin, 0.48);
-    const headAngleDeg =
-      (Math.atan2(p.chin.y - p.crown.y, p.chin.x - p.crown.x) * 180) / Math.PI -
-      90;
-    strokes.push(
-      {
-        id: 's1-head-oval',
-        kind: 'ellipse',
-        d: makeEllipsePath(
-          headCenter.x,
-          headCenter.y,
-          Math.max(10, h * 0.34),
-          Math.max(14, h * 0.5),
-          headAngleDeg
-        ),
-        approxLength: Math.PI * h,
-        color: palette.graphiteHex,
-        pigment: 'graphite',
-        opacity: 0.78,
-        strokeWidth: 0.95,
-        layer: 'structure',
-        t0: 0.3,
-        t1: 0.52,
-      },
-      makeHairlineStroke({
-        id: 's1-brow-axis',
-        pts: [
-          offsetPerp(p.crown, p.chin, 0.46, -h * 0.32),
-          offsetPerp(p.crown, p.chin, 0.46, h * 0.32),
-        ],
-        color: palette.colEraseBlueHex,
-        pigment: 'blue',
-        opacity: 0.62,
-        strokeWidth: 0.8,
-        layer: 'underdrawing',
-        t0: 0.42,
-        t1: 0.56,
-      })
-    );
-
-    const stickPairs: ReadonlyArray<[string, Pt2, Pt2, number, number]> = [
-      ['s1-arm-l', p.shoulderL, p.elbowL, 0.48, 0.62],
-      ['s1-fore-l', p.elbowL, p.wristL, 0.54, 0.68],
-      ['s1-arm-r', p.shoulderR, p.elbowR, 0.5, 0.64],
-      ['s1-fore-r', p.elbowR, p.wristR, 0.56, 0.7],
-      ['s1-femur-l', p.hipL, p.kneeL, 0.58, 0.74],
-      ['s1-shin-l', p.kneeL, p.ankleL, 0.66, 0.82],
-      ['s1-femur-r', p.hipR, p.kneeR, 0.6, 0.76],
-      ['s1-shin-r', p.kneeR, p.ankleR, 0.68, 0.84],
-    ];
-    for (const [sid, a, b, t0, t1] of stickPairs) {
+      // Straight vs Curved rhythm highlights on leg outer contour
       strokes.push(
-        makeHairlineStroke({
-          id: sid,
-          pts: [a, b],
+        makeDraftingStroke({
+          id: 's4-straight-shin',
+          anchors: [
+            offsetPerp(p.kneeL, p.ankleL, 0.1, thighLHW * 0.35),
+            offsetPerp(p.kneeL, p.ankleL, 0.9, calfLHW * 0.55),
+          ],
           color: palette.graphiteHex,
           pigment: 'graphite',
-          opacity: 0.72,
-          strokeWidth: 1.05,
+          strokeWidth: 1.9,
+          overshootPx: 3,
           layer: 'structure',
-          t0,
-          t1,
-        })
-      );
-    }
-
-    const jointRingPts: ReadonlyArray<[string, Pt2, number]> = [
-      ['sh-l', p.shoulderL, 0.52],
-      ['sh-r', p.shoulderR, 0.54],
-      ['el-l', p.elbowL, 0.6],
-      ['el-r', p.elbowR, 0.62],
-      ['wr-l', p.wristL, 0.66],
-      ['wr-r', p.wristR, 0.68],
-      ['hip-l', p.hipL, 0.7],
-      ['hip-r', p.hipR, 0.72],
-      ['kn-l', p.kneeL, 0.76],
-      ['kn-r', p.kneeR, 0.78],
-      ['ak-l', p.ankleL, 0.82],
-      ['ak-r', p.ankleR, 0.84],
-    ];
-    for (const [jid, jpt, t0] of jointRingPts) {
-      strokes.push(
-        makeHollowJointRing({
-          id: `s1-ring-${jid}`,
-          pt: jpt,
-          r: 3.2,
-          color: palette.graphiteHex,
-          paperFill: palette.paperFill,
-          strokeWidth: 1.05,
-          t0,
-          t1: t0 + 0.1,
-        })
-      );
-    }
-
-    if (vw >= 580) {
-      const diagX = clamp(figMaxX + 42, vw * 0.64, vw - 122);
-      const diagY = Math.max(166, p.shoulderL.y + 8);
-      strokes.push(
-        makeHairlineStroke({
-          id: 's1-stiff-diag',
-          pts: [
-            { x: diagX, y: diagY + 14 },
-            { x: diagX, y: diagY + 56 },
-          ],
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.55,
-          strokeWidth: 0.9,
-          layer: 'underdrawing',
           t0: 0.72,
           t1: 0.88,
         }),
-        {
-          id: 's1-stiff-lbl',
-          kind: 'label',
-          d: `M ${diagX.toFixed(1)} ${diagY.toFixed(1)}`,
-          approxLength: 1,
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.82,
-          strokeWidth: 0.85,
-          text: '✕ STIFF',
-          textPos: { x: diagX, y: diagY },
-          textAnchor: 'middle',
-          fontSize: 8,
-          layer: 'callout',
-          t0: 0.76,
-          t1: 0.92,
-        },
-        makeHairlineStroke({
-          id: 's1-flow-diag',
-          pts: [
-            { x: diagX + 54, y: diagY + 14 },
-            { x: diagX + 47, y: diagY + 29 },
-            { x: diagX + 61, y: diagY + 42 },
-            { x: diagX + 52, y: diagY + 56 },
-          ],
-          smooth: true,
-          color: palette.sanguineHex,
-          pigment: 'sanguine',
-          opacity: 0.88,
-          strokeWidth: 1.25,
-          layer: 'callout',
+        makeMicroLabelStroke({
+          id: 's4-straight-lbl',
+          x: p.kneeL.x + thighLHW * 0.7,
+          y: lerpPt(p.kneeL, p.ankleL, 0.35).y,
+          text: 'STRAIGHT / CURVE',
+          color: palette.graphiteHex,
+          pigment: 'graphite',
           t0: 0.78,
           t1: 0.94,
-        }),
-        {
-          id: 's1-flow-lbl',
-          kind: 'label',
-          d: `M ${(diagX + 54).toFixed(1)} ${diagY.toFixed(1)}`,
-          approxLength: 1,
+        })
+      );
+    }
+
+    if (focusLandmark === 'arm-hand') {
+      const kStart = lerpPt(p.wristR, p.fingertipR, 0.48);
+      const kHalf = lerpPt(kStart, p.fingertipR, 0.5);
+      const kThreeQuarter = lerpPt(kStart, p.fingertipR, 0.75);
+      strokes.push(
+        makeDraftingStroke({
+          id: 's4-phalanx-12',
+          anchors: [
+            offsetPerp(kStart, p.fingertipR, 0.5, -10),
+            offsetPerp(kStart, p.fingertipR, 0.5, 10),
+          ],
           color: palette.sanguineHex,
           pigment: 'sanguine',
-          opacity: 0.92,
-          strokeWidth: 0.85,
-          text: '✓ FLOW',
-          textPos: { x: diagX + 54, y: diagY },
-          textAnchor: 'middle',
-          fontSize: 8,
+          strokeWidth: 1.8,
+          overshootPx: 2,
           layer: 'callout',
           t0: 0.82,
-          t1: 0.98,
-        }
-      );
-    }
-  } else if (stage === 2) {
-    // Stage 02: Loomis 8-Head Vertical Ruler + Faint Horizontal Drafting Lines Across Real 3D ConstructiveOverlay
-    const crownY = ext.skeleton.crownScreenY;
-    const soleY = Math.max(crownY + 120, ext.skeleton.soleScreenY);
-    const unitPx = (soleY - crownY) / 8;
-    const rulerX = clamp(
-      figMinX - (isCompact ? 14 : 34),
-      isCompact ? 62 : 96,
-      vw * 0.35
-    );
-    const guideEndX = Math.min(vw - (isCompact ? 14 : 24), figMaxX + (isCompact ? 16 : 30));
-
-    strokes.push(
-      makeHairlineStroke({
-        id: 's2-ruler-spine',
-        pts: [
-          { x: rulerX, y: crownY },
-          { x: rulerX, y: soleY },
-        ],
-        color: palette.colEraseBlueHex,
-        pigment: 'blue',
-        opacity: 0.76,
-        strokeWidth: 0.95,
-        layer: 'underdrawing',
-        t0: 0.02,
-        t1: 0.28,
-      })
-    );
-
-    const headUnitLabels = [
-      '0 CROWN',
-      '1 CHIN',
-      '2 AXILLA',
-      '3 NAVEL',
-      '4 PUBIS',
-      '5 THIGH',
-      '6 KNEE',
-      '7 SHIN',
-      '8 SOLE',
-    ];
-    for (let u = 0; u <= 8; u += 1) {
-      const y = crownY + unitPx * u;
-      strokes.push(
-        makeHairlineStroke({
-          id: `s2-tick-${u}`,
-          pts: [
-            { x: rulerX - 4, y },
-            { x: rulerX + 5, y },
-          ],
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.84,
-          strokeWidth: 0.95,
-          layer: 'underdrawing',
-          t0: 0.06 + u * 0.03,
-          t1: 0.24 + u * 0.03,
+          t1: 0.94,
         }),
-        makeHairlineStroke({
-          id: `s2-hguide-${u}`,
-          pts: [
-            { x: rulerX + 6, y },
-            { x: guideEndX, y },
+        makeDraftingStroke({
+          id: 's4-phalanx-14',
+          anchors: [
+            offsetPerp(kStart, p.fingertipR, 0.75, -8),
+            offsetPerp(kStart, p.fingertipR, 0.75, 8),
           ],
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: u === 0 || u === 4 || u === 8 ? 0.34 : 0.22,
-          strokeWidth: 0.65,
-          dashed: true,
-          layer: 'underdrawing',
-          t0: 0.14 + u * 0.04,
-          t1: 0.34 + u * 0.04,
-        }),
-        {
-          id: `s2-unit-${u}`,
-          kind: 'label',
-          d: `M ${(rulerX - 7).toFixed(1)} ${(y + 2.5).toFixed(1)}`,
-          approxLength: 1,
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.9,
-          strokeWidth: 0.85,
-          text: headUnitLabels[u],
-          textPos: { x: rulerX - 7, y: y + 2.5 },
-          textAnchor: 'end',
-          fontSize: isCompact ? 7 : 8,
+          color: palette.sanguineHex,
+          pigment: 'sanguine',
+          strokeWidth: 1.6,
+          overshootPx: 2,
           layer: 'callout',
-          t0: 0.18 + u * 0.04,
-          t1: 0.36 + u * 0.04,
-        }
-      );
-    }
-
-    // Delicate Sanguine Clavicle S-bar & Costal Arch Hairlines
-    const clavMidL = mid2(p.sternalNotch, p.shoulderL, 0.5);
-    const clavMidR = mid2(p.sternalNotch, p.shoulderR, 0.5);
-    strokes.push(
-      makeHairlineStroke({
-        id: 's2-clavicle-l',
-        pts: [
-          p.sternalNotch,
-          { x: clavMidL.x, y: clavMidL.y - h * 0.05 },
-          p.shoulderL,
-        ],
-        smooth: true,
-        color: palette.sanguineHex,
-        pigment: 'sanguine',
-        opacity: 0.78,
-        strokeWidth: 1.0,
-        layer: 'structure',
-        t0: 0.54,
-        t1: 0.78,
-      }),
-      makeHairlineStroke({
-        id: 's2-clavicle-r',
-        pts: [
-          p.sternalNotch,
-          { x: clavMidR.x, y: clavMidR.y - h * 0.05 },
-          p.shoulderR,
-        ],
-        smooth: true,
-        color: palette.sanguineHex,
-        pigment: 'sanguine',
-        opacity: 0.78,
-        strokeWidth: 1.0,
-        layer: 'structure',
-        t0: 0.58,
-        t1: 0.82,
-      }),
-      makeHairlineStroke({
-        id: 's2-costal-arch',
-        pts: [
-          { x: p.costalArch.x - sw * 0.22, y: p.costalArch.y + h * 0.22 },
-          p.costalArch,
-          { x: p.costalArch.x + sw * 0.22, y: p.costalArch.y + h * 0.22 },
-        ],
-        color: palette.sanguineHex,
-        pigment: 'sanguine',
-        opacity: 0.68,
-        strokeWidth: 0.9,
-        layer: 'structure',
-        t0: 0.68,
-        t1: 0.92,
-      })
-    );
-  } else if (stage === 3) {
-    // Stage 03: Unobstructed Archival Ivory Skeleton + Vesalius Margin Callouts + Subtle Q-Angle & Malleolus Ticks
-    if (focusLandmark !== 'arm-hand' && focusLandmark !== 'head-neck') {
-      strokes.push(
-        makeHairlineStroke({
-          id: 's3-q-angle-axis',
-          pts: [p.hipL, p.kneeL, p.ankleL],
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.55,
-          strokeWidth: 0.85,
-          dashed: true,
-          layer: 'underdrawing',
-          t0: 0.14,
-          t1: 0.44,
+          t0: 0.86,
+          t1: 0.98,
         }),
-        makeHairlineStroke({
-          id: 's3-malleoli-slant',
-          pts: [
-            { x: p.ankleL.x - 9, y: p.ankleL.y - 3 },
-            { x: p.ankleL.x + 9, y: p.ankleL.y + 3 },
-          ],
-          color: palette.sanguineHex,
-          pigment: 'sanguine',
-          opacity: 0.84,
-          strokeWidth: 1.1,
-          layer: 'structure',
-          t0: 0.42,
-          t1: 0.62,
+        makeMicroLabelStroke({
+          id: 's4-phalanx-lbl',
+          x: (kHalf.x + kThreeQuarter.x) * 0.5 + 14,
+          y: (kHalf.y + kThreeQuarter.y) * 0.5,
+          text: '1/2·1/4·1/4',
+          color: palette.amberAccentHex,
+          pigment: 'amber',
+          t0: 0.88,
+          t1: 1.0,
         })
       );
     }
 
-    if (focusLandmark === 'arm-hand') {
-      const midForearm = mid2(p.elbowL, p.wristL, 0.5);
-      const uArmDir = norm2(p.wristL.x - p.elbowL.x, p.wristL.y - p.elbowL.y);
-      const perpArm = { x: -uArmDir.y, y: uArmDir.x };
-      const rShift = clamp(h * 0.075, 4, 9);
+    if (focusLandmark === 'leg-foot') {
       strokes.push(
-        makeHairlineStroke({
-          id: 's3-ulna-hinge',
-          pts: [
-            { x: p.elbowL.x + perpArm.x * rShift * 0.5, y: p.elbowL.y + perpArm.y * rShift * 0.5 },
-            { x: p.wristL.x + perpArm.x * rShift * 0.4, y: p.wristL.y + perpArm.y * rShift * 0.4 },
-          ],
-          color: palette.colEraseBlueHex,
-          pigment: 'blue',
-          opacity: 0.72,
-          strokeWidth: 0.95,
-          layer: 'structure',
-          t0: 0.18,
-          t1: 0.45,
-        }),
-        makeHairlineStroke({
-          id: 's3-radius-cross',
-          pts: [
-            { x: p.elbowL.x - perpArm.x * rShift * 0.35, y: p.elbowL.y - perpArm.y * rShift * 0.35 },
-            midForearm,
-            { x: p.wristL.x + perpArm.x * rShift * 0.75, y: p.wristL.y + perpArm.y * rShift * 0.75 },
-          ],
-          smooth: true,
-          color: palette.sanguineHex,
-          pigment: 'sanguine',
-          opacity: 0.84,
-          strokeWidth: 1.05,
-          layer: 'structure',
-          t0: 0.34,
-          t1: 0.62,
-        })
-      );
-    }
-
-    const leftCallouts: MarginCalloutItem[] =
-      focusLandmark === 'arm-hand'
-        ? [
-            {
-              id: 's3-c-elbow',
-              anchorPt: p.elbowL,
-              label: 'HUMERUS TROCHLEA',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.24,
-              t1: 0.48,
-            },
-            {
-              id: 's3-c-ulna',
-              anchorPt: mid2(p.elbowL, p.wristL, 0.38),
-              label: 'ULNA (HINGE)',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.38,
-              t1: 0.62,
-            },
-          ]
-        : focusLandmark === 'leg-foot'
-          ? [
-              {
-                id: 's3-c-tibia',
-                anchorPt: mid2(p.kneeL, p.ankleL, 0.42),
-                label: 'TIBIA S-CREST',
-                color: palette.graphiteHex,
-                pigment: 'graphite',
-                t0: 0.24,
-                t1: 0.5,
-              },
-              {
-                id: 's3-c-med-mal',
-                anchorPt: { x: p.ankleL.x - 5, y: p.ankleL.y - 2 },
-                label: 'MEDIAL MALLEOLUS (HI)',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.44,
-                t1: 0.7,
-              },
-            ]
-          : [
-              {
-                id: 's3-c-notch',
-                anchorPt: p.sternalNotch,
-                label: 'STERNAL NOTCH',
-                color: palette.graphiteHex,
-                pigment: 'graphite',
-                t0: 0.16,
-                t1: 0.38,
-              },
-              {
-                id: 's3-c-costal',
-                anchorPt: p.costalArch,
-                label: 'COSTAL ARCH',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.28,
-                t1: 0.5,
-              },
-              {
-                id: 's3-c-asis',
-                anchorPt: p.asisR,
-                label: 'ASIS · ILIAC CREST',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.42,
-                t1: 0.64,
-              },
-              {
-                id: 's3-c-troch',
-                anchorPt: p.hipR,
-                label: 'TROCHANTER',
-                color: palette.graphiteHex,
-                pigment: 'graphite',
-                t0: 0.56,
-                t1: 0.78,
-              },
-            ];
-
-    const rightCallouts: MarginCalloutItem[] =
-      focusLandmark === 'arm-hand'
-        ? [
-            {
-              id: 's3-c-radius',
-              anchorPt: mid2(p.elbowL, p.wristL, 0.62),
-              label: 'RADIUS (CROSSES)',
-              color: palette.sanguineHex,
-              pigment: 'sanguine',
-              t0: 0.36,
-              t1: 0.62,
-            },
-            {
-              id: 's3-c-carpal',
-              anchorPt: p.wristL,
-              label: 'CARPAL WRIST ARCH',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.54,
-              t1: 0.8,
-            },
-          ]
-        : focusLandmark === 'leg-foot'
-          ? [
-              {
-                id: 's3-c-fibula',
-                anchorPt: mid2(p.kneeL, p.ankleL, 0.58),
-                label: 'FIBULA (LATERAL)',
-                color: palette.colEraseBlueHex,
-                pigment: 'blue',
-                t0: 0.32,
-                t1: 0.58,
-              },
-              {
-                id: 's3-c-lat-mal',
-                anchorPt: { x: p.ankleL.x + 5, y: p.ankleL.y + 2 },
-                label: 'LATERAL MALLEOLUS (LO)',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.54,
-                t1: 0.82,
-              },
-            ]
-          : [
-              {
-                id: 's3-c-clav',
-                anchorPt: p.clavicleL,
-                label: 'CLAVICLE S-BAR',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.2,
-                t1: 0.44,
-              },
-              {
-                id: 's3-c-rad',
-                anchorPt: mid2(p.elbowL, p.wristL, 0.52),
-                label: 'RADIUS × ULNA',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.36,
-                t1: 0.6,
-              },
-              {
-                id: 's3-c-q',
-                anchorPt: mid2(p.hipL, p.kneeL, 0.45),
-                label: 'FEMUR Q-ANGLE',
-                color: palette.colEraseBlueHex,
-                pigment: 'blue',
-                t0: 0.5,
-                t1: 0.74,
-              },
-              {
-                id: 's3-c-mal',
-                anchorPt: p.ankleL,
-                label: isCompact ? 'MALLEOLI (HI/LO)' : 'MALLEOLI (HI-IN / LO-OUT)',
-                color: palette.sanguineHex,
-                pigment: 'sanguine',
-                t0: 0.64,
-                t1: 0.88,
-              },
-            ];
-
-    strokes.push(
-      ...buildMarginCalloutColumn({
-        side: 'left',
-        items: leftCallouts,
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
-      }),
-      ...buildMarginCalloutColumn({
-        side: 'right',
-        items: rightCallouts,
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
-      })
-    );
-  } else if (stage === 4) {
-    // Stage 04: Real 3D ConstructiveOverlay Only + Bilateral Editorial Callouts (+ Phalanx Ticks on Arm/Hand)
-    if (focusLandmark === 'arm-hand') {
-      const knucklePt = lerpPt(p.wristR, p.fingertipR, 0.45);
-      const midPt = lerpPt(knucklePt, p.fingertipR, 0.5);
-      const distPt = lerpPt(knucklePt, p.fingertipR, 0.75);
-      const fDir = norm2(p.fingertipR.x - knucklePt.x, p.fingertipR.y - knucklePt.y);
-      const perp = { x: -fDir.y, y: fDir.x };
-      const tickHalf = clamp(h * 0.14, 7, 13);
-
-      for (const [fid, pt, t0] of [
-        ['s4-knuckle', knucklePt, 0.25],
-        ['s4-phalanx-12', midPt, 0.42],
-        ['s4-phalanx-34', distPt, 0.58],
-      ] as const) {
-        strokes.push(
-          makeHairlineStroke({
-            id: fid,
-            pts: [
-              { x: pt.x - perp.x * tickHalf, y: pt.y - perp.y * tickHalf },
-              { x: pt.x + perp.x * tickHalf, y: pt.y + perp.y * tickHalf },
-            ],
-            color: palette.colEraseBlueHex,
-            pigment: 'blue',
-            opacity: 0.84,
-            strokeWidth: 1.0,
-            layer: 'structure',
-            t0,
-            t1: t0 + 0.18,
-          })
-        );
-      }
-
-      strokes.push(
-        ...buildMarginCalloutColumn({
-          side: 'left',
-          items: [
-            {
-              id: 's4-c-palm',
-              anchorPt: lerpPt(p.wristR, knucklePt, 0.5),
-              label: 'PALM BOX',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.22,
-              t1: 0.48,
-            },
-            {
-              id: 's4-c-mid',
-              anchorPt: lerpPt(midPt, distPt, 0.5),
-              label: '1/4 MIDDLE PHALANX',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.52,
-              t1: 0.78,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        }),
-        ...buildMarginCalloutColumn({
-          side: 'right',
-          items: [
-            {
-              id: 's4-c-prox',
-              anchorPt: lerpPt(knucklePt, midPt, 0.5),
-              label: '1/2 PROXIMAL',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.36,
-              t1: 0.64,
-            },
-            {
-              id: 's4-c-dist',
-              anchorPt: lerpPt(distPt, p.fingertipR, 0.5),
-              label: '1/4 DISTAL',
-              color: palette.sanguineHex,
-              pigment: 'sanguine',
-              t0: 0.64,
-              t1: 0.9,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        })
-      );
-    } else if (focusLandmark === 'leg-foot') {
-      strokes.push(
-        ...buildMarginCalloutColumn({
-          side: 'left',
-          items: [
-            {
-              id: 's4-c-shin',
-              anchorPt: mid2(p.kneeL, p.ankleL, 0.5),
-              label: 'SHIN CYLINDER',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.22,
-              t1: 0.5,
-            },
-            {
-              id: 's4-c-ankle',
-              anchorPt: p.ankleL,
-              label: 'ANKLE SPHERE',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.46,
-              t1: 0.74,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        }),
-        ...buildMarginCalloutColumn({
-          side: 'right',
-          items: [
-            {
-              id: 's4-c-arch',
-              anchorPt: mid2(p.heelL, p.toeL, 0.45),
-              label: 'TARSAL ARCH',
-              color: palette.sanguineHex,
-              pigment: 'sanguine',
-              t0: 0.36,
-              t1: 0.66,
-            },
-            {
-              id: 's4-c-toe',
-              anchorPt: p.toeL,
-              label: 'TOE BLOCK',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.58,
-              t1: 0.88,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        })
-      );
-    } else {
-      strokes.push(
-        ...buildMarginCalloutColumn({
-          side: 'left',
-          items: [
-            {
-              id: 's4-c-cran',
-              anchorPt: p.brow,
-              label: 'LOOMIS CRANIUM',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.14,
-              t1: 0.38,
-            },
-            {
-              id: 's4-c-thorax',
-              anchorPt: p.ribCenter,
-              label: 'THORACIC BLOCK',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.3,
-              t1: 0.54,
-            },
-            {
-              id: 's4-c-pelvis',
-              anchorPt: p.pelvisCenter,
-              label: 'PELVIC WEDGE',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.46,
-              t1: 0.7,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        }),
-        ...buildMarginCalloutColumn({
-          side: 'right',
-          items: [
-            {
-              id: 's4-c-clav',
-              anchorPt: p.shoulderL,
-              label: 'CLAVICLE AXIS',
-              color: palette.sanguineHex,
-              pigment: 'sanguine',
-              t0: 0.22,
-              t1: 0.46,
-            },
-            {
-              id: 's4-c-chain',
-              anchorPt: mid2(p.elbowL, p.wristL, 0.45),
-              label: 'CHAIN-LINK RINGS',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.4,
-              t1: 0.64,
-            },
-            {
-              id: 's4-c-straight',
-              anchorPt: mid2(p.kneeL, p.ankleL, 0.5),
-              label: 'STRAIGHT / CURVE',
-              color: palette.colEraseBlueHex,
-              pigment: 'blue',
-              t0: 0.56,
-              t1: 0.8,
-            },
-            {
-              id: 's4-c-foot',
-              anchorPt: p.toeL,
-              label: 'FOOT WEDGE',
-              color: palette.graphiteHex,
-              pigment: 'graphite',
-              t0: 0.7,
-              t1: 0.92,
-            },
-          ],
-          skel: ext.skeleton,
-          paperFill: palette.paperFill,
-          viewportWidth: vw,
-          viewportHeight: vh,
+        makeMicroLabelStroke({
+          id: 's4-foot-4pt-lbl',
+          x: p.toeL.x + 14,
+          y: p.ankleL.y - 6,
+          text: '4-PART WEDGE',
+          color: palette.amberAccentHex,
+          pigment: 'amber',
+          t0: 0.86,
+          t1: 1.0,
         })
       );
     }
   } else if (stage === 5) {
-    // Stage 05: Vibrant 3D Functional Prime Movers + Clean Margin Callouts + Outer PULL/STRETCH Force Arrows
-    const leftSideOffsetX = Math.max(24, figMinX - 18);
-    const rightSideOffsetX = Math.min(vw - 24, figMaxX + 20);
-    const pullMid = mid2(p.shoulderL, p.elbowL, 0.5);
-    const stretchSidePt = {
-      x: Math.min(p.waist.x - sw * 0.42, leftSideOffsetX + 8),
-      y: p.waist.y,
-    };
+    // Stage 05: Closed Functional Muscle Cushions wrapping outer silhouette + PULL/STRETCH arrows
+    const shEdgeL = { x: p.shoulderL.x + uArmLHW * 0.85, y: p.shoulderL.y };
+    const shEdgeR = { x: p.shoulderR.x - uArmLHW * 0.85, y: p.shoulderR.y };
+    strokes.push(
+      makeClosedLoopContour({
+        id: 's5-delt-cushion-l',
+        pts: [
+          p.clavicleL,
+          { x: shEdgeL.x + 4, y: p.shoulderL.y + h * 0.08 },
+          offsetPerp(p.shoulderL, p.elbowL, 0.42, uArmLHW * 0.4),
+          lerpPt(p.shoulderL, p.elbowL, 0.25),
+        ],
+        color: palette.flexorHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.2,
+        layer: 'muscle',
+        t0: 0.06,
+        t1: 0.28,
+      }),
+      makeClosedLoopContour({
+        id: 's5-delt-cushion-r',
+        pts: [
+          p.clavicleR,
+          { x: shEdgeR.x - 4, y: p.shoulderR.y + h * 0.08 },
+          offsetPerp(p.shoulderR, p.elbowR, 0.42, -uArmLHW * 0.4),
+          lerpPt(p.shoulderR, p.elbowR, 0.25),
+        ],
+        color: palette.flexorHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.2,
+        layer: 'muscle',
+        t0: 0.1,
+        t1: 0.32,
+      }),
+      makeClosedLoopContour({
+        id: 's5-pec-cushion-l',
+        pts: [
+          p.sternalNotch,
+          { x: p.ribCenter.x + thoraxHalfW * 0.55, y: p.sternalNotch.y + h * 0.12 },
+          lerpPt(p.shoulderL, p.elbowL, 0.28),
+          { x: p.ribCenter.x, y: p.ribCenter.y + h * 0.04 },
+        ],
+        color: palette.flexorHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.15,
+        layer: 'muscle',
+        t0: 0.22,
+        t1: 0.44,
+      }),
+      makeClosedLoopContour({
+        id: 's5-brachio-l',
+        pts: [
+          lerpPt(p.shoulderL, p.elbowL, 0.72),
+          offsetPerp(p.elbowL, p.wristL, 0.22, fArmLHW * 1.05),
+          p.wristL,
+          offsetPerp(p.elbowL, p.wristL, 0.35, -fArmLHW * 0.35),
+        ],
+        color: palette.spiralHex,
+        pigment: 'amber',
+        size: strokeUnit * 1.1,
+        layer: 'muscle',
+        t0: 0.36,
+        t1: 0.58,
+      }),
+      makeClosedLoopContour({
+        id: 's5-quad-cushion-l',
+        pts: [
+          p.asisL,
+          offsetPerp(p.hipL, p.kneeL, 0.44, thighLHW * 0.95),
+          p.kneeL,
+          offsetPerp(p.hipL, p.kneeL, 0.5, -thighLHW * 0.55),
+        ],
+        color: palette.extensorHex,
+        pigment: 'blue',
+        size: strokeUnit * 1.2,
+        layer: 'muscle',
+        t0: 0.5,
+        t1: 0.72,
+      }),
+      makeClosedLoopContour({
+        id: 's5-calf-cushion-l',
+        pts: [
+          p.kneeL,
+          offsetPerp(p.kneeL, p.ankleL, 0.28, -calfLHW * 0.98),
+          lerpPt(p.kneeL, p.ankleL, 0.62),
+          offsetPerp(p.kneeL, p.ankleL, 0.3, calfLHW * 0.65),
+        ],
+        color: palette.extensorHex,
+        pigment: 'blue',
+        size: strokeUnit * 1.1,
+        layer: 'muscle',
+        t0: 0.64,
+        t1: 0.84,
+      })
+    );
 
     strokes.push(
       makeCurvedArrowStroke({
         id: 's5-pull-arrow',
-        from: { x: rightSideOffsetX, y: p.shoulderL.y + h * 0.14 },
-        via: { x: rightSideOffsetX + 16, y: pullMid.y },
-        to: { x: rightSideOffsetX - 2, y: p.elbowL.y - 4 },
-        color: palette.flexorHex,
-        pigment: 'sanguine',
-        strokeWidth: 1.0,
-        t0: 0.24,
-        t1: 0.56,
+        from: lerpPt(p.shoulderL, p.elbowL, 0.32),
+        via: offsetPerp(p.shoulderL, p.elbowL, 0.1, uArmLHW * 1.5),
+        to: p.clavicleL,
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        text: 'PULL',
+        textOffset: { x: 14, y: -8 },
+        t0: 0.76,
+        t1: 0.92,
       }),
       makeCurvedArrowStroke({
         id: 's5-stretch-arrow',
-        from: { x: stretchSidePt.x - 10, y: p.ribCenter.y + 8 },
-        via: { x: stretchSidePt.x - 22, y: stretchSidePt.y },
-        to: { x: stretchSidePt.x - 10, y: p.asisR.y - 4 },
-        color: palette.extensorHex,
+        from: p.ribCenter,
+        via: { x: p.waist.x - waistHalfW - 14, y: p.waist.y },
+        to: p.asisR,
+        color: palette.colEraseBlueHex,
         pigment: 'blue',
-        strokeWidth: 1.0,
-        t0: 0.4,
-        t1: 0.72,
-      }),
-      ...buildMarginCalloutColumn({
-        side: 'left',
-        items: [
-          {
-            id: 's5-c-delt',
-            anchorPt: p.shoulderR,
-            label: 'DELTOID CAP',
-            color: palette.flexorHex,
-            pigment: 'sanguine',
-            t0: 0.18,
-            t1: 0.44,
-          },
-          {
-            id: 's5-c-pec',
-            anchorPt: p.ribCenter,
-            label: 'PECTORALIS FAN',
-            color: palette.flexorHex,
-            pigment: 'sanguine',
-            t0: 0.34,
-            t1: 0.6,
-          },
-          {
-            id: 's5-c-oblique',
-            anchorPt: mid2(p.waist, p.asisR, 0.35),
-            label: 'OBLIQUE (STRETCH)',
-            color: palette.spiralHex,
-            pigment: 'amber',
-            t0: 0.52,
-            t1: 0.78,
-          },
-        ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
-      }),
-      ...buildMarginCalloutColumn({
-        side: 'right',
-        items: [
-          {
-            id: 's5-c-bicep',
-            anchorPt: mid2(p.shoulderL, p.elbowL, 0.52),
-            label: 'BICEPS BRACHII',
-            color: palette.flexorHex,
-            pigment: 'sanguine',
-            t0: 0.24,
-            t1: 0.5,
-          },
-          {
-            id: 's5-c-brachio',
-            anchorPt: mid2(p.elbowL, p.wristL, 0.38),
-            label: 'BRACHIORADIALIS',
-            color: palette.spiralHex,
-            pigment: 'amber',
-            t0: 0.4,
-            t1: 0.66,
-          },
-          {
-            id: 's5-c-quad',
-            anchorPt: mid2(p.hipL, p.kneeL, 0.46),
-            label: 'QUADRICEPS',
-            color: palette.extensorHex,
-            pigment: 'blue',
-            t0: 0.54,
-            t1: 0.8,
-          },
-          {
-            id: 's5-c-calf',
-            anchorPt: mid2(p.kneeL, p.ankleL, 0.38),
-            label: 'GASTROCNEMIUS',
-            color: palette.flexorHex,
-            pigment: 'sanguine',
-            t0: 0.68,
-            t1: 0.92,
-          },
-        ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
+        text: 'STRETCH',
+        textOffset: { x: -34, y: 0 },
+        t0: 0.82,
+        t1: 1.0,
       })
     );
-
-    if (vw >= 480) {
-      const legY = vh - 122;
-      const legX = vw - 18;
-      strokes.push({
-        id: 's5-key',
-        kind: 'label',
-        d: `M ${legX.toFixed(1)} ${legY.toFixed(1)}`,
-        approxLength: 1,
+  } else if (stage === 6) {
+    // Stage 06: Weighted Hard-Bone Graphite + White-Chalk Highlights vs Firm Muscle & Tendon Flats
+    strokes.push(
+      // Crisp Dark Ink Bone Flats + White Chalk Subcutaneous Ridge Highlights
+      makeRibbonStroke({
+        id: 's6-clav-hard-ink',
+        anchors: [p.shoulderR, p.sternalNotch, p.shoulderL],
         color: palette.graphiteHex,
         pigment: 'graphite',
-        opacity: 0.82,
-        strokeWidth: 0.85,
-        text: 'FLEXOR · EXTENSOR · SPIRAL',
-        textPos: { x: legX, y: legY },
-        textAnchor: 'end',
-        fontSize: 7.5,
-        layer: 'callout',
-        t0: 0.72,
-        t1: 0.96,
-      });
-    }
-  } else if (stage === 6) {
-    // Stage 06: Clean Single-Rig Surface ↔ 6-Color Peel + Bilateral Edge-Weight Callouts + Subtle White-Chalk Glints
-    const clavMidL = mid2(p.sternalNotch, p.shoulderL, 0.5);
-    const clavMidR = mid2(p.sternalNotch, p.shoulderR, 0.5);
-    strokes.push(
-      makeHairlineStroke({
-        id: 's6-chalk-clav-l',
-        pts: [
-          p.sternalNotch,
-          { x: clavMidL.x, y: clavMidL.y - h * 0.045 },
-          p.clavicleL,
-        ],
-        smooth: true,
-        color: palette.whiteChalkHex,
-        pigment: 'white-chalk',
-        opacity: 0.78,
-        strokeWidth: 1.15,
+        size: strokeUnit * 1.35,
+        thinning: 0.45,
         layer: 'structure',
-        t0: 0.16,
-        t1: 0.44,
+        t0: 0.04,
+        t1: 0.24,
       }),
-      makeHairlineStroke({
-        id: 's6-chalk-clav-r',
-        pts: [
-          p.sternalNotch,
-          { x: clavMidR.x, y: clavMidR.y - h * 0.045 },
-          p.clavicleR,
+      makeDraftingStroke({
+        id: 's6-clav-chalk',
+        anchors: [
+          mid2(p.sternalNotch, p.clavicleL, 0.3),
+          p.clavicleL,
+          mid2(p.clavicleL, p.shoulderL, 0.65),
         ],
-        smooth: true,
         color: palette.whiteChalkHex,
         pigment: 'white-chalk',
-        opacity: 0.78,
-        strokeWidth: 1.15,
+        opacity: 0.95,
+        strokeWidth: 1.85,
+        overshootPx: 0,
+        layer: 'callout',
+        t0: 0.14,
+        t1: 0.32,
+      }),
+      makeRibbonStroke({
+        id: 's6-t-delt-biceps-l',
+        anchors: [
+          p.clavicleL,
+          offsetPerp(p.shoulderL, p.elbowL, 0.14, uArmLHW * 0.95),
+          lerpPt(p.shoulderL, p.elbowL, 0.45),
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.2,
+        thinning: 0.65,
         layer: 'structure',
         t0: 0.22,
-        t1: 0.48,
+        t1: 0.46,
       }),
-      makeHairlineStroke({
-        id: 's6-chalk-patella-l',
-        pts: [
-          { x: p.kneeL.x - 2, y: p.kneeL.y - 6 },
-          { x: p.kneeL.x, y: p.kneeL.y + 8 },
+      makeRibbonStroke({
+        id: 's6-brachio-chain',
+        anchors: [
+          lerpPt(p.shoulderL, p.elbowL, 0.68),
+          offsetPerp(p.elbowL, p.wristL, 0.24, fArmLHW * 0.98),
+          lerpPt(p.elbowL, p.wristL, 0.85),
+          p.wristL,
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.15,
+        thinning: 0.6,
+        layer: 'structure',
+        t0: 0.38,
+        t1: 0.64,
+      }),
+      makeRibbonStroke({
+        id: 's6-shin-crest',
+        anchors: [
+          p.kneeL,
+          offsetPerp(p.kneeL, p.ankleL, 0.45, calfLHW * 0.38),
+          p.ankleL,
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.25,
+        thinning: 0.42,
+        layer: 'structure',
+        t0: 0.54,
+        t1: 0.78,
+      }),
+      makeDraftingStroke({
+        id: 's6-patella-chalk',
+        anchors: [
+          { x: p.kneeL.x - calfLHW * 0.28, y: p.kneeL.y - h * 0.05 },
+          { x: p.kneeL.x + calfLHW * 0.28, y: p.kneeL.y - h * 0.05 },
         ],
         color: palette.whiteChalkHex,
         pigment: 'white-chalk',
-        opacity: 0.75,
-        strokeWidth: 1.15,
-        layer: 'structure',
-        t0: 0.46,
-        t1: 0.68,
+        opacity: 0.92,
+        strokeWidth: 1.85,
+        overshootPx: 0,
+        layer: 'callout',
+        t0: 0.64,
+        t1: 0.82,
       }),
-      ...buildMarginCalloutColumn({
-        side: 'left',
-        items: [
-          {
-            id: 's6-c-clav',
-            anchorPt: p.clavicleR,
-            label: 'HARD EDGE · CLAVICLE',
-            color: palette.graphiteHex,
-            pigment: 'graphite',
-            t0: 0.2,
-            t1: 0.46,
-          },
-          {
-            id: 's6-c-linea',
-            anchorPt: p.costalArch,
-            label: 'TENDON · LINEA ALBA',
-            color: palette.colEraseBlueHex,
-            pigment: 'blue',
-            t0: 0.36,
-            t1: 0.64,
-          },
-          {
-            id: 's6-c-hip',
-            anchorPt: p.hipR,
-            label: 'SOFT EDGE · HIP FOLD',
-            color: palette.sanguineHex,
-            pigment: 'sanguine',
-            t0: 0.54,
-            t1: 0.82,
-          },
+      makeDraftingStroke({
+        id: 's6-soft-fold',
+        anchors: [
+          { x: p.hipR.x - thighLHW * 0.75, y: p.hipR.y + h * 0.06 },
+          { x: p.hipR.x - thighLHW * 0.3, y: p.hipR.y + h * 0.16 },
         ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
-      }),
-      ...buildMarginCalloutColumn({
-        side: 'right',
-        items: [
-          {
-            id: 's6-c-tjunc',
-            anchorPt: p.shoulderL,
-            label: 'T-JUNCTION · DELT / BICEP',
-            color: palette.sanguineHex,
-            pigment: 'sanguine',
-            t0: 0.26,
-            t1: 0.52,
-          },
-          {
-            id: 's6-c-forearm',
-            anchorPt: mid2(p.elbowL, p.wristL, 0.48),
-            label: 'FIRM EDGE · FOREARM',
-            color: palette.graphiteHex,
-            pigment: 'graphite',
-            t0: 0.44,
-            t1: 0.72,
-          },
-          {
-            id: 's6-c-shin',
-            anchorPt: mid2(p.kneeL, p.ankleL, 0.44),
-            label: 'HARD EDGE · SHIN CREST',
-            color: palette.graphiteHex,
-            pigment: 'graphite',
-            t0: 0.62,
-            t1: 0.88,
-          },
-        ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        opacity: 0.7,
+        strokeWidth: 1.0,
+        dashed: true,
+        overshootPx: 0,
+        layer: 'underdrawing',
+        t0: 0.72,
+        t1: 0.9,
       })
     );
-  } else if (stage === 7) {
-    // Stage 07: Upgraded Inked Sculpted Heroic Clay + Invariant Pin Crosshairs + Outer Rhythm Brackets
-    const pinTargets: ReadonlyArray<[string, Pt2, number]> = [
-      ['notch', p.sternalNotch, 0.08],
-      ['asis-l', p.asisL, 0.14],
-      ['asis-r', p.asisR, 0.16],
-      ['knee-l', p.kneeL, 0.22],
-      ['knee-r', p.kneeR, 0.24],
-      ['ankle-l', p.ankleL, 0.28],
-      ['ankle-r', p.ankleR, 0.3],
-    ];
-    for (const [pid, pt, t0] of pinTargets) {
+
+    strokes.push(
+      makeMicroLabelStroke({
+        id: 's6-hard-bone',
+        x: p.clavicleL.x + 12,
+        y: p.clavicleL.y - 12,
+        text: 'HARD BONE',
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        t0: 0.74,
+        t1: 0.9,
+      }),
+      makeMicroLabelStroke({
+        id: 's6-tendon-lbl',
+        x: p.elbowL.x + fArmLHW + 10,
+        y: lerpPt(p.elbowL, p.wristL, 0.28).y,
+        text: 'TENDON / MUSCLE',
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        t0: 0.8,
+        t1: 0.95,
+      }),
+      makeMicroLabelStroke({
+        id: 's6-soft-fat',
+        x: p.hipR.x - thighLHW - 36,
+        y: p.hipR.y + 18,
+        text: 'SOFT FOLD',
+        color: palette.colEraseBlueHex,
+        pigment: 'blue',
+        t0: 0.84,
+        t1: 1.0,
+      })
+    );
+  } else {
+    // Stage 07: Closed Interlocking Mitch Leeuwe Graphic Muscles Pinned Strictly to Thorax & Bony Landmarks
+    const flare =
+      exaggerationStyle === 'heroic-v'
+        ? 1.24
+        : exaggerationStyle === 'powerhouse'
+          ? 1.36
+          : 0.92;
+    const taper =
+      exaggerationStyle === 'heroic-v'
+        ? 0.82
+        : exaggerationStyle === 'powerhouse'
+          ? 1.08
+          : 0.74;
+
+    const pinPts: Pt2[] = [p.c7, p.sternalNotch, p.asisL, p.asisR, p.kneeL, p.ankleL];
+    pinPts.forEach((pt, idx) => {
       strokes.push(
-        ...makeCrosshairPin({
-          id: `s7-pin-${pid}`,
-          pt,
+        makeSearchingEllipseStroke({
+          id: `s7-pin-${idx}`,
+          cx: pt.x,
+          cy: pt.y,
+          rx: 4.2,
+          ry: 4.2,
+          revolutions: 1.05,
           color: palette.colEraseBlueHex,
-          paperFill: palette.paperFill,
-          t0,
-          t1: t0 + 0.16,
+          pigment: 'blue',
+          strokeWidth: 1.15,
+          t0: 0.0,
+          t1: 0.16,
         })
       );
-    }
+    });
 
-    // Horizontal Amber Shoulder Span Dimension Bracket floating cleanly ABOVE crown
-    const bracketY = Math.max(
-      isCompact ? 126 : 58,
-      Math.min(
-        ext.skeleton.crownScreenY - 14,
-        Math.min(p.shoulderL.y, p.shoulderR.y) - 24
-      )
-    );
-    const brLeftX = Math.min(p.shoulderR.x, p.shoulderL.x) - 8;
-    const brRightX = Math.max(p.shoulderR.x, p.shoulderL.x) + 8;
-    const spanLabel =
-      exaggerationStyle === 'powerhouse'
-        ? 'POWERHOUSE SPAN'
-        : exaggerationStyle === 'slender-stylized'
-          ? 'STYLIZED SPAN'
-          : 'HEROIC SPAN';
+    // Anchor Lats cleanly on lateral ribcage axilla (NEVER shoulder/elbow in open air)
+    const axillaL: Pt2 = {
+      x: p.ribCenter.x + thoraxHalfW * 0.98,
+      y: lerpPt(p.sternalNotch, p.ribCenter, 0.45).y,
+    };
+    const axillaR: Pt2 = {
+      x: p.ribCenter.x - thoraxHalfW * 0.98,
+      y: lerpPt(p.sternalNotch, p.ribCenter, 0.45).y,
+    };
+
     strokes.push(
-      makeHairlineStroke({
-        id: 's7-span-bracket',
+      // Closed Cannonball Deltoids
+      makeClosedLoopContour({
+        id: 's7-heroic-delt-l',
         pts: [
-          { x: brLeftX, y: bracketY + 6 },
-          { x: brLeftX, y: bracketY },
-          { x: brRightX, y: bracketY },
-          { x: brRightX, y: bracketY + 6 },
+          p.clavicleL,
+          offsetPerp(p.shoulderL, p.elbowL, 0.1, uArmLHW * 1.22 * flare),
+          lerpPt(p.shoulderL, p.elbowL, 0.44),
+          { x: axillaL.x, y: p.shoulderL.y + h * 0.14 },
         ],
         color: palette.amberAccentHex,
         pigment: 'amber',
-        opacity: 0.88,
-        strokeWidth: 0.95,
-        layer: 'callout',
-        t0: 0.22,
-        t1: 0.5,
+        size: strokeUnit * 1.45,
+        layer: 'structure',
+        t0: 0.12,
+        t1: 0.36,
       }),
-      {
-        id: 's7-span-lbl',
-        kind: 'label',
-        d: `M ${((brLeftX + brRightX) * 0.5).toFixed(1)} ${(bracketY - 5).toFixed(1)}`,
-        approxLength: 1,
+      makeClosedLoopContour({
+        id: 's7-heroic-delt-r',
+        pts: [
+          p.clavicleR,
+          offsetPerp(p.shoulderR, p.elbowR, 0.1, -uArmLHW * 1.22 * flare),
+          lerpPt(p.shoulderR, p.elbowR, 0.44),
+          { x: axillaR.x, y: p.shoulderR.y + h * 0.14 },
+        ],
         color: palette.amberAccentHex,
         pigment: 'amber',
-        opacity: 0.92,
-        strokeWidth: 0.85,
-        text: spanLabel,
-        textPos: { x: (brLeftX + brRightX) * 0.5, y: bracketY - 5 },
-        textAnchor: 'middle',
-        fontSize: isCompact ? 7.5 : 8,
-        layer: 'callout',
-        t0: 0.34,
-        t1: 0.58,
-      }
-    );
-
-    // Symmetrical Sanguine V-Taper Rhythm Brackets curving cleanly OUTSIDE the torso silhouette
-    const leftOuterTop = { x: figMinX - 8, y: p.shoulderR.y + 8 };
-    const leftOuterMid = { x: figMinX + 4, y: p.waist.y };
-    const leftOuterBot = { x: figMinX - 2, y: p.hipR.y + 4 };
-    const rightOuterTop = { x: figMaxX + 8, y: p.shoulderL.y + 8 };
-    const rightOuterMid = { x: figMaxX - 4, y: p.waist.y };
-    const rightOuterBot = { x: figMaxX + 2, y: p.hipL.y + 4 };
-    strokes.push(
-      makeHairlineStroke({
-        id: 's7-taper-bracket-l',
-        pts: [leftOuterTop, leftOuterMid, leftOuterBot],
-        smooth: true,
-        color: palette.sanguineHex,
-        pigment: 'sanguine',
-        opacity: 0.72,
-        strokeWidth: 0.95,
+        size: strokeUnit * 1.45,
+        layer: 'structure',
+        t0: 0.16,
+        t1: 0.4,
+      }),
+      // Sculpted angular pectoral underlines sweeping cleanly beneath deltoids
+      makeRibbonStroke({
+        id: 's7-pec-plate-l',
+        anchors: [
+          mid2(p.sternalNotch, p.ribCenter, 0.65),
+          { x: p.ribCenter.x + thoraxHalfW * 0.62, y: p.ribCenter.y + h * 0.04 },
+          { x: axillaL.x, y: p.shoulderL.y + h * 0.14 },
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.2,
+        thinning: 0.52,
+        layer: 'structure',
+        t0: 0.24,
+        t1: 0.44,
+      }),
+      makeRibbonStroke({
+        id: 's7-pec-plate-r',
+        anchors: [
+          mid2(p.sternalNotch, p.ribCenter, 0.65),
+          { x: p.ribCenter.x - thoraxHalfW * 0.62, y: p.ribCenter.y + h * 0.04 },
+          { x: axillaR.x, y: p.shoulderR.y + h * 0.14 },
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.2,
+        thinning: 0.52,
+        layer: 'structure',
+        t0: 0.28,
+        t1: 0.48,
+      }),
+      // Sweeping V-Taper Lat Wing anchored strictly on lateral thorax -> waist -> ASIS
+      makeRibbonStroke({
+        id: 's7-v-lat-l',
+        anchors: [
+          axillaL,
+          { x: p.ribCenter.x + thoraxHalfW * 1.04 * flare, y: p.ribCenter.y + h * 0.02 },
+          { x: p.waist.x + waistHalfW * taper * 0.92, y: p.waist.y },
+          p.asisL,
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.25,
+        thinning: 0.58,
+        layer: 'structure',
+        t0: 0.36,
+        t1: 0.62,
+      }),
+      makeRibbonStroke({
+        id: 's7-v-lat-r',
+        anchors: [
+          axillaR,
+          { x: p.ribCenter.x - thoraxHalfW * 1.04 * flare, y: p.ribCenter.y + h * 0.02 },
+          { x: p.waist.x - waistHalfW * taper * 0.92, y: p.waist.y },
+          p.asisR,
+        ],
+        color: palette.graphiteHex,
+        pigment: 'graphite',
+        size: strokeUnit * 1.25,
+        thinning: 0.58,
         layer: 'structure',
         t0: 0.4,
-        t1: 0.68,
+        t1: 0.66,
       }),
-      makeHairlineStroke({
-        id: 's7-taper-bracket-r',
-        pts: [rightOuterTop, rightOuterMid, rightOuterBot],
-        smooth: true,
+      // Sweeping Calf & Forearm Silhouette Curves along sampled bounds
+      makeRibbonStroke({
+        id: 's7-calf-sweep-l',
+        anchors: [
+          p.kneeL,
+          offsetPerp(p.kneeL, p.ankleL, 0.28, -calfLHW * 1.18 * flare),
+          p.ankleL,
+        ],
         color: palette.sanguineHex,
         pigment: 'sanguine',
-        opacity: 0.72,
-        strokeWidth: 0.95,
-        layer: 'structure',
-        t0: 0.44,
-        t1: 0.72,
+        size: strokeUnit * 1.35,
+        thinning: 0.68,
+        layer: 'muscle',
+        t0: 0.56,
+        t1: 0.82,
       }),
-      ...buildMarginCalloutColumn({
-        side: 'left',
-        items: [
-          {
-            id: 's7-c-big',
-            anchorPt: p.shoulderR,
-            label: 'BIG · DELT & PEC',
-            color: palette.amberAccentHex,
-            pigment: 'amber',
-            t0: 0.32,
-            t1: 0.6,
-          },
-          {
-            id: 's7-c-pin',
-            anchorPt: p.asisR,
-            label: 'SMALL · BONY PINS',
-            color: palette.colEraseBlueHex,
-            pigment: 'blue',
-            t0: 0.52,
-            t1: 0.8,
-          },
+      makeRibbonStroke({
+        id: 's7-forearm-sweep-l',
+        anchors: [
+          p.elbowL,
+          offsetPerp(p.elbowL, p.wristL, 0.26, fArmLHW * 1.18 * flare),
+          p.wristL,
         ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
+        color: palette.sanguineHex,
+        pigment: 'sanguine',
+        size: strokeUnit * 1.25,
+        thinning: 0.65,
+        layer: 'muscle',
+        t0: 0.66,
+        t1: 0.9,
       }),
-      ...buildMarginCalloutColumn({
-        side: 'right',
-        items: [
-          {
-            id: 's7-c-forearm',
-            anchorPt: mid2(p.elbowL, p.wristL, 0.42),
-            label: 'MED · FOREARM',
-            color: palette.sanguineHex,
-            pigment: 'sanguine',
-            t0: 0.42,
-            t1: 0.7,
-          },
-          {
-            id: 's7-c-calf',
-            anchorPt: mid2(p.kneeL, p.ankleL, 0.36),
-            label: 'MED · CALF SWEEP',
-            color: palette.sanguineHex,
-            pigment: 'sanguine',
-            t0: 0.56,
-            t1: 0.84,
-          },
-          {
-            id: 's7-c-ankle',
-            anchorPt: p.ankleL,
-            label: 'SMALL · ANKLE PIN',
-            color: palette.colEraseBlueHex,
-            pigment: 'blue',
-            t0: 0.7,
-            t1: 0.94,
-          },
-        ],
-        skel: ext.skeleton,
-        paperFill: palette.paperFill,
-        viewportWidth: vw,
-        viewportHeight: vh,
+      makeMicroLabelStroke({
+        id: 's7-bms-lbl',
+        x: p.ribCenter.x + thoraxHalfW * 1.18 * flare,
+        y: p.ribCenter.y - 10,
+        text: 'BIG · MED · SML',
+        color: palette.amberAccentHex,
+        pigment: 'amber',
+        t0: 0.82,
+        t1: 0.98,
       })
     );
   }

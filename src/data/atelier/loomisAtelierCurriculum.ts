@@ -779,10 +779,9 @@ export function buildAtelierStage3DConfig(
         ...base,
         primaryModelId: female ? 'female' : 'classic',
         primaryFinish: 'ivory',
-        primarySurfaceOpacity: 0.72,
+        primarySurfaceOpacity: 0.78,
         primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
-        constructiveMode: 'off',
         showHeadRuler: false,
       };
     case 2:
@@ -790,10 +789,9 @@ export function buildAtelierStage3DConfig(
         ...base,
         primaryModelId: female ? 'female' : 'classic',
         primaryFinish: 'ivory',
-        primarySurfaceOpacity: 0.34,
+        primarySurfaceOpacity: 0.62,
         primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
-        constructiveMode: 'overlay',
         showHeadRuler: false,
       };
     case 3:
@@ -804,7 +802,6 @@ export function buildAtelierStage3DConfig(
         primarySurfaceOpacity: 1,
         primaryShaderMode: 'ivory-bone',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
-        constructiveMode: 'off',
         showHeadRuler: false,
       };
     case 4:
@@ -815,7 +812,6 @@ export function buildAtelierStage3DConfig(
         primarySurfaceOpacity: 0.65,
         primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
-        constructiveMode: 'only',
         showHeadRuler: false,
       };
     case 5:

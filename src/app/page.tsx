@@ -5262,15 +5262,7 @@ export default function HomePage() {
       setLensCurvature(0);
       setShowPerspectiveGuides(false);
       setShowHeadRuler(cfg.showHeadRuler);
-      setDrawing({
-        ...DEFAULT_STUDIO_DRAWING,
-        constructiveMode: cfg.constructiveMode,
-        drawingStyle: cfg.drawingStyle,
-        showCrossContours: stage === 4,
-        showLineOfAction: false,
-        showPlumbLine: false,
-        showLandmarks: false,
-      });
+      setDrawing(DEFAULT_STUDIO_DRAWING);
 
       const camSpec = CAMERA_PRESETS[cfg.cameraView];
       const baseView: CameraViewState = {
