@@ -41,6 +41,11 @@ const {
 const {
   REDLINE_ROULETTE_POOL,
 } = require('@/data/livingMachine/redlineRoulettePool');
+const {
+  ATELIER_SESSIONS,
+  ATELIER_UNITS,
+  buildAtelierStage3DConfig,
+} = require('@/data/atelier/loomisAtelierCurriculum');
 
 const EXPECTED_CATEGORY_COUNTS = {
   foundation: 5,
@@ -256,11 +261,97 @@ for (const trap of REDLINE_ROULETTE_POOL) {
   }
 }
 
+const gestureIds = new Set(HAND_GESTURES.map((g) => g.id));
+const validModelIds = new Set([
+  'classic',
+  'mannequin-2',
+  'mannequin-3',
+  'female',
+  'skeleton',
+  'z-anatomy',
+]);
+
+if (ATELIER_UNITS.length !== 6) {
+  errors.push(`Expected 6 Atelier units, found ${ATELIER_UNITS.length}`);
+}
+if (ATELIER_SESSIONS.length !== 24) {
+  errors.push(`Expected 24 Atelier sessions, found ${ATELIER_SESSIONS.length}`);
+}
+
+const seenAtelierIds = new Set();
+let atelierStageConfigCount = 0;
+
+ATELIER_SESSIONS.forEach((session, idx) => {
+  if (seenAtelierIds.has(session.id)) {
+    errors.push(`Duplicate Atelier session id: "${session.id}"`);
+  }
+  seenAtelierIds.add(session.id);
+
+  if (session.number !== idx + 1) {
+    errors.push(
+      `Atelier session "${session.id}" expected number ${idx + 1}, got ${session.number}`
+    );
+  }
+  if (!seenIds.has(session.poseId)) {
+    errors.push(
+      `Atelier session "${session.id}" references unknown poseId "${session.poseId}"`
+    );
+  }
+  if (session.handGestureLeft && !gestureIds.has(session.handGestureLeft)) {
+    errors.push(
+      `Atelier session "${session.id}" references unknown handGestureLeft "${session.handGestureLeft}"`
+    );
+  }
+  if (session.handGestureRight && !gestureIds.has(session.handGestureRight)) {
+    errors.push(
+      `Atelier session "${session.id}" references unknown handGestureRight "${session.handGestureRight}"`
+    );
+  }
+
+  for (const stage of [1, 2, 3, 4, 5, 6, 7]) {
+    const prompt = session.stagePrompts?.[stage];
+    if (!prompt) {
+      errors.push(
+        `Atelier session "${session.id}" missing stagePrompts[${stage}]`
+      );
+      continue;
+    }
+    const wc = prompt.coachPrompt.trim().split(/\s+/).filter(Boolean).length;
+    if (wc === 0 || wc > 14) {
+      errors.push(
+        `Atelier "${session.id}" stage ${stage} coachPrompt word count=${wc} (must be 1..14): "${prompt.coachPrompt}"`
+      );
+    }
+    const cfg = buildAtelierStage3DConfig(session, stage);
+    if (!validModelIds.has(cfg.primaryModelId)) {
+      errors.push(
+        `Atelier "${session.id}" stage ${stage} invalid primaryModelId "${cfg.primaryModelId}"`
+      );
+    }
+    if (!seenIds.has(cfg.poseId)) {
+      errors.push(
+        `Atelier "${session.id}" stage ${stage} invalid poseId "${cfg.poseId}"`
+      );
+    }
+    if (
+      typeof cfg.primarySurfaceOpacity !== 'number' ||
+      !Number.isFinite(cfg.primarySurfaceOpacity) ||
+      cfg.primarySurfaceOpacity < 0 ||
+      cfg.primarySurfaceOpacity > 1
+    ) {
+      errors.push(
+        `Atelier "${session.id}" stage ${stage} invalid primarySurfaceOpacity=${cfg.primarySurfaceOpacity}`
+      );
+    }
+    atelierStageConfigCount += 1;
+  }
+});
+
 if (errors.length > 0) {
   console.error('Pose & gesture validation FAILED:\n' + errors.map((e) => ' - ' + e).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  `VALIDATED ${POSE_PRESETS.length} POSES (categories=${JSON.stringify(categoryCounts)}) + ${HAND_GESTURES.length}x2 HAND GESTURES + ${REDLINE_ROULETTE_POOL.length} ROULETTE TRAPS (${REDLINE_ROULETTE_POOL.length * 2} trap/fix poses) (0 ROM/bone violations)`
+  `VALIDATED ${POSE_PRESETS.length} POSES (categories=${JSON.stringify(categoryCounts)}) + ${HAND_GESTURES.length}x2 HAND GESTURES + ${REDLINE_ROULETTE_POOL.length} ROULETTE TRAPS (${REDLINE_ROULETTE_POOL.length * 2} trap/fix poses) + ${ATELIER_SESSIONS.length} ATELIER SESSIONS (${atelierStageConfigCount} stage configs) (0 ROM/bone violations)`
 );

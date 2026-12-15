@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { CodexChapterThumbSVG } from '@/components/codex/CodexChapterThumbSVG';
 import { DeskDeckPanel } from '@/components/codex/DeskDeckPanel';
@@ -15,6 +16,7 @@ import {
   LayersIcon,
   LockIcon,
   PencilIcon,
+  PenNibIcon,
   TimerIcon,
 } from '@/components/StudioPrimitives';
 import {
@@ -23,6 +25,12 @@ import {
 } from '@/data/livingMachine/chapters';
 import { STUDIO_THEMES } from '@/data/studioThemes';
 import type { SnapshotBridge, StudioThemeId } from '@/types/anatomy';
+import type {
+  AtelierMode,
+  AtelierProgressState,
+  AtelierSessionSpec,
+  AtelierStageNumber,
+} from '@/types/atelier';
 import type {
   CodexChapterMode,
   CodexChapterSpec,
@@ -42,7 +50,24 @@ import {
   getTodaysRecallDrill,
 } from '@/utils/codexProgress';
 
-export type CodexSubTab = 'chapters' | 'gym' | 'studies';
+const AtelierHubView = dynamic(
+  () =>
+    import('@/components/codex/atelier/AtelierHubView').then(
+      (m) => m.AtelierHubView
+    ),
+  { ssr: false }
+);
+
+const FALLBACK_ATELIER_PROGRESS: AtelierProgressState = {
+  completedStages: {},
+  lastSessionId: 'atelier-01',
+  lastStage: 1,
+  lastMode: 'watch',
+  streakDays: 0,
+  lastPracticedDay: null,
+};
+
+export type CodexSubTab = 'chapters' | 'atelier' | 'gym' | 'studies';
 
 type CodexInternalView = CodexSubTab | 'sheets' | 'deck';
 
@@ -57,8 +82,14 @@ export interface CodexWorkspaceProps {
   studyRefreshToken: number;
   entitlement: CodexEntitlementRecord | null;
   progress: CodexProgressState;
+  atelierProgress?: AtelierProgressState;
   languageMode?: CodexLanguageMode;
   onChangeLanguageMode?: (mode: CodexLanguageMode) => void;
+  onLaunchAtelierSession?: (
+    session: AtelierSessionSpec,
+    stage?: AtelierStageNumber,
+    mode?: AtelierMode
+  ) => void;
   onLaunchChapter: (
     chapter: CodexChapterSpec,
     initialMode?: CodexChapterMode
@@ -95,8 +126,10 @@ export function CodexWorkspace({
   studyRefreshToken,
   entitlement,
   progress,
+  atelierProgress,
   languageMode = 'plain',
   onChangeLanguageMode,
+  onLaunchAtelierSession,
   onLaunchChapter,
   onLaunchSheet,
   onLaunchRoulette,
@@ -176,7 +209,7 @@ export function CodexWorkspace({
           <div
             role="tablist"
             aria-label="Codex sections"
-            className={`inline-flex max-w-full items-center gap-0.5 rounded-lg p-0.5 ${ui.segmentedTrack}`}
+            className={`inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg p-0.5 ${ui.segmentedTrack}`}
           >
             <button
               type="button"
@@ -189,8 +222,23 @@ export function CodexWorkspace({
                 activeView === 'chapters' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <BookOpenIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <BookOpenIcon className="hidden min-[480px]:inline h-3.5 w-3.5 shrink-0" />
               <span>Chapters</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'atelier'}
+              data-testid="codex-tab-atelier"
+              data-tour="codex-subtab-atelier"
+              onClick={() => selectPrimarySubTab('atelier')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-2.5 sm:text-xs ${
+                activeView === 'atelier' ? ui.segmentedItemActive : ui.segmentedItem
+              }`}
+            >
+              <PenNibIcon className="hidden min-[480px]:inline h-3.5 w-3.5 shrink-0" />
+              <span>Atelier</span>
             </button>
 
             <button
@@ -204,9 +252,9 @@ export function CodexWorkspace({
                 activeView === 'gym' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <TimerIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <TimerIcon className="hidden min-[480px]:inline h-3.5 w-3.5 shrink-0" />
               <span>
-                <span className="hidden min-[390px]:inline">Gesture </span>Gym
+                <span className="hidden min-[460px]:inline">Gesture </span>Gym
               </span>
             </button>
 
@@ -221,7 +269,7 @@ export function CodexWorkspace({
                 activeView === 'studies' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <PencilIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <PencilIcon className="hidden min-[480px]:inline h-3.5 w-3.5 shrink-0" />
               <span>Studies</span>
             </button>
 
@@ -235,7 +283,7 @@ export function CodexWorkspace({
                 activeView === 'sheets' ? ui.segmentedItemActive : ui.segmentedItem
               }`}
             >
-              <LayersIcon className="hidden min-[400px]:inline h-3.5 w-3.5 shrink-0" />
+              <LayersIcon className="hidden min-[480px]:inline h-3.5 w-3.5 shrink-0" />
               <span>Sheets</span>
             </button>
           </div>
@@ -626,6 +674,17 @@ export function CodexWorkspace({
                 })}
               </div>
             </div>
+          )}
+
+          {activeView === 'atelier' && (
+            <AtelierHubView
+              studioTheme={studioTheme}
+              isCompact={isCompact}
+              progress={atelierProgress ?? FALLBACK_ATELIER_PROGRESS}
+              onLaunchSession={(session, stage, mode) =>
+                onLaunchAtelierSession?.(session, stage, mode)
+              }
+            />
           )}
 
           {activeView === 'gym' && (

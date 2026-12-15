@@ -127,7 +127,7 @@ export function attachBodyMassMorphTargets(
     const existing = geom.morphAttributes.position;
     if (existing && existing.length >= 3) return;
 
-    // Mesh local-to-studio orientation & scalar scale (handles cm vs m authored GLBs)
+    // Mesh local-to-studio orientation & true skinned-to-raw scalar scale (handles Mixamo/Sketchfab nested IBM scales)
     const meshWorldScale = new THREE.Vector3();
     const meshWorldPos = new THREE.Vector3();
     const meshWorldQuat = new THREE.Quaternion();
@@ -139,7 +139,30 @@ export function attachBodyMassMorphTargets(
         Math.abs(meshWorldScale.y) +
         Math.abs(meshWorldScale.z)) /
       3;
-    const studioPerLocal = Math.max(1e-5, avgScale * Math.max(1e-4, fitScale));
+    if (!geom.boundingBox) geom.computeBoundingBox();
+    const geomSize = new THREE.Vector3();
+    geom.boundingBox?.getSize(geomSize);
+    const rawDiag = geomSize.length();
+
+    if (typeof mesh.computeBoundingBox === 'function') {
+      mesh.computeBoundingBox();
+    }
+    const skinnedBox = mesh.boundingBox
+      ? mesh.boundingBox.clone()
+      : new THREE.Box3();
+    if (!skinnedBox.isEmpty()) {
+      skinnedBox.applyMatrix4(mesh.matrixWorld);
+    }
+    const skinnedSize = new THREE.Vector3();
+    skinnedBox.getSize(skinnedSize);
+    const skinnedDiag = skinnedSize.length();
+
+    const effectiveWorldPerGeom =
+      rawDiag > 1e-5 && skinnedDiag > 1e-5 ? skinnedDiag / rawDiag : avgScale;
+    const studioPerLocal = Math.max(
+      1e-5,
+      effectiveWorldPerGeom * Math.max(1e-4, fitScale)
+    );
     const localPerStudio = 1 / studioPerLocal;
 
     const boneRegions: RegionId[] = bones.map((b) => classifyBoneRegion(b.name));

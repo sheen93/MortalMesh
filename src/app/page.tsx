@@ -147,6 +147,14 @@ import {
   type StudyCardPayload,
   beatForLessonStep,
 } from '@/types/codex';
+import type {
+  AtelierActiveSessionState,
+  AtelierExaggerationStyle,
+  AtelierMode,
+  AtelierProgressState,
+  AtelierSessionSpec,
+  AtelierStageNumber,
+} from '@/types/atelier';
 import type { ProjectedBonePoint } from '@/components/codex/GuruShorthand3DOverlay';
 import {
   awardCodexXp,
@@ -228,6 +236,20 @@ const ShareStudyCardModal = dynamic(
     ),
   { ssr: false }
 );
+const AtelierSessionPlayer = dynamic(
+  () =>
+    import('@/components/codex/atelier/AtelierSessionPlayer').then(
+      (m) => m.AtelierSessionPlayer
+    ),
+  { ssr: false }
+);
+const HumanDraftsmanOverlay = dynamic(
+  () =>
+    import('@/components/codex/atelier/HumanDraftsmanOverlay').then(
+      (m) => m.HumanDraftsmanOverlay
+    ),
+  { ssr: false }
+);
 import {
   clampStudioDrawing,
   DEFAULT_STUDIO_DRAWING,
@@ -244,7 +266,7 @@ import {
 } from '@/types/pad';
 import type { PadBridge } from '@/types/padBridge';
 import { savePadStudy } from '@/utils/padStorage';
-import type { PoseBridge, PoseSnapshot } from '@/types/poseIO';
+import type { PoseBridge, PoseSnapshot, Vec3Tuple } from '@/types/poseIO';
 import {
   createStudioProp,
   MAX_STUDIO_PROPS,
@@ -566,6 +588,24 @@ export default function HomePage() {
     TutorialDrillId[]
   >([]);
   const [codexSubTab, setCodexSubTab] = useState<CodexSubTab>('chapters');
+  const [atelierProgress, setAtelierProgress] = useState<AtelierProgressState>({
+    completedStages: {},
+    lastSessionId: 'atelier-01',
+    lastStage: 1,
+    lastMode: 'watch',
+    streakDays: 0,
+    lastPracticedDay: null,
+  });
+  const [activeAtelierSession, setActiveAtelierSession] =
+    useState<AtelierActiveSessionState | null>(null);
+  const [activeAtelierSpec, setActiveAtelierSpec] =
+    useState<AtelierSessionSpec | null>(null);
+  const [showAtelierGuideInDraw, setShowAtelierGuideInDraw] = useState(true);
+  const pendingAtelierGesturesRef = useRef<{
+    left?: HandGestureId;
+    right?: HandGestureId;
+  } | null>(null);
+  const atelierStageKeyRef = useRef<string>('');
   const [highlightedDrillId, setHighlightedDrillId] =
     useState<TutorialDrillId | null>(null);
   const [tutorialSignals, setTutorialSignals] =
@@ -1103,6 +1143,9 @@ export default function HomePage() {
       if (hydrated) {
         setCodexEntitlement(hydrated);
       }
+    });
+    void import('@/utils/atelierProgress').then(({ loadAtelierProgress }) => {
+      setAtelierProgress(loadAtelierProgress());
     });
   }, []);
 
@@ -3285,6 +3328,8 @@ export default function HomePage() {
       padBridgeRef.current?.setLandmarkPinMode(false, null);
       padBridgeRef.current?.setLabTemplate({
         enabled: false,
+        imageDataUrl: null,
+        fillFullCanvas: false,
         labMode: null,
         turnaroundPanels: undefined,
         activeTurnaroundPanelId: undefined,
@@ -3301,6 +3346,10 @@ export default function HomePage() {
       setActiveGymSession(null);
       setActiveCodexSession(null);
       setActiveRouletteSession(null);
+      setActiveAtelierSession(null);
+      setActiveAtelierSpec(null);
+      pendingAtelierGesturesRef.current = null;
+      atelierStageKeyRef.current = '';
       pendingRouletteTrapAnglesRef.current = null;
       codexBeat3TrapSnapshotRef.current = null;
       setCodexReelSpec(null);
@@ -5123,6 +5172,580 @@ export default function HomePage() {
     [showToast]
   );
 
+  const stageAtelier3DReference = useCallback(
+    async (
+      session: AtelierSessionSpec,
+      stage: AtelierStageNumber,
+      options?: {
+        femaleComparison?: boolean;
+        stage6XRayBlend?: number;
+        exaggerationStyle?: AtelierExaggerationStyle;
+      }
+    ) => {
+      const { buildAtelierStage3DConfig } = await import(
+        '@/data/atelier/loomisAtelierCurriculum'
+      );
+      const cfg = buildAtelierStage3DConfig(session, stage, options);
+      const preset = getPosePreset(cfg.poseId);
+
+      const primaryFig: MannequinRecord = {
+        ...createInitialMannequin(cfg.primaryModelId),
+        finish: cfg.primaryFinish,
+        surfaceOpacity: cfg.primarySurfaceOpacity,
+        proportions: cfg.primaryProportions,
+        activePosePresetId: preset ? preset.id : cfg.poseId,
+        groundSnapEnabled: preset ? preset.groundSnap : true,
+        elevationY: preset && !preset.groundSnap ? preset.elevationY : 0,
+        muscleLayerEnabled: false,
+        planarHeadEnabled: false,
+        ...(cfg.primaryModelId === 'z-anatomy'
+          ? {
+              zAnatomy6Layers: buildZAnatomyPresetState(
+                cfg.zAnatomyPreset ?? 'prime-movers',
+                'functional'
+              ),
+            }
+          : {}),
+      };
+
+      const figs: MannequinRecord[] = [primaryFig];
+      if (cfg.secondaryModelId) {
+        figs.push({
+          ...createInitialMannequin(cfg.secondaryModelId),
+          id: 'figure-2',
+          name: 'Figure 2 (Écorché)',
+          locked: true,
+          spawnOffset: [0, 0, 0],
+          finish: cfg.secondaryFinish ?? 'classic',
+          surfaceOpacity: cfg.secondarySurfaceOpacity ?? 1,
+          activePosePresetId: primaryFig.activePosePresetId,
+          groundSnapEnabled: primaryFig.groundSnapEnabled,
+          elevationY: primaryFig.elevationY,
+          muscleLayerEnabled: false,
+          planarHeadEnabled: false,
+          ...(cfg.secondaryModelId === 'z-anatomy'
+            ? {
+                zAnatomy6Layers: buildZAnatomyPresetState(
+                  'full',
+                  'functional'
+                ),
+              }
+            : {}),
+        });
+      }
+
+      bridgesRef.current.clear();
+      poseByIdRef.current.clear();
+      setMannequins(figs);
+      setActiveMannequinId('figure-1');
+      setHistoryById({});
+      setStudioProps([]);
+      setSelectedPropId(null);
+
+      setKeyLight(
+        clampStudioLighting({
+          ...DEFAULT_STUDIO_LIGHTING,
+          ...LIGHTING_PRESETS.rembrandt,
+          presetId: 'rembrandt',
+          notanEnabled: false,
+        })
+      );
+      setControlMode('fk');
+      setJointsDisplay('hidden');
+      setGroundEnabled(true);
+      setGravityEnabled(false);
+      setActivePreset(cfg.cameraView);
+      setLensCurvature(0);
+      setShowPerspectiveGuides(false);
+      setShowHeadRuler(cfg.showHeadRuler);
+      setDrawing(DEFAULT_STUDIO_DRAWING);
+
+      const camSpec = CAMERA_PRESETS[cfg.cameraView];
+      const viewTarget: CameraViewState =
+        session.focusLandmark === 'head-neck' && stage !== 1 && stage !== 2
+          ? { position: [1.15, 1.55, 1.85], target: [0, 1.48, 0] }
+          : {
+              position: [...camSpec.position] as Vec3Tuple,
+              target: [...camSpec.target] as Vec3Tuple,
+            };
+
+      ignoreCameraRestUntilRef.current = Date.now() + 300;
+      if (cameraBridgeRef.current) {
+        cameraBridgeRef.current.setView(viewTarget, false);
+      } else {
+        pendingCameraRestoreRef.current = viewTarget;
+      }
+
+      pendingAtelierGesturesRef.current =
+        cfg.handGestureLeft || cfg.handGestureRight
+          ? { left: cfg.handGestureLeft, right: cfg.handGestureRight }
+          : null;
+
+      setSceneLoadId((prev) => prev + 1);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
+    },
+    []
+  );
+
+  // Apply optional hand gestures cleanly onto mounted Atelier figures
+  useEffect(() => {
+    if (!activeAtelierSession || !activeAtelierSpec) return;
+    const pending = pendingAtelierGesturesRef.current;
+    if (!pending) return;
+    const b1 = bridgesRef.current.get('figure-1');
+    if (!b1) return;
+    pendingAtelierGesturesRef.current = null;
+    if (pending.left) {
+      b1.applyHandGesture('l', pending.left);
+    }
+    if (pending.right) {
+      b1.applyHandGesture('r', pending.right);
+    }
+    const b2 = bridgesRef.current.get('figure-2');
+    if (b2) {
+      if (pending.left) b2.applyHandGesture('l', pending.left);
+      if (pending.right) b2.applyHandGesture('r', pending.right);
+    }
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+    );
+  }, [activeAtelierSession, activeAtelierSpec, bridgeReadyVersion, sceneLoadId]);
+
+  const saveCurrentAtelierStageToIdb = useCallback(async () => {
+    if (!activeAtelierSession || !activeAtelierSpec || !padBridgeRef.current) {
+      return;
+    }
+    if (
+      activeAtelierSession.mode !== 'trace' &&
+      activeAtelierSession.mode !== 'spread'
+    ) {
+      return;
+    }
+    const doc = padBridgeRef.current.serializeDocument();
+    if (doc.strokes.length === 0) return;
+    const { buildAtelierSheetKey, saveAtelierStageSnapshot } = await import(
+      '@/utils/atelierProgress'
+    );
+    const sz = padBridgeRef.current.getCanvasSize();
+    await saveAtelierStageSnapshot({
+      key: buildAtelierSheetKey(
+        activeAtelierSpec.id,
+        activeAtelierSession.stage
+      ),
+      sessionId: activeAtelierSpec.id,
+      stage: activeAtelierSession.stage,
+      updatedAt: Date.now(),
+      strokes: doc.strokes,
+      paperTone: doc.paperTone,
+      eyeScore: padBridgeRef.current.getLatestEyeScore(),
+      viewportAspect: sz.height > 0 ? sz.width / sz.height : 0.8,
+      underlayDataUrl: null,
+    });
+  }, [activeAtelierSession, activeAtelierSpec]);
+
+  const applyAtelierPadForState = useCallback(
+    async (
+      session: AtelierSessionSpec,
+      stage: AtelierStageNumber,
+      mode: AtelierMode
+    ) => {
+      if (mode === 'watch') {
+        setPadLayoutOverride(null);
+        padBridgeRef.current?.setXRayCheck({ active: false });
+        padBridgeRef.current?.setLabTemplate({
+          enabled: false,
+          imageDataUrl: null,
+          fillFullCanvas: false,
+        });
+        return;
+      }
+
+      if (mode === 'trace') {
+        setPadLayoutOverride('vellum');
+        setVellumInteraction('draw');
+        setVellumOpacity(0.32);
+      } else {
+        setPadLayoutOverride(viewport.isMobile ? 'stacked' : 'split');
+        setSplitRatio(0.5);
+        setLeftHandedFlip(false);
+        setVellumInteraction('draw');
+      }
+
+      const targetKey = `${session.id}:${stage}:${mode}`;
+      atelierStageKeyRef.current = targetKey;
+
+      const {
+        loadAtelierStageSnapshot,
+        loadPreviousStageOnionSkin,
+      } = await import('@/utils/atelierProgress');
+
+      const [savedSnap, prevUrl] = await Promise.all([
+        loadAtelierStageSnapshot(session.id, stage),
+        mode === 'spread' && stage > 1
+          ? loadPreviousStageOnionSkin(
+              session.id,
+              stage,
+              Math.max(360, Math.round(viewport.width * 0.5)),
+              Math.max(360, Math.round(viewport.height - 40))
+            )
+          : Promise.resolve(null),
+      ]);
+
+      if (atelierStageKeyRef.current !== targetKey) return;
+
+      const bridge = padBridgeRef.current;
+      if (!bridge) return;
+
+      bridge.resetZoom();
+      bridge.setXRayCheck({ active: false });
+      if (savedSnap && savedSnap.strokes.length > 0) {
+        const nextDoc = createEmptyPadDocument(
+          mode === 'spread' ? 'warm-newsprint' : savedSnap.paperTone,
+          'off'
+        );
+        nextDoc.strokes = savedSnap.strokes;
+        bridge.restoreDocument(nextDoc);
+      } else {
+        bridge.clearPad(true);
+        if (mode === 'spread') {
+          bridge.setPaperTone?.('warm-newsprint');
+        }
+      }
+
+      if (stage === 1 || stage === 2 || stage === 4) {
+        bridge.setTool('pencil');
+        bridge.setActiveLayer('construction');
+        bridge.setColor('#2E73B8');
+      } else if (stage === 5) {
+        bridge.setTool('pencil');
+        bridge.setActiveLayer('value');
+        bridge.setColor('#C85A3A');
+      } else {
+        bridge.setTool('ink');
+        bridge.setActiveLayer('ink');
+        bridge.setColor('#18181B');
+      }
+
+      bridge.setLabTemplate({
+        enabled: mode === 'spread' && Boolean(prevUrl),
+        title:
+          mode === 'spread' && prevUrl
+            ? `Stage ${stage - 1} Onion-Skin`
+            : undefined,
+        imageDataUrl: mode === 'spread' ? prevUrl : null,
+        opacity: 0.2,
+        fillFullCanvas: true,
+        labMode: null,
+      });
+    },
+    [viewport.height, viewport.isMobile, viewport.width]
+  );
+
+  const handleLaunchAtelierSession = useCallback(
+    async (
+      session: AtelierSessionSpec,
+      stage: AtelierStageNumber = 1,
+      mode: AtelierMode = 'watch'
+    ) => {
+      enterSandboxIfNeeded();
+      setActiveTutorialDrillId(null);
+      setActiveGymSession(null);
+      setActiveCodexSession(null);
+      setActiveRouletteSession(null);
+      setIsPoseLibraryOpen(false);
+      setIsPhotoToPoseOpen(false);
+      setIsSnapshotOpen(false);
+      setIsStudioHelpOpen(false);
+      setIsJointsPopoverOpen(false);
+      setActiveRightRailTab(null);
+      setIsSidebarOpen(false);
+      setIsHudMinimized(false);
+      setCodexDeskDrawerOpen(false);
+      setLeftHandedFlip(false);
+      setPadFlipHorizontal(false);
+      setToast(null);
+      handleCloseContextualPopover();
+
+      const nextState: AtelierActiveSessionState = {
+        sessionId: session.id,
+        stage,
+        mode,
+        scrubberProgress: 1,
+        isPlayingPen: false,
+        penSpeed: 1,
+        ghostPrevStage: false,
+        femaleComparison: false,
+        stage6XRayBlend: 35,
+        exaggerationStyle: session.defaultExaggerationStyle,
+      };
+      setActiveAtelierSpec(session);
+      setActiveAtelierSession(nextState);
+
+      const { saveAtelierProgress } = await import('@/utils/atelierProgress');
+      setAtelierProgress((prev) => {
+        const updated: AtelierProgressState = {
+          ...prev,
+          lastSessionId: session.id,
+          lastStage: stage,
+          lastMode: mode,
+        };
+        saveAtelierProgress(updated);
+        return updated;
+      });
+
+      await stageAtelier3DReference(session, stage, {
+        femaleComparison: nextState.femaleComparison,
+        stage6XRayBlend: nextState.stage6XRayBlend,
+        exaggerationStyle: nextState.exaggerationStyle,
+      });
+      await applyAtelierPadForState(session, stage, mode);
+    },
+    [
+      applyAtelierPadForState,
+      enterSandboxIfNeeded,
+      handleCloseContextualPopover,
+      stageAtelier3DReference,
+    ]
+  );
+
+  const handleAtelierSelectStage = useCallback(
+    async (nextStage: AtelierStageNumber) => {
+      if (!activeAtelierSession || !activeAtelierSpec) return;
+      await saveCurrentAtelierStageToIdb();
+      const nextState: AtelierActiveSessionState = {
+        ...activeAtelierSession,
+        stage: nextStage,
+        scrubberProgress: 1,
+        isPlayingPen: false,
+        ghostPrevStage: false,
+      };
+      setActiveAtelierSession(nextState);
+      await stageAtelier3DReference(activeAtelierSpec, nextStage, {
+        femaleComparison: nextState.femaleComparison,
+        stage6XRayBlend: nextState.stage6XRayBlend,
+        exaggerationStyle: nextState.exaggerationStyle,
+      });
+      await applyAtelierPadForState(
+        activeAtelierSpec,
+        nextStage,
+        nextState.mode
+      );
+    },
+    [
+      activeAtelierSession,
+      activeAtelierSpec,
+      applyAtelierPadForState,
+      saveCurrentAtelierStageToIdb,
+      stageAtelier3DReference,
+    ]
+  );
+
+  const handleAtelierSelectMode = useCallback(
+    async (nextMode: AtelierMode) => {
+      if (!activeAtelierSession || !activeAtelierSpec) return;
+      if (activeAtelierSession.mode === nextMode) return;
+      await saveCurrentAtelierStageToIdb();
+      setActiveAtelierSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              mode: nextMode,
+              isPlayingPen: false,
+            }
+          : null
+      );
+      await applyAtelierPadForState(
+        activeAtelierSpec,
+        activeAtelierSession.stage,
+        nextMode
+      );
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
+    },
+    [
+      activeAtelierSession,
+      activeAtelierSpec,
+      applyAtelierPadForState,
+      saveCurrentAtelierStageToIdb,
+    ]
+  );
+
+  const handleAtelierStage6Blend = useCallback(
+    (pct: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      setActiveAtelierSession((prev) =>
+        prev ? { ...prev, stage6XRayBlend: clamped } : null
+      );
+      const nextOp = Number(Math.max(0.05, 1 - clamped / 100).toFixed(2));
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === 'figure-1' ? { ...m, surfaceOpacity: nextOp } : m
+        )
+      );
+    },
+    []
+  );
+
+  const handleAtelierExaggerationStyle = useCallback(
+    async (exStyle: AtelierExaggerationStyle) => {
+      if (!activeAtelierSession || !activeAtelierSpec) return;
+      setActiveAtelierSession((prev) =>
+        prev ? { ...prev, exaggerationStyle: exStyle } : null
+      );
+      const { buildAtelierStage3DConfig } = await import(
+        '@/data/atelier/loomisAtelierCurriculum'
+      );
+      const cfg = buildAtelierStage3DConfig(
+        activeAtelierSpec,
+        activeAtelierSession.stage,
+        {
+          femaleComparison: activeAtelierSession.femaleComparison,
+          stage6XRayBlend: activeAtelierSession.stage6XRayBlend,
+          exaggerationStyle: exStyle,
+        }
+      );
+      setMannequins((prev) =>
+        prev.map((m) =>
+          m.id === 'figure-1' ? { ...m, proportions: cfg.primaryProportions } : m
+        )
+      );
+      bridgesRef.current
+        .get('figure-1')
+        ?.syncProportions(cfg.primaryProportions, false);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
+    },
+    [activeAtelierSession, activeAtelierSpec]
+  );
+
+  const handleAtelierSaveSheet = useCallback(async () => {
+    if (!activeAtelierSession || !activeAtelierSpec) return;
+    await saveCurrentAtelierStageToIdb();
+    const doc =
+      padBridgeRef.current?.serializeDocument() ??
+      createEmptyPadDocument('warm-newsprint', 'off');
+    const snap = snapshotBridgeRef.current?.captureDataUrl({
+      transparent: true,
+      scale: 1,
+    });
+    const thumb = await padBridgeRef.current?.captureThumbnailDataUrl(
+      480,
+      snap?.dataUrl ?? null
+    );
+    await savePadStudy({
+      id: `atelier-${activeAtelierSpec.id}-s${activeAtelierSession.stage}-${Date.now()}`,
+      title: `Atelier S${String(activeAtelierSpec.number).padStart(2, '0')} · Stg ${activeAtelierSession.stage}: ${activeAtelierSpec.title}`,
+      createdAt: Date.now(),
+      posePresetId: activeAtelierSpec.poseId,
+      moduleId: `${activeAtelierSpec.id}:stage-${activeAtelierSession.stage}`,
+      sourceKind: 'codex',
+      thumbnailDataUrl: thumb ?? snap?.dataUrl ?? null,
+      eyeScore: padBridgeRef.current?.getLatestEyeScore() ?? null,
+      document: doc,
+    });
+    const { recordAtelierStageComplete } = await import('@/utils/atelierProgress');
+    setAtelierProgress((prev) =>
+      recordAtelierStageComplete(
+        prev,
+        activeAtelierSpec.id,
+        activeAtelierSession.stage
+      )
+    );
+    setStudyRefreshToken((p) => p + 1);
+    showToast('Saved Atelier sheet to Codex Studies', 'success');
+  }, [
+    activeAtelierSession,
+    activeAtelierSpec,
+    saveCurrentAtelierStageToIdb,
+    showToast,
+  ]);
+
+  const handleAtelierShareCard = useCallback(async () => {
+    if (!activeAtelierSession || !activeAtelierSpec) return;
+    const studioPaneEl = document.querySelector(
+      '[data-testid="studio-3d-pane"]'
+    ) as HTMLElement | null;
+    const rect = studioPaneEl?.getBoundingClientRect();
+    const stageWidth = Math.max(
+      120,
+      Math.round(rect?.width ?? viewport.width)
+    );
+    const stageHeight = Math.max(
+      120,
+      Math.round(rect?.height ?? viewport.height)
+    );
+    const primarySnap = snapshotBridgeRef.current?.captureDataUrl({
+      transparent: true,
+      scale: 2,
+    });
+    if (!primarySnap?.dataUrl) {
+      showToast('3D snapshot unavailable yet', 'error');
+      return;
+    }
+    const { captureAlignedPadSketchDataUrl } = await import(
+      '@/utils/studyReelCardExporter'
+    );
+    const vellumSketchUrl = captureAlignedPadSketchDataUrl(
+      padBridgeRef.current,
+      studioPaneEl,
+      padFlipHorizontal
+    );
+    const prompt = activeAtelierSpec.stagePrompts[activeAtelierSession.stage];
+    setShareCardPayload({
+      title: `Atelier S${String(activeAtelierSpec.number).padStart(2, '0')} · ${activeAtelierSpec.title}`,
+      specTag: `STAGE 0${activeAtelierSession.stage}/07 · ${prompt.focusAnchor}`,
+      eyeScore: padBridgeRef.current?.getLatestEyeScore() ?? null,
+      guruRule: prompt.coachPrompt,
+      stageWidth,
+      stageHeight,
+      primarySnapshotUrl: primarySnap.dataUrl,
+      vellumSketchUrl,
+      defaultLayout: 'composite-redline',
+      slug: `${activeAtelierSpec.id}-stage-${activeAtelierSession.stage}`,
+    });
+    setIsShareCardOpen(true);
+  }, [
+    activeAtelierSession,
+    activeAtelierSpec,
+    padFlipHorizontal,
+    showToast,
+    viewport.height,
+    viewport.width,
+  ]);
+
+  const handleAtelierNextStageOrFinish = useCallback(async () => {
+    if (!activeAtelierSession || !activeAtelierSpec) return;
+    await saveCurrentAtelierStageToIdb();
+    const { recordAtelierStageComplete } = await import('@/utils/atelierProgress');
+    setAtelierProgress((prev) =>
+      recordAtelierStageComplete(
+        prev,
+        activeAtelierSpec.id,
+        activeAtelierSession.stage
+      )
+    );
+    if (activeAtelierSession.stage < 7) {
+      const nextStage = (activeAtelierSession.stage + 1) as AtelierStageNumber;
+      await handleAtelierSelectStage(nextStage);
+    } else {
+      setCodexSubTab('atelier');
+      exitSandboxAndRestore(
+        `Session ${String(activeAtelierSpec.number).padStart(2, '0')} complete!`,
+        'codex'
+      );
+    }
+  }, [
+    activeAtelierSession,
+    activeAtelierSpec,
+    exitSandboxAndRestore,
+    handleAtelierSelectStage,
+    saveCurrentAtelierStageToIdb,
+  ]);
+
   const handleNextTutorialDrill = useCallback(() => {
     if (!activeTutorialDrillId) return;
     const nextDrill = getNextTutorialDrill(activeTutorialDrillId);
@@ -6122,28 +6745,43 @@ export default function HomePage() {
   const isRouletteActive = activeRouletteSession !== null;
   const isRouletteDrawActive =
     isRouletteActive && activeRouletteSession.beat === 'draw';
+  const isAtelierActive =
+    activeAtelierSession !== null && activeAtelierSpec !== null;
+  const isAtelierPadActive =
+    isAtelierActive &&
+    (activeAtelierSession.mode === 'trace' ||
+      activeAtelierSession.mode === 'spread');
   const showPadWorkspace =
-    inPadTier || isGymPadActive || isCodexPadActive || isRouletteDrawActive;
+    inPadTier ||
+    isGymPadActive ||
+    isCodexPadActive ||
+    isRouletteDrawActive ||
+    isAtelierPadActive;
   const inPadVellum = showPadWorkspace && effectivePadLayout === 'vellum';
   const containStudioInPane =
     showPadWorkspace ||
     isCodexStudioOnly ||
     isCodexLearnActive ||
-    isRouletteActive;
+    isRouletteActive ||
+    isAtelierActive;
   const padHeaderHeightPx = viewport.isMobile ? 76 : 44;
   const gymHudHeightPx = viewport.isMobile ? 96 : 58;
   const rouletteHudHeightPx = 36;
-  const activePadTopOffsetPx = isRouletteActive
-    ? rouletteHudHeightPx
-    : isGymPadActive
-      ? gymHudHeightPx
-      : isCodexPracticeActive && isCodexPadActive
-        ? padHeaderHeightPx + codexBarHeightPx
-        : isCodexLearnActive || isCodexStudioOnly
-          ? codexBarHeightPx
-          : showPadWorkspace
-            ? padHeaderHeightPx
-            : 0;
+  const atelierHudHeightPx =
+    isAtelierActive && viewport.isMobile && isAtelierPadActive ? 76 : 40;
+  const activePadTopOffsetPx = isAtelierActive
+    ? atelierHudHeightPx
+    : isRouletteActive
+      ? rouletteHudHeightPx
+      : isGymPadActive
+        ? gymHudHeightPx
+        : isCodexPracticeActive && isCodexPadActive
+          ? padHeaderHeightPx + codexBarHeightPx
+          : isCodexLearnActive || isCodexStudioOnly
+            ? codexBarHeightPx
+            : showPadWorkspace
+              ? padHeaderHeightPx
+              : 0;
   const studioModeBarOffsetPx = 0;
   const vellumRightToolstripInsetPx = 0;
   const dockBottomOffsetPx = inPadVellum
@@ -6237,6 +6875,15 @@ export default function HomePage() {
     effectivePadLayout === 'split'
       ? Math.max(120, Math.round(viewport.width * splitRatio))
       : viewport.width;
+  const studioPaneLeft =
+    containStudioInPane &&
+    !isCodexLearnActive &&
+    !isRouletteActive &&
+    showPadWorkspace &&
+    effectivePadLayout === 'split' &&
+    leftHandedFlip
+      ? Math.max(0, viewport.width - studioPaneWidth)
+      : 0;
   const studioPaneHeight =
     !isCodexLearnActive &&
     !isRouletteActive &&
@@ -6349,8 +6996,11 @@ export default function HomePage() {
               : undefined
         }
       />
-      {!showPadWorkspace && !isCodexLabActive && !isRouletteActive && (
-        <WorkspaceModeBar
+      {!showPadWorkspace &&
+        !isCodexLabActive &&
+        !isRouletteActive &&
+        !isAtelierActive && (
+          <WorkspaceModeBar
           tier={workspaceTier}
           onSelectTier={handleSelectWorkspaceTier}
           studioTheme={studioTheme}
@@ -6429,7 +7079,8 @@ export default function HomePage() {
       {workspaceTier === 'codex' &&
         !activeGymSession &&
         !isCodexLabActive &&
-        !isRouletteActive && (
+        !isRouletteActive &&
+        !isAtelierActive && (
           <CodexWorkspace
             studioTheme={studioTheme}
             isCompact={viewport.isMobile}
@@ -6441,8 +7092,12 @@ export default function HomePage() {
             studyRefreshToken={studyRefreshToken}
             entitlement={codexEntitlement}
             progress={codexProgress}
+            atelierProgress={atelierProgress}
             languageMode={codexPrefs.languageMode}
             onChangeLanguageMode={handleChangeCodexLanguageMode}
+            onLaunchAtelierSession={(session, stage, mode) =>
+              void handleLaunchAtelierSession(session, stage, mode)
+            }
             onLaunchChapter={(chapter, initialMode) =>
               launchCodexWorkspaceSession(chapter, null, undefined, initialMode)
             }
@@ -6598,6 +7253,153 @@ export default function HomePage() {
           onExit={() =>
             exitSandboxAndRestore('Returned to Living Machine Codex', 'codex')
           }
+        />
+      )}
+      {isAtelierActive &&
+        activeAtelierSession &&
+        activeAtelierSpec &&
+        (activeAtelierSession.mode === 'watch' || showAtelierGuideInDraw) && (
+          <HumanDraftsmanOverlay
+            poseBridge={
+              bridgesRef.current.get('figure-1') ??
+              bridgesRef.current.get(activeMannequin.id) ??
+              null
+            }
+            viewportLeft={studioPaneLeft}
+            viewportTop={activePadTopOffsetPx}
+            viewportWidth={studioPaneWidth}
+            viewportHeight={studioPaneHeight}
+            cameraRestSeq={cameraRestSeq}
+            revisionKey={`${activeAtelierSpec.id}:${activeAtelierSession.stage}:${activeAtelierSession.femaleComparison ? 1 : 0}:${activeAtelierSession.exaggerationStyle}:${sceneLoadId}:${bridgeReadyVersion}:${poseCommitVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`}
+            stage={activeAtelierSession.stage}
+            focusLandmark={activeAtelierSpec.focusLandmark}
+            studioTheme={studioTheme}
+            scrubberProgress={activeAtelierSession.scrubberProgress}
+            ghostPrevStage={activeAtelierSession.ghostPrevStage}
+            femaleComparison={activeAtelierSession.femaleComparison}
+            exaggerationStyle={activeAtelierSession.exaggerationStyle}
+            flipHorizontal={showPadWorkspace && padFlipHorizontal}
+            coachCallout={
+              activeAtelierSession.mode === 'watch'
+                ? {
+                    text: activeAtelierSpec.stagePrompts[
+                      activeAtelierSession.stage
+                    ].coachPrompt,
+                    stageLabel: `STAGE 0${activeAtelierSession.stage}`,
+                    focusAnchor:
+                      activeAtelierSpec.stagePrompts[
+                        activeAtelierSession.stage
+                      ].focusAnchor,
+                  }
+                : null
+            }
+          />
+        )}
+      {isAtelierActive && activeAtelierSession && activeAtelierSpec && (
+        <AtelierSessionPlayer
+          session={activeAtelierSpec}
+          state={activeAtelierSession}
+          completedStages={
+            atelierProgress.completedStages[activeAtelierSpec.id] ?? []
+          }
+          studioTheme={studioTheme}
+          isCompact={viewport.isMobile}
+          showGuideInDraw={showAtelierGuideInDraw}
+          onSelectStage={(st) => void handleAtelierSelectStage(st)}
+          onSelectMode={(m) => void handleAtelierSelectMode(m)}
+          onChangeScrubber={(val) =>
+            setActiveAtelierSession((prev) =>
+              prev ? { ...prev, scrubberProgress: val } : null
+            )
+          }
+          onTogglePlayPen={() =>
+            setActiveAtelierSession((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    scrubberProgress:
+                      !prev.isPlayingPen && prev.scrubberProgress >= 0.99
+                        ? 0
+                        : prev.scrubberProgress,
+                    isPlayingPen: !prev.isPlayingPen,
+                  }
+                : null
+            )
+          }
+          onCyclePenSpeed={() =>
+            setActiveAtelierSession((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    penSpeed:
+                      prev.penSpeed === 1 ? 2 : prev.penSpeed === 2 ? 0.5 : 1,
+                  }
+                : null
+            )
+          }
+          onToggleGhostPrev={() =>
+            setActiveAtelierSession((prev) =>
+              prev ? { ...prev, ghostPrevStage: !prev.ghostPrevStage } : null
+            )
+          }
+          onToggleFemaleComparison={() => {
+            if (!activeAtelierSession || !activeAtelierSpec) return;
+            const nextFem = !activeAtelierSession.femaleComparison;
+            setActiveAtelierSession((prev) =>
+              prev ? { ...prev, femaleComparison: nextFem } : null
+            );
+            void stageAtelier3DReference(
+              activeAtelierSpec,
+              activeAtelierSession.stage,
+              {
+                femaleComparison: nextFem,
+                stage6XRayBlend: activeAtelierSession.stage6XRayBlend,
+                exaggerationStyle: activeAtelierSession.exaggerationStyle,
+              }
+            );
+          }}
+          onChangeStage6Blend={handleAtelierStage6Blend}
+          onSelectExaggerationStyle={(style) =>
+            void handleAtelierExaggerationStyle(style)
+          }
+          onToggleGuideInDraw={() => setShowAtelierGuideInDraw((p) => !p)}
+          onTriggerPadXRay={() => {
+            if (activeAtelierSession.mode === 'trace') {
+              toggleVellumXRayFlash(!vellumXRayActive);
+            } else {
+              padBridgeRef.current?.setXRayCheck({
+                active: true,
+                source: 'skeleton',
+              });
+            }
+          }}
+          onTriggerScoreEye={() => {
+            void padBridgeRef.current?.scoreEyeNow?.();
+          }}
+          onSaveSheet={() => void handleAtelierSaveSheet()}
+          onExportShareCard={() => void handleAtelierShareCard()}
+          onFlipPages={() => {
+            if (viewport.isMobile) {
+              setPadLayoutOverride((prev) =>
+                prev === 'vellum' ? 'stacked' : 'vellum'
+              );
+            } else {
+              setLeftHandedFlip((p) => !p);
+            }
+          }}
+          onNextStageOrFinish={() => void handleAtelierNextStageOrFinish()}
+          onReturnToHub={() => {
+            void saveCurrentAtelierStageToIdb().then(() => {
+              setCodexSubTab('atelier');
+              exitSandboxAndRestore(undefined, 'codex');
+            });
+          }}
+          onExit={() => {
+            void saveCurrentAtelierStageToIdb().then(() => {
+              setCodexSubTab('atelier');
+              exitSandboxAndRestore('Returned to Atelier Hub', 'codex');
+            });
+          }}
         />
       )}
       <ShareStudyCardModal
@@ -6776,7 +7578,8 @@ export default function HomePage() {
               isGestureGymActive ||
               vellumDrawLocked3D ||
               isCodexLearnActive ||
-              isRouletteActive
+              isRouletteActive ||
+              isAtelierActive
                 ? 'hidden'
                 : jointsDisplay
             }
@@ -6929,7 +7732,7 @@ export default function HomePage() {
             )}
         </div>
 
-        {!isCodexLearnActive && !isRouletteActive && (
+        {!isCodexLearnActive && !isRouletteActive && !isAtelierActive && (
           <>
           <FloatingSidebar
           studioTheme={studioTheme}
@@ -7051,7 +7854,7 @@ export default function HomePage() {
         />
           </>
         )}
-        {!isCodexLearnActive && !isRouletteActive && (
+        {!isCodexLearnActive && !isRouletteActive && !isAtelierActive && (
           <StudioDock
             studioTheme={studioTheme}
             jointsDisplay={jointsDisplay}
@@ -7139,13 +7942,17 @@ export default function HomePage() {
         headerHeightPx={padHeaderHeightPx}
         topOffsetPx={activePadTopOffsetPx}
         hideTopHeader={
-          isGymPadActive || isCodexBeat5DrawActive || isRouletteDrawActive
+          isGymPadActive ||
+          isCodexBeat5DrawActive ||
+          isRouletteDrawActive ||
+          isAtelierPadActive
         }
         pauseAutosave={
           activeTutorialDrillId !== null ||
           isGymPadActive ||
           isCodexPadActive ||
-          isRouletteDrawActive
+          isRouletteDrawActive ||
+          isAtelierPadActive
         }
         canvasOverlayNode={
           activeCodexSession && isCodexPracticeActive && isCodexPadActive ? (

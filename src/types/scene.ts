@@ -382,6 +382,7 @@ export interface MannequinRecord {
   planarHeadEnabled?: boolean;
   muscleLayerEnabled?: boolean;
   muscleOpacity?: number;
+  surfaceOpacity?: number;
   zAnatomyLayers?: ZAnatomyLayerState;
   zAnatomy6Layers?: ZAnatomy6LayerState;
   initialSnapshot?: PoseSnapshot;

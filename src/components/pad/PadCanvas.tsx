@@ -361,12 +361,16 @@ export function PadCanvas({
         labImageRef.current.img.naturalWidth > 0
       ) {
         const img = labImageRef.current.img;
-        const fit = Math.min(cssW / img.naturalWidth, cssH / img.naturalHeight);
-        const dw = img.naturalWidth * fit * 0.85;
-        const dh = img.naturalHeight * fit * 0.85;
         ctx.save();
         ctx.globalAlpha = labOp;
-        ctx.drawImage(img, (cssW - dw) * 0.5, (cssH - dh) * 0.5, dw, dh);
+        if (curLab.fillFullCanvas) {
+          ctx.drawImage(img, 0, 0, cssW, cssH);
+        } else {
+          const fit = Math.min(cssW / img.naturalWidth, cssH / img.naturalHeight);
+          const dw = img.naturalWidth * fit * 0.85;
+          const dh = img.naturalHeight * fit * 0.85;
+          ctx.drawImage(img, (cssW - dw) * 0.5, (cssH - dh) * 0.5, dw, dh);
+        }
         ctx.restore();
       } else if (curLab.labMode) {
         ctx.save();

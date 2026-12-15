@@ -89,5 +89,6 @@ export interface PoseBridge {
     screenX: number;
     screenY: number;
     visible: boolean;
+    depth?: number;
   }>;
 }

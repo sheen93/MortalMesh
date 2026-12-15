@@ -765,11 +765,19 @@ function MannequinInstance({
       !useToon &&
       drawing.constructiveMode === 'overlay' &&
       drawing.drawingStyle === 'off';
+    const surfaceOpacity =
+      typeof record.surfaceOpacity === 'number' &&
+      Number.isFinite(record.surfaceOpacity)
+        ? Math.max(0, Math.min(1, record.surfaceOpacity))
+        : 1;
+    const isSurfaceHidden = isConstructiveOnly || surfaceOpacity <= 0.005;
+    const isSurfaceTranslucent = surfaceOpacity < 0.995;
 
     for (const entry of instance.meshEntries) {
-      entry.mesh.visible = !isConstructiveOnly;
+      entry.mesh.visible = !isSurfaceHidden;
+      entry.mesh.renderOrder = isSurfaceTranslucent ? 4 : 0;
       if (useGhost) {
-        entry.ghostMaterial.opacity = 0.28;
+        entry.ghostMaterial.opacity = 0.28 * surfaceOpacity;
         entry.ghostMaterial.color.set(
           studioTheme === 'light' ? '#D1D5DB' : '#E5E7EB'
         );
@@ -777,9 +785,27 @@ function MannequinInstance({
       } else if (useToon) {
         entry.toonMaterial.color.set(palette.figureColor);
         entry.toonMaterial.gradientMap = notanGradientTex;
+        entry.toonMaterial.transparent = isSurfaceTranslucent;
+        entry.toonMaterial.opacity = surfaceOpacity;
+        entry.toonMaterial.depthWrite = !isSurfaceTranslucent;
         entry.toonMaterial.needsUpdate = true;
         entry.mesh.material = entry.toonMaterial;
       } else {
+        const mats = Array.isArray(entry.standardMaterial)
+          ? entry.standardMaterial
+          : [entry.standardMaterial];
+        for (const m of mats) {
+          if (
+            m.transparent !== isSurfaceTranslucent ||
+            Math.abs(m.opacity - surfaceOpacity) > 0.005 ||
+            m.depthWrite !== !isSurfaceTranslucent
+          ) {
+            m.transparent = isSurfaceTranslucent;
+            m.opacity = surfaceOpacity;
+            m.depthWrite = !isSurfaceTranslucent;
+            m.needsUpdate = true;
+          }
+        }
         entry.mesh.material = entry.standardMaterial;
       }
     }
@@ -788,6 +814,7 @@ function MannequinInstance({
     notanEnabled,
     drawing.drawingStyle,
     drawing.constructiveMode,
+    record.surfaceOpacity,
     record.zAnatomy6Layers,
     record.zAnatomyLayers,
     template.modelId,
@@ -2022,11 +2049,13 @@ function MannequinInstance({
         const rawNx = finite ? proj.screenX / w : 0.5;
         const screenX = flipHorizontal ? 1 - rawNx : rawNx;
         const screenY = finite ? proj.screenY / h : 0.5;
+        const depth = finite ? round2(tmp.distanceTo(camera.position)) : 99;
         return {
           id: pt.id,
           screenX: Number.isFinite(screenX) ? round2(screenX * 1000) / 1000 : 0.5,
           screenY: Number.isFinite(screenY) ? round2(screenY * 1000) / 1000 : 0.5,
           visible: finite,
+          depth,
         };
       });
     },

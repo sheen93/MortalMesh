@@ -2,6 +2,7 @@ import type {
   PadDocumentV1,
   PadLayerId,
   PadLayoutMode,
+  PadPaperTone,
   PadStrokeTelemetry,
   PadTimelapseOptions,
   PadToolId,
@@ -30,6 +31,7 @@ export interface PadLabTemplateConfig {
   guideType?: 'loomis-head' | 'ribcage-pelvis' | 'axis-cross' | 'proportion-grid' | 'custom';
   opacity?: number;
   imageDataUrl?: string | null;
+  fillFullCanvas?: boolean;
   labMode?: CodexLabTemplateId | null;
   turnaroundPanels?: CodexTurnaroundPanelSpec[];
   activeTurnaroundPanelId?: string | null;
@@ -45,6 +47,7 @@ export interface PadLabTemplateConfig {
 export interface PadBridge {
   setTool: (tool: PadToolId) => void;
   setColor: (hex: string) => void;
+  setPaperTone?: (tone: PadPaperTone) => void;
   setActiveLayer: (layerId: PadLayerId) => void;
   setLayerVisibility: (layerId: PadLayerId, visible: boolean) => void;
   setLayoutMode: (mode: PadLayoutMode) => void;

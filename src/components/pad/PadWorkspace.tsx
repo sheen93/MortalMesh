@@ -769,6 +769,12 @@ export function PadWorkspace({
       setTool: handleBridgeSetTool,
       setColor: (hex) =>
         setToolColors((prev) => ({ ...prev, [toolRef.current]: hex })),
+      setPaperTone: (paperTone) =>
+        setDoc((prev) =>
+          prev.paperTone === paperTone
+            ? prev
+            : { ...prev, updatedAt: Date.now(), paperTone }
+        ),
       setActiveLayer: (layerId) => {
         if (layerId !== activeLayerRef.current) {
           activeLayerRef.current = layerId;
