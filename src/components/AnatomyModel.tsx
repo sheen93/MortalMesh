@@ -79,6 +79,7 @@ import {
   createArchivalIvoryBoneMaterial,
   createWarmGessoMaterial,
 } from '@/lib/atelier/atelierPaperShaders';
+import type { AtelierPaperThemeId } from '@/types/atelier';
 import type { CodexVisualConfig } from '@/types/codex';
 import type { StudioDrawingConfig } from '@/types/drawing';
 import { computeConstructiveFigureData } from '@/utils/constructiveGeometry';
@@ -192,6 +193,8 @@ interface AnatomyModelProps {
   activeMannequinId: string;
   sceneLoadId: number;
   studioTheme: StudioThemeId;
+  atelierPaperActive?: boolean;
+  atelierPaperTheme?: AtelierPaperThemeId;
   jointsDisplay: JointsDisplayMode;
   controlMode: PoseControlMode;
   jointLimitsEnabled: boolean;
@@ -247,6 +250,8 @@ interface MannequinInstanceProps {
   isActive: boolean;
   dragGuardRef: MutableRefObject<DragGuardState>;
   studioTheme: StudioThemeId;
+  atelierPaperActive?: boolean;
+  atelierPaperTheme?: AtelierPaperThemeId;
   jointsDisplay: JointsDisplayMode;
   controlMode: PoseControlMode;
   jointLimitsEnabled: boolean;
@@ -393,6 +398,8 @@ function MannequinInstance({
   isActive,
   dragGuardRef,
   studioTheme,
+  atelierPaperActive = false,
+  atelierPaperTheme = 'warm-vellum',
   jointsDisplay,
   controlMode,
   jointLimitsEnabled,
@@ -814,7 +821,8 @@ function MannequinInstance({
         instance.atelierGessoMat.needsUpdate = true;
       }
       instance.atelierGessoMat.opacity = surfaceOpacity;
-      instance.atelierGessoMat.depthWrite = true;
+      instance.atelierGessoMat.depthWrite =
+        !isSurfaceTranslucent || surfaceOpacity >= 0.6;
     } else if (atelierShader === 'clay-heroic') {
       if (instance.atelierClayHeroicMat.transparent !== isSurfaceTranslucent) {
         instance.atelierClayHeroicMat.transparent = isSurfaceTranslucent;
@@ -3881,6 +3889,8 @@ function MannequinInstance({
         visible={record.visible}
         drawing={drawing}
         studioTheme={studioTheme}
+        atelierPaperActive={atelierPaperActive}
+        atelierPaperTheme={atelierPaperTheme}
         codexVisual={codexVisual}
         cameraRestSeq={cameraRestSeq}
       />
@@ -3990,6 +4000,8 @@ export function AnatomyModel({
   activeMannequinId,
   sceneLoadId,
   studioTheme,
+  atelierPaperActive = false,
+  atelierPaperTheme = 'warm-vellum',
   jointsDisplay,
   controlMode,
   jointLimitsEnabled,
@@ -4185,6 +4197,8 @@ export function AnatomyModel({
             isActive={record.id === activeMannequinId}
             dragGuardRef={dragGuardRef}
             studioTheme={studioTheme}
+            atelierPaperActive={atelierPaperActive}
+            atelierPaperTheme={atelierPaperTheme}
             jointsDisplay={jointsDisplay}
             controlMode={controlMode}
             jointLimitsEnabled={jointLimitsEnabled}

@@ -198,12 +198,12 @@ export function createWarmGessoMaterial(
 export function createArchivalClayHeroicMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     name: 'AtelierClayHeroic',
-    color: new THREE.Color('#DEC7A8'),
-    roughness: 0.64,
-    metalness: 0.02,
+    color: new THREE.Color('#E4CFB2'),
+    roughness: 0.62,
+    metalness: 0.0,
     vertexColors: false,
   });
-  mat.customProgramCacheKey = () => 'mortal-mesh-atelier-clay-heroic-v2';
+  mat.customProgramCacheKey = () => 'mortal-mesh-atelier-clay-heroic-v3';
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
@@ -211,9 +211,11 @@ export function createArchivalClayHeroicMaterial(): THREE.MeshStandardMaterial {
       vec3 clayNorm = normalize(normal);
       vec3 clayView = normalize(vViewPosition);
       float clayNdv = clamp(abs(dot(clayNorm, clayView)), 0.0, 1.0);
-      float clayFw = max(fwidth(clayNdv), 0.018);
-      float clayRim = 1.0 - smoothstep(0.16 - clayFw, 0.16 + clayFw, clayNdv);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.290, 0.220, 0.157), clayRim * 0.26);
+      float clayShadowMix = (1.0 - smoothstep(0.28, 0.76, clayNdv)) * 0.34;
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.722, 0.608, 0.478), clayShadowMix);
+      float clayFw = max(fwidth(clayNdv), 0.015);
+      float clayRim = 1.0 - smoothstep(0.21 - clayFw, 0.21 + clayFw, clayNdv);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.133, 0.102, 0.078), clayRim * 0.72);
       #include <dithering_fragment>
       `
     );

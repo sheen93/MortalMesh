@@ -273,6 +273,9 @@ export interface HumanDraftsmanStroke {
   arrowHeadD?: string;
   text?: string;
   textPos?: { x: number; y: number };
+  textAnchor?: 'start' | 'end' | 'middle';
+  fontSize?: number;
+  pinPt?: { x: number; y: number; r?: number; fill?: string };
   layer: 'underdrawing' | 'structure' | 'muscle' | 'callout';
   t0: number;
   t1: number;

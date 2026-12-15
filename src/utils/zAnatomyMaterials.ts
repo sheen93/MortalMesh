@@ -219,8 +219,9 @@ export function syncZAnatomyMeshAppearance({
       } else {
         const clayColor = new THREE.Color('#DFCBB0');
         const funcColor = new THREE.Color(functionalSpec.colorHex);
-        stdMat.color.copy(clayColor).lerp(funcColor, t);
-        stdMat.roughness = 0.68 + (functionalSpec.roughness - 0.68) * t;
+        stdMat.color.copy(funcColor).lerp(clayColor, t);
+        stdMat.roughness =
+          functionalSpec.roughness + (0.68 - functionalSpec.roughness) * t;
       }
     } else {
       stdMat.color.set(spec.colorHex);

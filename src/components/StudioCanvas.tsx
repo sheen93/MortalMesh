@@ -1008,6 +1008,7 @@ interface StageReferenceProps {
   studioTheme: StudioThemeId;
   theme: StudioThemeSpec;
   atelierPaperActive?: boolean;
+  atelierPaperTheme?: AtelierPaperThemeId;
   floorGroupRef: RefObject<THREE.Group>;
   jointsDisplay: JointsDisplayMode;
   controlMode: PoseControlMode;
@@ -1079,6 +1080,7 @@ const StageReference = memo(function StageReference({
   studioTheme,
   theme,
   atelierPaperActive = false,
+  atelierPaperTheme = 'warm-vellum',
   floorGroupRef,
   jointsDisplay,
   controlMode,
@@ -1150,6 +1152,8 @@ const StageReference = memo(function StageReference({
         activeMannequinId={activeMannequinId}
         sceneLoadId={sceneLoadId}
         studioTheme={studioTheme}
+        atelierPaperActive={atelierPaperActive}
+        atelierPaperTheme={atelierPaperTheme}
         jointsDisplay={jointsDisplay}
         controlMode={controlMode}
         jointLimitsEnabled={jointLimitsEnabled}
@@ -1530,6 +1534,7 @@ export function StudioCanvas({
             studioTheme={studioTheme}
             theme={theme}
             atelierPaperActive={atelierPaperActive}
+            atelierPaperTheme={atelierPaperTheme}
             floorGroupRef={floorGroupRef}
             jointsDisplay={jointsDisplay}
             controlMode={controlMode}

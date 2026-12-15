@@ -12,6 +12,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { RigAdapter } from '@/rig/rigAdapter';
 import type { FigureProportions, StudioThemeId } from '@/types/anatomy';
+import type { AtelierPaperThemeId } from '@/types/atelier';
 import type { CodexVisualConfig } from '@/types/codex';
 import {
   effectiveShowLandmarks,
@@ -43,6 +44,8 @@ interface ConstructiveOverlayProps {
   visible: boolean;
   drawing: StudioDrawingConfig;
   studioTheme: StudioThemeId;
+  atelierPaperActive?: boolean;
+  atelierPaperTheme?: AtelierPaperThemeId;
   codexVisual?: CodexVisualConfig;
   cameraRestSeq?: number;
 }
@@ -237,6 +240,8 @@ const DEPTH_COLOR_FAR = new THREE.Color('#2563EB');
 const DEPTH_COLOR_WORK = new THREE.Color();
 const CONTOUR_DEFAULT_DARK = new THREE.Color('#38BDF8');
 const CONTOUR_DEFAULT_LIGHT = new THREE.Color('#1D4ED8');
+const ATELIER_CONTOUR_LIGHT = new THREE.Color('#245E9E');
+const ATELIER_CONTOUR_SLATE = new THREE.Color('#5CA5EB');
 const SPINE_OCHRE = new THREE.Color('#D97706');
 const SPINE_COBALT = new THREE.Color('#2563EB');
 const SPINE_EMERALD = new THREE.Color('#10B981');
@@ -254,6 +259,8 @@ export const ConstructiveOverlay = forwardRef<
     visible,
     drawing,
     studioTheme,
+    atelierPaperActive = false,
+    atelierPaperTheme = 'warm-vellum',
     codexVisual,
     cameraRestSeq = 0,
   },
@@ -308,6 +315,8 @@ export const ConstructiveOverlay = forwardRef<
     showPlumbLine: drawing.showPlumbLine,
     showLandmarks,
     studioTheme,
+    atelierPaperActive,
+    atelierPaperTheme,
     codexEnabled: Boolean(codexVisual?.enabled),
     show28Pins: Boolean(codexVisual?.enabled && codexVisual.show28Pins),
     activePinSubset: codexVisual?.enabled ? codexVisual.activePinSubset : null,
@@ -340,6 +349,8 @@ export const ConstructiveOverlay = forwardRef<
     showPlumbLine: drawing.showPlumbLine,
     showLandmarks,
     studioTheme,
+    atelierPaperActive,
+    atelierPaperTheme,
     codexEnabled: Boolean(codexVisual?.enabled),
     show28Pins: Boolean(codexVisual?.enabled && codexVisual.show28Pins),
     activePinSubset: codexVisual?.enabled ? codexVisual.activePinSubset : null,
@@ -544,25 +555,85 @@ export const ConstructiveOverlay = forwardRef<
       limbMat,
       pivotMat,
       structLineMat,
+      loaLineMat,
+      plumbLineMat,
     } = resources;
-    if (studioTheme === 'dark') {
-      massMat.color.set('#B4BBC6');
-      limbMat.color.set('#C5CBD6');
-      pivotMat.color.set('#7D95B5');
-      structLineMat.color.set('#60A5FA');
-    } else if (studioTheme === 'light') {
-      massMat.color.set('#DCDFE6');
-      limbMat.color.set('#E6E8EE');
-      pivotMat.color.set('#7C899E');
-      structLineMat.color.set('#2563EB');
+    if (atelierPaperActive) {
+      massMat.polygonOffset = true;
+      massMat.polygonOffsetFactor = 1;
+      massMat.polygonOffsetUnits = 1;
+      limbMat.polygonOffset = true;
+      limbMat.polygonOffsetFactor = 1;
+      limbMat.polygonOffsetUnits = 1;
+      if (atelierPaperTheme === 'studio-slate') {
+        massMat.color.set('#C8BFB0');
+        massMat.roughness = 0.76;
+        limbMat.color.set('#B8AF9F');
+        limbMat.roughness = 0.72;
+        pivotMat.color.set('#9A8E7A');
+        pivotMat.roughness = 0.62;
+        structLineMat.color.set(
+          drawing.constructiveMode === 'only' ? '#F2EAD8' : '#5CA5EB'
+        );
+        structLineMat.opacity = 0.82;
+      } else {
+        massMat.color.set('#EAE0CE');
+        massMat.roughness = 0.76;
+        limbMat.color.set('#DFD3BE');
+        limbMat.roughness = 0.72;
+        pivotMat.color.set('#C3AE8E');
+        pivotMat.roughness = 0.6;
+        structLineMat.color.set(
+          drawing.constructiveMode === 'only' ? '#26201B' : '#245E9E'
+        );
+        structLineMat.opacity =
+          drawing.constructiveMode === 'only' ? 0.82 : 0.84;
+      }
+      loaLineMat.color.set('#A63D2F');
+      plumbLineMat.color.set('#245E9E');
+      massMat.needsUpdate = true;
+      limbMat.needsUpdate = true;
     } else {
-      massMat.color.set('#D5D8DF');
-      limbMat.color.set('#DDE0E6');
-      pivotMat.color.set('#8796AE');
-      structLineMat.color.set('#2E73B8');
+      massMat.polygonOffset = false;
+      massMat.polygonOffsetFactor = 0;
+      massMat.polygonOffsetUnits = 0;
+      limbMat.polygonOffset = false;
+      limbMat.polygonOffsetFactor = 0;
+      limbMat.polygonOffsetUnits = 0;
+      massMat.roughness = 0.72;
+      limbMat.roughness = 0.68;
+      pivotMat.roughness = 0.55;
+      structLineMat.opacity = 0.85;
+      loaLineMat.color.set('#E05246');
+      plumbLineMat.color.set('#2A9672');
+      if (studioTheme === 'dark') {
+        massMat.color.set('#B4BBC6');
+        limbMat.color.set('#C5CBD6');
+        pivotMat.color.set('#7D95B5');
+        structLineMat.color.set('#60A5FA');
+      } else if (studioTheme === 'light') {
+        massMat.color.set('#DCDFE6');
+        limbMat.color.set('#E6E8EE');
+        pivotMat.color.set('#7C899E');
+        structLineMat.color.set('#2563EB');
+      } else {
+        massMat.color.set('#D5D8DF');
+        limbMat.color.set('#DDE0E6');
+        pivotMat.color.set('#8796AE');
+        structLineMat.color.set('#2E73B8');
+      }
+      massMat.needsUpdate = true;
+      limbMat.needsUpdate = true;
     }
     invalidate();
-  }, [studioTheme, resources, invalidate]);
+  }, [
+    studioTheme,
+    atelierPaperActive,
+    atelierPaperTheme,
+    drawing.constructiveMode,
+    resources,
+    invalidate,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -734,8 +805,13 @@ export const ConstructiveOverlay = forwardRef<
           }
         }
         const depthSpan = Math.max(0.05, maxDepth - minDepth);
-        const flatColor =
-          cfg.studioTheme === 'dark' ? CONTOUR_DEFAULT_DARK : CONTOUR_DEFAULT_LIGHT;
+        const flatColor = cfg.atelierPaperActive
+          ? cfg.atelierPaperTheme === 'studio-slate'
+            ? ATELIER_CONTOUR_SLATE
+            : ATELIER_CONTOUR_LIGHT
+          : cfg.studioTheme === 'dark'
+            ? CONTOUR_DEFAULT_DARK
+            : CONTOUR_DEFAULT_LIGHT;
 
         for (const { ring, depth } of ringsWithDepth) {
           if (cfg.showDepthRings) {
@@ -950,6 +1026,8 @@ export const ConstructiveOverlay = forwardRef<
     codexVisual,
     cameraRestSeq,
     proportions,
+    atelierPaperActive,
+    atelierPaperTheme,
     sync,
     invalidate,
   ]);
