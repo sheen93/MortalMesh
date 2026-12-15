@@ -151,6 +151,7 @@ import type {
   AtelierActiveSessionState,
   AtelierExaggerationStyle,
   AtelierMode,
+  AtelierPaperThemeId,
   AtelierProgressState,
   AtelierSessionSpec,
   AtelierStageNumber,
@@ -604,6 +605,10 @@ export default function HomePage() {
   const pendingAtelierGesturesRef = useRef<{
     left?: HandGestureId;
     right?: HandGestureId;
+  } | null>(null);
+  const pendingAtelierCameraRef = useRef<{
+    session: AtelierSessionSpec;
+    stage: AtelierStageNumber;
   } | null>(null);
   const atelierStageKeyRef = useRef<string>('');
   const [highlightedDrillId, setHighlightedDrillId] =
@@ -3335,6 +3340,7 @@ export default function HomePage() {
         activeTurnaroundPanelId: undefined,
         rubberBandHints: undefined,
         forensicLabel: null,
+        paperBgHexOverride: null,
       });
       padBridgeRef.current?.setBlindCurtain(false);
       padBridgeRef.current?.setXRayCheck({ active: false });
@@ -3349,6 +3355,7 @@ export default function HomePage() {
       setActiveAtelierSession(null);
       setActiveAtelierSpec(null);
       pendingAtelierGesturesRef.current = null;
+      pendingAtelierCameraRef.current = null;
       atelierStageKeyRef.current = '';
       pendingRouletteTrapAnglesRef.current = null;
       codexBeat3TrapSnapshotRef.current = null;
@@ -5179,6 +5186,7 @@ export default function HomePage() {
       options?: {
         femaleComparison?: boolean;
         stage6XRayBlend?: number;
+        stage6SideBySide?: boolean;
         exaggerationStyle?: AtelierExaggerationStyle;
       }
     ) => {
@@ -5192,6 +5200,9 @@ export default function HomePage() {
         ...createInitialMannequin(cfg.primaryModelId),
         finish: cfg.primaryFinish,
         surfaceOpacity: cfg.primarySurfaceOpacity,
+        atelierShaderMode: cfg.primaryShaderMode ?? 'off',
+        zAnatomyClayBlend: cfg.zAnatomyClayBlend,
+        spawnOffset: cfg.sideBySideModelId ? [-0.52, 0, 0] : [0, 0, 0],
         proportions: cfg.primaryProportions,
         activePosePresetId: preset ? preset.id : cfg.poseId,
         groundSnapEnabled: preset ? preset.groundSnap : true,
@@ -5209,28 +5220,21 @@ export default function HomePage() {
       };
 
       const figs: MannequinRecord[] = [primaryFig];
-      if (cfg.secondaryModelId) {
+      if (cfg.sideBySideModelId) {
         figs.push({
-          ...createInitialMannequin(cfg.secondaryModelId),
+          ...createInitialMannequin(cfg.sideBySideModelId),
           id: 'figure-2',
-          name: 'Figure 2 (Écorché)',
+          name: 'Figure 2 (Surface Reference)',
           locked: true,
-          spawnOffset: [0, 0, 0],
-          finish: cfg.secondaryFinish ?? 'classic',
-          surfaceOpacity: cfg.secondarySurfaceOpacity ?? 1,
+          spawnOffset: [0.52, 0, 0],
+          finish: 'classic',
+          surfaceOpacity: 1,
+          atelierShaderMode: 'clay-heroic',
           activePosePresetId: primaryFig.activePosePresetId,
           groundSnapEnabled: primaryFig.groundSnapEnabled,
           elevationY: primaryFig.elevationY,
           muscleLayerEnabled: false,
           planarHeadEnabled: false,
-          ...(cfg.secondaryModelId === 'z-anatomy'
-            ? {
-                zAnatomy6Layers: buildZAnatomyPresetState(
-                  'full',
-                  'functional'
-                ),
-              }
-            : {}),
         });
       }
 
@@ -5261,21 +5265,18 @@ export default function HomePage() {
       setDrawing(DEFAULT_STUDIO_DRAWING);
 
       const camSpec = CAMERA_PRESETS[cfg.cameraView];
-      const viewTarget: CameraViewState =
-        session.focusLandmark === 'head-neck' && stage !== 1 && stage !== 2
-          ? { position: [1.15, 1.55, 1.85], target: [0, 1.48, 0] }
-          : {
-              position: [...camSpec.position] as Vec3Tuple,
-              target: [...camSpec.target] as Vec3Tuple,
-            };
-
+      const baseView: CameraViewState = {
+        position: [...camSpec.position] as Vec3Tuple,
+        target: [...camSpec.target] as Vec3Tuple,
+      };
       ignoreCameraRestUntilRef.current = Date.now() + 300;
       if (cameraBridgeRef.current) {
-        cameraBridgeRef.current.setView(viewTarget, false);
+        cameraBridgeRef.current.setView(baseView, false);
       } else {
-        pendingCameraRestoreRef.current = viewTarget;
+        pendingCameraRestoreRef.current = baseView;
       }
 
+      pendingAtelierCameraRef.current = { session, stage };
       pendingAtelierGesturesRef.current =
         cfg.handGestureLeft || cfg.handGestureRight
           ? { left: cfg.handGestureLeft, right: cfg.handGestureRight }
@@ -5289,28 +5290,67 @@ export default function HomePage() {
     []
   );
 
-  // Apply optional hand gestures cleanly onto mounted Atelier figures
+  // Apply hand gestures & regional close-up camera framing once mounted Atelier figure settles
   useEffect(() => {
     if (!activeAtelierSession || !activeAtelierSpec) return;
-    const pending = pendingAtelierGesturesRef.current;
-    if (!pending) return;
     const b1 = bridgesRef.current.get('figure-1');
     if (!b1) return;
-    pendingAtelierGesturesRef.current = null;
-    if (pending.left) {
-      b1.applyHandGesture('l', pending.left);
+
+    const pending = pendingAtelierGesturesRef.current;
+    if (pending) {
+      pendingAtelierGesturesRef.current = null;
+      if (pending.left) {
+        b1.applyHandGesture('l', pending.left);
+      }
+      if (pending.right) {
+        b1.applyHandGesture('r', pending.right);
+      }
+      const b2 = bridgesRef.current.get('figure-2');
+      if (b2) {
+        if (pending.left) b2.applyHandGesture('l', pending.left);
+        if (pending.right) b2.applyHandGesture('r', pending.right);
+      }
     }
-    if (pending.right) {
-      b1.applyHandGesture('r', pending.right);
-    }
-    const b2 = bridgesRef.current.get('figure-2');
-    if (b2) {
-      if (pending.left) b2.applyHandGesture('l', pending.left);
-      if (pending.right) b2.applyHandGesture('r', pending.right);
-    }
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
-    );
+
+    let cancelled = false;
+    let settleTimer: number | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      const pendingCam = pendingAtelierCameraRef.current;
+      if (pendingCam) {
+        pendingAtelierCameraRef.current = null;
+        void import('@/data/atelier/loomisAtelierCurriculum').then(
+          ({ computeAtelierRegionalCameraView }) => {
+            if (cancelled) return;
+            const liveBridge = bridgesRef.current.get('figure-1') ?? null;
+            const viewTarget = computeAtelierRegionalCameraView(
+              pendingCam.session,
+              pendingCam.stage,
+              liveBridge
+            );
+            ignoreCameraRestUntilRef.current = Date.now() + 300;
+            if (cameraBridgeRef.current) {
+              cameraBridgeRef.current.setView(viewTarget, false);
+            } else {
+              pendingCameraRestoreRef.current = viewTarget;
+            }
+            settleTimer = window.setTimeout(() => {
+              if (!cancelled) setCodexOverlayTick((t) => t + 1);
+            }, 90);
+          }
+        );
+      } else {
+        setCodexOverlayTick((t) => t + 1);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+      }
+    };
   }, [activeAtelierSession, activeAtelierSpec, bridgeReadyVersion, sceneLoadId]);
 
   const saveCurrentAtelierStageToIdb = useCallback(async () => {
@@ -5349,7 +5389,8 @@ export default function HomePage() {
     async (
       session: AtelierSessionSpec,
       stage: AtelierStageNumber,
-      mode: AtelierMode
+      mode: AtelierMode,
+      paperTheme: AtelierPaperThemeId = 'warm-vellum'
     ) => {
       if (mode === 'watch') {
         setPadLayoutOverride(null);
@@ -5358,6 +5399,7 @@ export default function HomePage() {
           enabled: false,
           imageDataUrl: null,
           fillFullCanvas: false,
+          paperBgHexOverride: null,
         });
         return;
       }
@@ -5373,13 +5415,16 @@ export default function HomePage() {
         setVellumInteraction('draw');
       }
 
-      const targetKey = `${session.id}:${stage}:${mode}`;
+      const targetKey = `${session.id}:${stage}:${mode}:${paperTheme}`;
       atelierStageKeyRef.current = targetKey;
 
-      const {
-        loadAtelierStageSnapshot,
-        loadPreviousStageOnionSkin,
-      } = await import('@/utils/atelierProgress');
+      const [
+        { loadAtelierStageSnapshot, loadPreviousStageOnionSkin },
+        { ATELIER_PAPER_PALETTES },
+      ] = await Promise.all([
+        import('@/utils/atelierProgress'),
+        import('@/lib/atelier/atelierPaperShaders'),
+      ]);
 
       const [savedSnap, prevUrl] = await Promise.all([
         loadAtelierStageSnapshot(session.id, stage),
@@ -5398,6 +5443,7 @@ export default function HomePage() {
       const bridge = padBridgeRef.current;
       if (!bridge) return;
 
+      const paperSpec = ATELIER_PAPER_PALETTES[paperTheme];
       bridge.resetZoom();
       bridge.setXRayCheck({ active: false });
       if (savedSnap && savedSnap.strokes.length > 0) {
@@ -5417,27 +5463,28 @@ export default function HomePage() {
       if (stage === 1 || stage === 2 || stage === 4) {
         bridge.setTool('pencil');
         bridge.setActiveLayer('construction');
-        bridge.setColor('#2E73B8');
+        bridge.setColor(paperSpec.colEraseBlue);
       } else if (stage === 5) {
         bridge.setTool('pencil');
         bridge.setActiveLayer('value');
-        bridge.setColor('#C85A3A');
+        bridge.setColor(paperSpec.sanguineChalk);
       } else {
         bridge.setTool('ink');
         bridge.setActiveLayer('ink');
-        bridge.setColor('#18181B');
+        bridge.setColor(paperSpec.graphiteInk);
       }
 
       bridge.setLabTemplate({
-        enabled: mode === 'spread' && Boolean(prevUrl),
+        enabled: mode === 'spread' && (Boolean(prevUrl) || Boolean(paperSpec.padBgOverrideHex)),
         title:
           mode === 'spread' && prevUrl
             ? `Stage ${stage - 1} Onion-Skin`
             : undefined,
         imageDataUrl: mode === 'spread' ? prevUrl : null,
-        opacity: 0.2,
+        opacity: 0.22,
         fillFullCanvas: true,
         labMode: null,
+        paperBgHexOverride: mode === 'spread' ? paperSpec.padBgOverrideHex : null,
       });
     },
     [viewport.height, viewport.isMobile, viewport.width]
@@ -5468,16 +5515,23 @@ export default function HomePage() {
       setToast(null);
       handleCloseContextualPopover();
 
+      const { loadAtelierPaperTheme } = await import(
+        '@/lib/atelier/atelierPaperShaders'
+      );
+      const savedPaper = loadAtelierPaperTheme();
+
       const nextState: AtelierActiveSessionState = {
         sessionId: session.id,
         stage,
         mode,
+        paperTheme: savedPaper,
         scrubberProgress: 1,
         isPlayingPen: false,
         penSpeed: 1,
         ghostPrevStage: false,
         femaleComparison: false,
-        stage6XRayBlend: 35,
+        stage6XRayBlend: 45,
+        stage6SideBySide: false,
         exaggerationStyle: session.defaultExaggerationStyle,
       };
       setActiveAtelierSpec(session);
@@ -5498,9 +5552,10 @@ export default function HomePage() {
       await stageAtelier3DReference(session, stage, {
         femaleComparison: nextState.femaleComparison,
         stage6XRayBlend: nextState.stage6XRayBlend,
+        stage6SideBySide: nextState.stage6SideBySide,
         exaggerationStyle: nextState.exaggerationStyle,
       });
-      await applyAtelierPadForState(session, stage, mode);
+      await applyAtelierPadForState(session, stage, mode, savedPaper);
     },
     [
       applyAtelierPadForState,
@@ -5525,12 +5580,14 @@ export default function HomePage() {
       await stageAtelier3DReference(activeAtelierSpec, nextStage, {
         femaleComparison: nextState.femaleComparison,
         stage6XRayBlend: nextState.stage6XRayBlend,
+        stage6SideBySide: nextState.stage6SideBySide,
         exaggerationStyle: nextState.exaggerationStyle,
       });
       await applyAtelierPadForState(
         activeAtelierSpec,
         nextStage,
-        nextState.mode
+        nextState.mode,
+        nextState.paperTheme
       );
     },
     [
@@ -5559,7 +5616,8 @@ export default function HomePage() {
       await applyAtelierPadForState(
         activeAtelierSpec,
         activeAtelierSession.stage,
-        nextMode
+        nextMode,
+        activeAtelierSession.paperTheme
       );
       requestAnimationFrame(() =>
         requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
@@ -5576,17 +5634,65 @@ export default function HomePage() {
   const handleAtelierStage6Blend = useCallback(
     (pct: number) => {
       const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      const nextClayBlend = Number(Math.max(0, Math.min(1, 1 - clamped / 100)).toFixed(2));
       setActiveAtelierSession((prev) =>
         prev ? { ...prev, stage6XRayBlend: clamped } : null
       );
-      const nextOp = Number(Math.max(0.05, 1 - clamped / 100).toFixed(2));
       setMannequins((prev) =>
         prev.map((m) =>
-          m.id === 'figure-1' ? { ...m, surfaceOpacity: nextOp } : m
+          m.id === 'figure-1' ? { ...m, zAnatomyClayBlend: nextClayBlend } : m
         )
       );
     },
     []
+  );
+
+  const handleAtelierToggleSideBySide = useCallback(async () => {
+    if (!activeAtelierSession || !activeAtelierSpec) return;
+    const nextSideBySide = !activeAtelierSession.stage6SideBySide;
+    setActiveAtelierSession((prev) =>
+      prev ? { ...prev, stage6SideBySide: nextSideBySide } : null
+    );
+    await stageAtelier3DReference(activeAtelierSpec, activeAtelierSession.stage, {
+      femaleComparison: activeAtelierSession.femaleComparison,
+      stage6XRayBlend: activeAtelierSession.stage6XRayBlend,
+      stage6SideBySide: nextSideBySide,
+      exaggerationStyle: activeAtelierSession.exaggerationStyle,
+    });
+  }, [activeAtelierSession, activeAtelierSpec, stageAtelier3DReference]);
+
+  const handleAtelierSelectPaperTheme = useCallback(
+    async (nextPaper: AtelierPaperThemeId) => {
+      if (!activeAtelierSession || !activeAtelierSpec) return;
+      if (activeAtelierSession.paperTheme === nextPaper) return;
+      const { saveAtelierPaperTheme } = await import(
+        '@/lib/atelier/atelierPaperShaders'
+      );
+      saveAtelierPaperTheme(nextPaper);
+      if (activeAtelierSession.mode === 'spread') {
+        await saveCurrentAtelierStageToIdb();
+      }
+      setActiveAtelierSession((prev) =>
+        prev ? { ...prev, paperTheme: nextPaper } : null
+      );
+      if (activeAtelierSession.mode === 'spread') {
+        await applyAtelierPadForState(
+          activeAtelierSpec,
+          activeAtelierSession.stage,
+          activeAtelierSession.mode,
+          nextPaper
+        );
+      }
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => setCodexOverlayTick((t) => t + 1))
+      );
+    },
+    [
+      activeAtelierSession,
+      activeAtelierSpec,
+      applyAtelierPadForState,
+      saveCurrentAtelierStageToIdb,
+    ]
   );
 
   const handleAtelierExaggerationStyle = useCallback(
@@ -7270,10 +7376,10 @@ export default function HomePage() {
             viewportWidth={studioPaneWidth}
             viewportHeight={studioPaneHeight}
             cameraRestSeq={cameraRestSeq}
-            revisionKey={`${activeAtelierSpec.id}:${activeAtelierSession.stage}:${activeAtelierSession.femaleComparison ? 1 : 0}:${activeAtelierSession.exaggerationStyle}:${sceneLoadId}:${bridgeReadyVersion}:${poseCommitVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`}
+            revisionKey={`${activeAtelierSpec.id}:${activeAtelierSession.stage}:${activeAtelierSession.paperTheme}:${activeAtelierSession.femaleComparison ? 1 : 0}:${activeAtelierSession.stage6SideBySide ? 1 : 0}:${activeAtelierSession.exaggerationStyle}:${sceneLoadId}:${bridgeReadyVersion}:${poseCommitVersion}:${codexOverlayTick}:${studioPaneWidth}x${studioPaneHeight}`}
             stage={activeAtelierSession.stage}
             focusLandmark={activeAtelierSpec.focusLandmark}
-            studioTheme={studioTheme}
+            paperTheme={activeAtelierSession.paperTheme}
             scrubberProgress={activeAtelierSession.scrubberProgress}
             ghostPrevStage={activeAtelierSession.ghostPrevStage}
             femaleComparison={activeAtelierSession.femaleComparison}
@@ -7307,6 +7413,7 @@ export default function HomePage() {
           showGuideInDraw={showAtelierGuideInDraw}
           onSelectStage={(st) => void handleAtelierSelectStage(st)}
           onSelectMode={(m) => void handleAtelierSelectMode(m)}
+          onSelectPaperTheme={(paper) => void handleAtelierSelectPaperTheme(paper)}
           onChangeScrubber={(val) =>
             setActiveAtelierSession((prev) =>
               prev ? { ...prev, scrubberProgress: val } : null
@@ -7354,11 +7461,13 @@ export default function HomePage() {
               {
                 femaleComparison: nextFem,
                 stage6XRayBlend: activeAtelierSession.stage6XRayBlend,
+                stage6SideBySide: activeAtelierSession.stage6SideBySide,
                 exaggerationStyle: activeAtelierSession.exaggerationStyle,
               }
             );
           }}
           onChangeStage6Blend={handleAtelierStage6Blend}
+          onToggleStage6SideBySide={() => void handleAtelierToggleSideBySide()}
           onSelectExaggerationStyle={(style) =>
             void handleAtelierExaggerationStyle(style)
           }
@@ -7615,6 +7724,14 @@ export default function HomePage() {
             ikSwivelByHandle={ikSwivelByHandle}
             drawing={drawing}
             codexVisual={codexVisual}
+            atelierBackdrop={
+              isAtelierActive && activeAtelierSession
+                ? {
+                    active: true,
+                    paperTheme: activeAtelierSession.paperTheme,
+                  }
+                : null
+            }
             kineticCouplingEnabled={kineticCouplingEnabled}
             showHeadRuler={showHeadRuler}
             onPelvisLockedAttempt={handlePelvisLockedAttempt}

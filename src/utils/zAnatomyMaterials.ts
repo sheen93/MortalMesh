@@ -106,6 +106,7 @@ export interface SyncZAnatomyAppearanceParams {
   constructiveMode: ConstructiveMode;
   studioTheme: StudioThemeId;
   notanGradientTex: THREE.DataTexture;
+  clayBlend?: number;
 }
 
 /**
@@ -124,6 +125,7 @@ export function syncZAnatomyMeshAppearance({
   constructiveMode,
   studioTheme,
   notanGradientTex,
+  clayBlend,
 }: SyncZAnatomyAppearanceParams): void {
   const key = normalizeZAnatomyMeshKey(mesh.name);
   const isSkeleton = key === 'layer_skeleton';
@@ -208,8 +210,22 @@ export function syncZAnatomyMeshAppearance({
   if (stdMat && stdMat.isMeshStandardMaterial) {
     const prevTransparent = stdMat.transparent;
     const prevVertexColors = stdMat.vertexColors;
-    stdMat.color.set(spec.colorHex);
-    stdMat.roughness = spec.roughness;
+    const functionalSpec = getZAnatomyMaterialSpec(mesh.name, 'functional');
+    if (typeof clayBlend === 'number' && Number.isFinite(clayBlend)) {
+      const t = Math.max(0, Math.min(1, clayBlend));
+      if (isSkeleton) {
+        stdMat.color.set('#FBF5E8');
+        stdMat.roughness = 0.68;
+      } else {
+        const clayColor = new THREE.Color('#DFCBB0');
+        const funcColor = new THREE.Color(functionalSpec.colorHex);
+        stdMat.color.copy(clayColor).lerp(funcColor, t);
+        stdMat.roughness = 0.68 + (functionalSpec.roughness - 0.68) * t;
+      }
+    } else {
+      stdMat.color.set(spec.colorHex);
+      stdMat.roughness = spec.roughness;
+    }
     stdMat.metalness = spec.metalness;
     stdMat.vertexColors = false;
     stdMat.transparent = isTranslucent;

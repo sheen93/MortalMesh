@@ -318,11 +318,15 @@ export function PadCanvas({
     const curLayout = layoutModeRef.current;
     const isOpaque = curLayout !== 'vellum';
     const xRay = xRayRef.current;
+    const curLab = labTemplateRef.current;
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (isOpaque) {
-      ctx.fillStyle = PAD_PAPER_META[curDoc.paperTone]?.hex ?? '#FAF9F5';
+      ctx.fillStyle =
+        curLab?.paperBgHexOverride ||
+        PAD_PAPER_META[curDoc.paperTone]?.hex ||
+        '#FAF9F5';
       ctx.fillRect(0, 0, targetW, targetH);
     } else {
       ctx.clearRect(0, 0, targetW, targetH);
@@ -350,8 +354,7 @@ export function PadCanvas({
       drawPaperGridToContext(ctx, curDoc.paperGrid, curDoc.paperTone, cssW, cssH);
     }
 
-    // Optional Phase 22 lab guide template
-    const curLab = labTemplateRef.current;
+    // Optional Phase 22 / Atelier lab guide template
     if (curLab?.enabled) {
       const labOp = Math.min(0.65, Math.max(0.08, curLab.opacity ?? 0.28));
       if (

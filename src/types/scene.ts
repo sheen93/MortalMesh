@@ -383,6 +383,8 @@ export interface MannequinRecord {
   muscleLayerEnabled?: boolean;
   muscleOpacity?: number;
   surfaceOpacity?: number;
+  atelierShaderMode?: 'off' | 'gesso-wash' | 'ivory-bone' | 'clay-heroic';
+  zAnatomyClayBlend?: number;
   zAnatomyLayers?: ZAnatomyLayerState;
   zAnatomy6Layers?: ZAnatomy6LayerState;
   initialSnapshot?: PoseSnapshot;

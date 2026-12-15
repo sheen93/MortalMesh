@@ -66,7 +66,19 @@ import {
   type ProjectedSpatialEyeMetrics,
   type StudioThemeId,
 } from '@/types/anatomy';
-import type { PoseBridge, PoseSnapshot, QuaternionTuple, Vec3Tuple } from '@/types/poseIO';
+import type {
+  MeshCrossSectionSample,
+  PoseBridge,
+  PoseMeshEnvelope,
+  PoseSnapshot,
+  QuaternionTuple,
+  Vec3Tuple,
+} from '@/types/poseIO';
+import {
+  createArchivalClayHeroicMaterial,
+  createArchivalIvoryBoneMaterial,
+  createWarmGessoMaterial,
+} from '@/lib/atelier/atelierPaperShaders';
 import type { CodexVisualConfig } from '@/types/codex';
 import type { StudioDrawingConfig } from '@/types/drawing';
 import { computeConstructiveFigureData } from '@/utils/constructiveGeometry';
@@ -164,6 +176,9 @@ interface ClonedInstanceData {
   meshEntries: NotanMeshEntry[];
   toonMaterials: THREE.MeshToonMaterial[];
   ghostMaterials: THREE.MeshStandardMaterial[];
+  atelierIvoryBoneMat: THREE.MeshStandardMaterial;
+  atelierGessoMat: THREE.MeshStandardMaterial;
+  atelierClayHeroicMat: THREE.MeshStandardMaterial;
   baseHeadHeight: number;
 }
 
@@ -700,6 +715,10 @@ function MannequinInstance({
       proportions: initialProportionsRef.current,
     };
 
+    const atelierIvoryBoneMat = createArchivalIvoryBoneMaterial();
+    const atelierGessoMat = createWarmGessoMaterial(0.62);
+    const atelierClayHeroicMat = createArchivalClayHeroicMaterial();
+
     return {
       rootGroup,
       scene: clonedScene,
@@ -715,6 +734,9 @@ function MannequinInstance({
       meshEntries,
       toonMaterials,
       ghostMaterials,
+      atelierIvoryBoneMat,
+      atelierGessoMat,
+      atelierClayHeroicMat,
       baseHeadHeight,
     };
   }, [template]);
@@ -730,6 +752,9 @@ function MannequinInstance({
       for (const ghostMat of instance.ghostMaterials) {
         ghostMat.dispose();
       }
+      instance.atelierIvoryBoneMat.dispose();
+      instance.atelierGessoMat.dispose();
+      instance.atelierClayHeroicMat.dispose();
     };
   }, [instance]);
 
@@ -751,6 +776,7 @@ function MannequinInstance({
           constructiveMode: drawing.constructiveMode,
           studioTheme,
           notanGradientTex,
+          clayBlend: record.zAnatomyClayBlend,
         });
       }
       invalidate();
@@ -760,7 +786,9 @@ function MannequinInstance({
     const palette = getNotanThemePalette(studioTheme);
     const useToon = notanEnabled || drawing.drawingStyle === 'planar';
     const isConstructiveOnly = drawing.constructiveMode === 'only';
+    const atelierShader = record.atelierShaderMode ?? 'off';
     const useGhost =
+      atelierShader === 'off' &&
       !isConstructiveOnly &&
       !useToon &&
       drawing.constructiveMode === 'overlay' &&
@@ -773,10 +801,39 @@ function MannequinInstance({
     const isSurfaceHidden = isConstructiveOnly || surfaceOpacity <= 0.005;
     const isSurfaceTranslucent = surfaceOpacity < 0.995;
 
+    if (atelierShader === 'ivory-bone') {
+      if (instance.atelierIvoryBoneMat.transparent !== isSurfaceTranslucent) {
+        instance.atelierIvoryBoneMat.transparent = isSurfaceTranslucent;
+        instance.atelierIvoryBoneMat.needsUpdate = true;
+      }
+      instance.atelierIvoryBoneMat.opacity = surfaceOpacity;
+      instance.atelierIvoryBoneMat.depthWrite = !isSurfaceTranslucent;
+    } else if (atelierShader === 'gesso-wash') {
+      if (instance.atelierGessoMat.transparent !== isSurfaceTranslucent) {
+        instance.atelierGessoMat.transparent = isSurfaceTranslucent;
+        instance.atelierGessoMat.needsUpdate = true;
+      }
+      instance.atelierGessoMat.opacity = surfaceOpacity;
+      instance.atelierGessoMat.depthWrite = true;
+    } else if (atelierShader === 'clay-heroic') {
+      if (instance.atelierClayHeroicMat.transparent !== isSurfaceTranslucent) {
+        instance.atelierClayHeroicMat.transparent = isSurfaceTranslucent;
+        instance.atelierClayHeroicMat.needsUpdate = true;
+      }
+      instance.atelierClayHeroicMat.opacity = surfaceOpacity;
+      instance.atelierClayHeroicMat.depthWrite = !isSurfaceTranslucent;
+    }
+
     for (const entry of instance.meshEntries) {
       entry.mesh.visible = !isSurfaceHidden;
       entry.mesh.renderOrder = isSurfaceTranslucent ? 4 : 0;
-      if (useGhost) {
+      if (atelierShader === 'ivory-bone') {
+        entry.mesh.material = instance.atelierIvoryBoneMat;
+      } else if (atelierShader === 'gesso-wash') {
+        entry.mesh.material = instance.atelierGessoMat;
+      } else if (atelierShader === 'clay-heroic') {
+        entry.mesh.material = instance.atelierClayHeroicMat;
+      } else if (useGhost) {
         entry.ghostMaterial.opacity = 0.28 * surfaceOpacity;
         entry.ghostMaterial.color.set(
           studioTheme === 'light' ? '#D1D5DB' : '#E5E7EB'
@@ -815,6 +872,8 @@ function MannequinInstance({
     drawing.drawingStyle,
     drawing.constructiveMode,
     record.surfaceOpacity,
+    record.atelierShaderMode,
+    record.zAnatomyClayBlend,
     record.zAnatomy6Layers,
     record.zAnatomyLayers,
     template.modelId,
@@ -2062,6 +2121,217 @@ function MannequinInstance({
     [camera, size.height, size.width]
   );
 
+  const sampleMeshEnvelope = useCallback(
+    (
+      segments: ReadonlyArray<{
+        id: string;
+        startBone: string;
+        endBone: string;
+        uMin?: number;
+        uMax?: number;
+        maxWorldRadius?: number;
+      }>,
+      flipHorizontal = false
+    ): PoseMeshEnvelope | null => {
+      const w = size.width;
+      const h = size.height;
+      if (w <= 0 || h <= 0 || instance.skinnedMeshes.length === 0) return null;
+
+      instance.rootGroup.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+
+      const preset = activePresetRef.current;
+      const curvature = lensCurvatureRef.current;
+      const visibleMeshes = instance.skinnedMeshes.filter((sm) => sm.visible);
+      const activeMeshes =
+        visibleMeshes.length > 0 ? visibleMeshes : instance.skinnedMeshes;
+
+      let totalVerts = 0;
+      for (const sm of activeMeshes) {
+        totalVerts += sm.geometry.getAttribute('position')?.count ?? 0;
+      }
+      if (totalVerts === 0) return null;
+
+      const stride = Math.max(1, Math.floor(totalVerts / 1500));
+      const sampledWorld: THREE.Vector3[] = [];
+      const tmpV = new THREE.Vector3();
+      const headBone = instance.bonesByName.get('Head');
+      const headBonePos = headBone ? new THREE.Vector3() : null;
+      if (headBone && headBonePos) {
+        headBone.getWorldPosition(headBonePos);
+      }
+
+      let headCrownW: THREE.Vector3 | null = null;
+      let overallCrownW = new THREE.Vector3(0, -Infinity, 0);
+      let soleW = new THREE.Vector3(0, Infinity, 0);
+
+      for (const sm of activeMeshes) {
+        const count = sm.geometry.getAttribute('position')?.count ?? 0;
+        if (count === 0) continue;
+        const meshStride = count < 900 ? Math.max(1, Math.floor(count / 120)) : stride;
+        for (let i = 0; i < count; i += meshStride) {
+          sm.getVertexPosition(i, tmpV);
+          tmpV.applyMatrix4(sm.matrixWorld);
+          if (!Number.isFinite(tmpV.x) || !Number.isFinite(tmpV.y) || !Number.isFinite(tmpV.z)) {
+            continue;
+          }
+          const copy = tmpV.clone();
+          sampledWorld.push(copy);
+          if (copy.y > overallCrownW.y) overallCrownW = copy;
+          if (
+            headBonePos &&
+            copy.distanceTo(headBonePos) <= 0.28 &&
+            (!headCrownW || copy.y > headCrownW.y)
+          ) {
+            headCrownW = copy;
+          }
+          if (copy.y < soleW.y) soleW = copy;
+        }
+      }
+
+      const crownW = headCrownW ?? overallCrownW;
+      if (sampledWorld.length === 0 || !Number.isFinite(crownW.y) || !Number.isFinite(soleW.y)) {
+        return null;
+      }
+
+      const projPt = (v: THREE.Vector3) => {
+        const p = projectWorldPointToScreen(v, camera, w, h, preset, curvature);
+        const nx = p.visible && Number.isFinite(p.screenX) ? p.screenX / w : 0.5;
+        const sx = (flipHorizontal ? 1 - nx : nx) * w;
+        const sy = p.visible && Number.isFinite(p.screenY) ? p.screenY : h * 0.5;
+        return {
+          x: sx,
+          y: sy,
+          depth: v.distanceTo(camera.position),
+          visible: p.visible,
+        };
+      };
+
+      const crownProj = projPt(crownW);
+      const soleProj = projPt(soleW);
+      let bboxMinX = Infinity;
+      let bboxMaxX = -Infinity;
+      let bboxMinY = crownProj.y;
+      let bboxMaxY = soleProj.y;
+
+      const camMat = camera.matrixWorld.elements;
+      const camRight = new THREE.Vector3(camMat[0], camMat[1], camMat[2]).normalize();
+      const camFwd = new THREE.Vector3(-camMat[8], -camMat[9], -camMat[10]).normalize();
+
+      const sections: Record<string, MeshCrossSectionSample> = {};
+      const segVec = new THREE.Vector3();
+      const segAxis = new THREE.Vector3();
+      const perp3D = new THREE.Vector3();
+      const diff = new THREE.Vector3();
+      const axialPt = new THREE.Vector3();
+      const perpVec = new THREE.Vector3();
+
+      for (const seg of segments) {
+        const bA = instance.bonesByName.get(seg.startBone);
+        const bB = instance.bonesByName.get(seg.endBone);
+        if (!bA || !bB) continue;
+
+        const wA = new THREE.Vector3();
+        const wB = new THREE.Vector3();
+        bA.getWorldPosition(wA);
+        bB.getWorldPosition(wB);
+
+        segVec.subVectors(wB, wA);
+        const segLen = Math.max(0.02, segVec.length());
+        segAxis.copy(segVec).divideScalar(segLen);
+
+        perp3D.crossVectors(segAxis, camFwd);
+        if (perp3D.lengthSq() < 1e-5) {
+          perp3D.copy(camRight);
+        } else {
+          perp3D.normalize();
+          if (perp3D.dot(camRight) < 0) perp3D.negate();
+        }
+
+        const uMin = seg.uMin ?? 0.12;
+        const uMax = seg.uMax ?? 0.88;
+        const maxR = seg.maxWorldRadius ?? 0.36;
+
+        let minDot = Infinity;
+        let maxDot = -Infinity;
+        let maxDepth = 0.04;
+        let minWorldPt: THREE.Vector3 | null = null;
+        let maxWorldPt: THREE.Vector3 | null = null;
+        let hitCount = 0;
+
+        for (const p of sampledWorld) {
+          diff.subVectors(p, wA);
+          const u = diff.dot(segAxis) / segLen;
+          if (u < uMin || u > uMax) continue;
+          axialPt.copy(wA).addScaledVector(segAxis, u * segLen);
+          perpVec.subVectors(p, axialPt);
+          const radialLen = perpVec.length();
+          if (radialLen > maxR) continue;
+          hitCount += 1;
+          const dPerp = perpVec.dot(perp3D);
+          if (dPerp < minDot) {
+            minDot = dPerp;
+            minWorldPt = p;
+          }
+          if (dPerp > maxDot) {
+            maxDot = dPerp;
+            maxWorldPt = p;
+          }
+          const dFwd = Math.abs(perpVec.dot(camFwd));
+          if (dFwd > maxDepth) maxDepth = dFwd;
+        }
+
+        const midU = Math.max(0, Math.min(1.5, 0.5 * (uMin + uMax)));
+        const midWorld = wA.clone().addScaledVector(segAxis, midU * segLen);
+        const fallbackHW = Math.min(0.14, maxR * 0.45);
+        const leftW =
+          minWorldPt ?? midWorld.clone().addScaledVector(perp3D, -fallbackHW);
+        const rightW =
+          maxWorldPt ?? midWorld.clone().addScaledVector(perp3D, fallbackHW);
+
+        const cP = projPt(midWorld);
+        const lP = projPt(leftW);
+        const rP = projPt(rightW);
+        bboxMinX = Math.min(bboxMinX, lP.x, rP.x, cP.x);
+        bboxMaxX = Math.max(bboxMaxX, lP.x, rP.x, cP.x);
+        bboxMinY = Math.min(bboxMinY, lP.y, rP.y, cP.y);
+        bboxMaxY = Math.max(bboxMaxY, lP.y, rP.y, cP.y);
+
+        const halfW =
+          hitCount >= 2 && Number.isFinite(minDot) && Number.isFinite(maxDot)
+            ? Math.max(0.025, (maxDot - minDot) * 0.5)
+            : fallbackHW;
+
+        sections[seg.id] = {
+          id: seg.id,
+          centerX: cP.x,
+          centerY: cP.y,
+          centerDepth: cP.depth,
+          leftX: Math.min(lP.x, rP.x),
+          leftY: lP.x <= rP.x ? lP.y : rP.y,
+          rightX: Math.max(lP.x, rP.x),
+          rightY: lP.x <= rP.x ? rP.y : lP.y,
+          worldHalfWidth: halfW,
+          worldHalfDepth: Math.max(0.03, Math.min(maxR * 0.85, maxDepth)),
+          sampleCount: hitCount,
+        };
+      }
+
+      return {
+        crownWorldPos: [crownW.x, crownW.y, crownW.z],
+        soleWorldPos: [soleW.x, soleW.y, soleW.z],
+        crownScreenY: crownProj.y,
+        soleScreenY: soleProj.y,
+        bboxMinX: Number.isFinite(bboxMinX) ? bboxMinX : 0,
+        bboxMaxX: Number.isFinite(bboxMaxX) ? bboxMaxX : w,
+        bboxMinY: Number.isFinite(bboxMinY) ? bboxMinY : 0,
+        bboxMaxY: Number.isFinite(bboxMaxY) ? bboxMaxY : h,
+        sections,
+      };
+    },
+    [camera, instance, size.height, size.width]
+  );
+
   useEffect(() => {
     onMannequinBridgeChange(record.id, {
       captureSnapshot,
@@ -2082,6 +2352,7 @@ function MannequinInstance({
       applyPoseAnglesBatch,
       getProjected28Landmarks,
       projectWorldPoints,
+      sampleMeshEnvelope,
     });
     return () => onMannequinBridgeChange(record.id, null);
   }, [
@@ -2104,6 +2375,7 @@ function MannequinInstance({
     applyPoseAnglesBatch,
     getProjected28Landmarks,
     projectWorldPoints,
+    sampleMeshEnvelope,
     onMannequinBridgeChange,
   ]);
 

@@ -8,11 +8,50 @@ import type { PadPaperTone, PadStroke } from '@/types/pad';
 import type { MannequinFinish, ZAnatomyLayerPresetId } from '@/types/scene';
 import type { MannequinModelId } from '@/data/modelCatalog';
 
+import type { PoseMeshEnvelope } from '@/types/poseIO';
+
 export type AtelierStageNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const ATELIER_STAGE_NUMBERS: readonly AtelierStageNumber[] = [
   1, 2, 3, 4, 5, 6, 7,
 ];
+
+export type AtelierPaperThemeId = 'warm-vellum' | 'toned-tan' | 'studio-slate';
+
+export interface AtelierPaperPalette {
+  id: AtelierPaperThemeId;
+  label: string;
+  shortLabel: string;
+  swatchHex: string;
+  bgHex: string;
+  bgGradient: string;
+  vignetteShadow: string;
+  plateFill: string;
+  plateSideFill: string;
+  plateTopFill: string;
+  colEraseBlue: string;
+  sanguineChalk: string;
+  graphiteInk: string;
+  whiteChalk: string;
+  accentAmber: string;
+  labelBg: string;
+  isLightPaper: boolean;
+  useMultiplyBlend: boolean;
+  padBgOverrideHex: string;
+}
+
+export const ATELIER_STAGE_DISCIPLINE_LABELS: Record<
+  AtelierStageNumber,
+  string
+> = {
+  1: '01 POSTURE & PLUMB',
+  2: '02 LOOMIS 8-HEAD',
+  3: '03 STRUCTURAL SKELETON',
+  4: '04 OCCLUDED 3D VOLUMES',
+  5: '05 MUSCLE CUSHIONS',
+  6: '06 SURFACE & TENDONS',
+  7: '07 HEROIC EXAGGERATION',
+};
 
 export interface AtelierStageMeta {
   stage: AtelierStageNumber;
@@ -68,9 +107,9 @@ export const ATELIER_STAGE_META: readonly AtelierStageMeta[] = [
     stage: 6,
     code: '06',
     shortLabel: 'REALISTIC',
-    tabLabel: '06 · Classic',
-    fullTitle: 'Realistic Surface & Écorché X-Ray Peel',
-    methodTag: 'Classic Male ↔ 6-Layer Muscle Insertion',
+    tabLabel: '06 · Surface',
+    fullTitle: 'Realistic Surface & Functional Musculature',
+    methodTag: 'Single-Rig Warm Clay ↔ 6-Color Musculature',
   },
   {
     stage: 7,
@@ -156,6 +195,9 @@ export interface AtelierSkeletonProjection {
   figureCenterX: number;
   topY: number;
   bottomY: number;
+  crownScreenY: number;
+  soleScreenY: number;
+  envelope: PoseMeshEnvelope | null;
   points: {
     crown: AtelierProjectedPoint;
     brow: AtelierProjectedPoint;
@@ -195,7 +237,7 @@ export interface HairlineFacePolygon {
   id: string;
   points: ReadonlyArray<{ x: number; y: number }>;
   depth: number;
-  tone: 'plate' | 'plate-side' | 'plate-top' | 'bone' | 'pelvis';
+  tone: 'plate' | 'plate-side' | 'plate-top' | 'bone' | 'pelvis' | 'cylinder';
   strokeColor: string;
   strokeWidth: number;
   ticks?: ReadonlyArray<{ x1: number; y1: number; x2: number; y2: number }>;
@@ -227,6 +269,7 @@ export interface HumanDraftsmanStroke {
   strokeWidth: number;
   isFilledRibbon?: boolean;
   dashed?: boolean;
+  pigment?: 'blue' | 'sanguine' | 'graphite' | 'white-chalk' | 'amber';
   arrowHeadD?: string;
   text?: string;
   textPos?: { x: number; y: number };
@@ -246,8 +289,11 @@ export interface AtelierDraftsmanFrame {
     graphiteHex: string;
     colEraseBlueHex: string;
     sanguineHex: string;
+    whiteChalkHex: string;
     amberAccentHex: string;
     labelBg: string;
+    useMultiplyBlend: boolean;
+    isLightPaper: boolean;
   };
 }
 
@@ -276,13 +322,17 @@ export interface AtelierStage3DConfig {
   primaryModelId: MannequinModelId;
   primaryFinish: MannequinFinish;
   primarySurfaceOpacity: number;
+  primaryShaderMode?: 'off' | 'gesso-wash' | 'ivory-bone' | 'clay-heroic';
+  zAnatomyClayBlend?: number;
   primaryProportions: FigureProportions;
+  sideBySideModelId?: MannequinModelId;
   secondaryModelId?: MannequinModelId;
   secondaryFinish?: MannequinFinish;
   secondarySurfaceOpacity?: number;
   zAnatomyPreset?: ZAnatomyLayerPresetId;
   poseId: string;
   cameraView: CameraPreset;
+  cameraFocusTarget?: AtelierFocusLandmark;
   handGestureLeft?: HandGestureId;
   handGestureRight?: HandGestureId;
   drawingStyle: 'off' | 'planar' | 'comic-ink';
@@ -295,12 +345,14 @@ export interface AtelierActiveSessionState {
   sessionId: string;
   stage: AtelierStageNumber;
   mode: AtelierMode;
+  paperTheme: AtelierPaperThemeId;
   scrubberProgress: number;
   isPlayingPen: boolean;
   penSpeed: 0.5 | 1 | 2;
   ghostPrevStage: boolean;
   femaleComparison: boolean;
   stage6XRayBlend: number;
+  stage6SideBySide: boolean;
   exaggerationStyle: AtelierExaggerationStyle;
   themeOverride?: StudioThemeId;
 }

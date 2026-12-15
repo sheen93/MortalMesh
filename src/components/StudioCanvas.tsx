@@ -57,7 +57,9 @@ import {
   type StudioDrawingConfig,
 } from '@/types/drawing';
 import type { CodexVisualConfig } from '@/types/codex';
+import type { AtelierPaperThemeId } from '@/types/atelier';
 import type { PoseBridge, PoseSnapshot } from '@/types/poseIO';
+import { ATELIER_PAPER_PALETTES } from '@/lib/atelier/atelierPaperShaders';
 import {
   getFisheyeOptics,
   getFisheyeReferenceDistance,
@@ -156,6 +158,7 @@ interface StudioCanvasProps {
   ikSwivelByHandle: Record<LimbIKHandleId, number>;
   drawing: StudioDrawingConfig;
   codexVisual?: CodexVisualConfig;
+  atelierBackdrop?: { active: boolean; paperTheme: AtelierPaperThemeId } | null;
   kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
@@ -186,10 +189,12 @@ const StudioLighting = memo(function StudioLighting({
   theme,
   keyLight,
   planarOverride = false,
+  atelierPaperActive = false,
 }: {
   theme: StudioThemeSpec;
   keyLight: KeyLightSettings;
   planarOverride?: boolean;
+  atelierPaperActive?: boolean;
 }) {
   const { invalidate } = useThree();
   const notanPalette = getNotanThemePalette(theme.id);
@@ -230,14 +235,19 @@ const StudioLighting = memo(function StudioLighting({
     return [horiz * Math.sin(azRad), 1 + r * Math.sin(elRad), horiz * Math.cos(azRad)];
   }, [keyLight.azimuth]);
 
-  const hemiIntensity = planarShade ? 0 : keyLight.fillIntensity * 0.85;
+  const hemiIntensity = planarShade
+    ? 0
+    : atelierPaperActive
+      ? Math.max(0.55, keyLight.fillIntensity * 0.9)
+      : keyLight.fillIntensity * 0.85;
   const hemisphereArgs = useMemo<[string, string, number]>(
     () => [
-      theme.lighting.hemisphereSky,
-      theme.lighting.hemisphereGround,
+      atelierPaperActive ? '#FFF9EE' : theme.lighting.hemisphereSky,
+      atelierPaperActive ? '#DECDB0' : theme.lighting.hemisphereGround,
       hemiIntensity,
     ],
     [
+      atelierPaperActive,
       theme.lighting.hemisphereSky,
       theme.lighting.hemisphereGround,
       hemiIntensity,
@@ -257,6 +267,7 @@ const StudioLighting = memo(function StudioLighting({
     keyLight.notanEnabled,
     keyLight.notanSplit,
     planarOverride,
+    atelierPaperActive,
     theme,
     keyLightTarget,
     invalidate,
@@ -264,25 +275,40 @@ const StudioLighting = memo(function StudioLighting({
 
   const effectiveKeyIntensity = planarShade
     ? Math.max(notanPalette.keyIntensity, Math.min(2.8, keyLight.intensity * 1.25))
-    : keyLight.intensity;
-  const effectiveRimIntensity = planarShade ? 0 : keyLight.rimIntensity;
+    : atelierPaperActive
+      ? Math.max(1.45, keyLight.intensity)
+      : keyLight.intensity;
+  const effectiveRimIntensity = planarShade
+    ? 0
+    : atelierPaperActive
+      ? Math.max(0.45, keyLight.rimIntensity)
+      : keyLight.rimIntensity;
   const effectiveFillIntensity = planarShade
     ? 0
-    : keyLight.fillIntensity * 0.9;
+    : atelierPaperActive
+      ? Math.max(0.55, keyLight.fillIntensity * 0.95)
+      : keyLight.fillIntensity * 0.9;
   const effectiveAmbient = planarShade
     ? notanPalette.ambient
-    : keyLight.fillIntensity * 0.65;
+    : atelierPaperActive
+      ? Math.max(0.62, keyLight.fillIntensity * 0.85)
+      : keyLight.fillIntensity * 0.65;
+
+  const ambientColor = atelierPaperActive ? '#FFF8EB' : '#ffffff';
+  const keyColor = atelierPaperActive ? '#FFF8EB' : '#FFFDF9';
+  const fillColor = atelierPaperActive ? '#EFE4D2' : '#ffffff';
+  const rimColor = atelierPaperActive ? '#FFF1D4' : '#DDE8F8';
 
   return (
     <>
-      <ambientLight intensity={effectiveAmbient} color="#ffffff" />
+      <ambientLight intensity={effectiveAmbient} color={ambientColor} />
       <hemisphereLight args={hemisphereArgs} />
       <primitive object={keyLightTarget} />
       <directionalLight
         position={keyPosition}
         target={keyLightTarget}
         intensity={effectiveKeyIntensity}
-        color="#FFFDF9"
+        color={keyColor}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -300,13 +326,13 @@ const StudioLighting = memo(function StudioLighting({
         position={fillPosition}
         target={keyLightTarget}
         intensity={effectiveFillIntensity}
-        color="#ffffff"
+        color={fillColor}
       />
       <directionalLight
         position={rimPosition}
         target={keyLightTarget}
         intensity={effectiveRimIntensity}
-        color="#DDE8F8"
+        color={rimColor}
       />
     </>
   );
@@ -563,6 +589,7 @@ interface CameraRigProps {
   isDragging: boolean;
   flipHorizontal: boolean;
   vellumOpticalSync?: VellumOpticalSync;
+  atelierPaperActive?: boolean;
   onCameraRest: () => void;
   onCameraBridgeReady: (bridge: CameraBridge | null) => void;
 }
@@ -577,6 +604,7 @@ function CameraRig({
   isDragging,
   flipHorizontal,
   vellumOpticalSync,
+  atelierPaperActive = false,
   onCameraRest,
   onCameraBridgeReady,
 }: CameraRigProps) {
@@ -850,7 +878,7 @@ function CameraRig({
       ref={controlsRef}
       makeDefault
       enabled={!isDragging}
-      minDistance={isFisheyePreset(activePreset) ? 1.0 : 1.5}
+      minDistance={isFisheyePreset(activePreset) ? 1.0 : atelierPaperActive ? 0.52 : 1.5}
       maxDistance={15}
       smoothTime={0.35}
       onChange={() => syncViewCube()}
@@ -871,35 +899,39 @@ const InfiniteStudioFloor = memo(function InfiniteStudioFloor({
   groupRef,
   theme,
   groundEnabled,
+  atelierPaperActive = false,
 }: {
   groupRef: RefObject<THREE.Group>;
   theme: StudioThemeSpec;
   groundEnabled: boolean;
+  atelierPaperActive?: boolean;
 }) {
   const { invalidate } = useThree();
 
   useEffect(() => {
     invalidate();
-  }, [theme, groundEnabled, invalidate]);
+  }, [theme, groundEnabled, atelierPaperActive, invalidate]);
 
   return (
     <group ref={groupRef} name="mortal-mesh-floor">
       {groundEnabled && (
         <>
-          <Grid
-            position={FLOOR_GRID_POS}
-            args={FLOOR_GRID_ARGS}
-            infiniteGrid
-            fadeDistance={24}
-            fadeStrength={2.2}
-            cellSize={0.25}
-            sectionSize={1.0}
-            cellThickness={0.55}
-            sectionThickness={1.0}
-            cellColor={theme.gridCellColor}
-            sectionColor={theme.gridSectionColor}
-            side={THREE.DoubleSide}
-          />
+          {!atelierPaperActive && (
+            <Grid
+              position={FLOOR_GRID_POS}
+              args={FLOOR_GRID_ARGS}
+              infiniteGrid
+              fadeDistance={24}
+              fadeStrength={2.2}
+              cellSize={0.25}
+              sectionSize={1.0}
+              cellThickness={0.55}
+              sectionThickness={1.0}
+              cellColor={theme.gridCellColor}
+              sectionColor={theme.gridSectionColor}
+              side={THREE.DoubleSide}
+            />
+          )}
           <mesh
             name="mortal-mesh-floor-shadow"
             position={FLOOR_SHADOW_POS}
@@ -909,36 +941,64 @@ const InfiniteStudioFloor = memo(function InfiniteStudioFloor({
             <planeGeometry args={FLOOR_SHADOW_ARGS} />
             <shadowMaterial
               transparent
-              opacity={theme.shadowOpacity}
-              color="#000000"
+              opacity={atelierPaperActive ? 0.15 : theme.shadowOpacity}
+              color={atelierPaperActive ? '#8C7456' : '#000000'}
             />
           </mesh>
         </>
       )}
 
-      {/* Subtle CAD origin axis marker */}
-      <mesh position={ORIGIN_AXIS_POS}>
-        <boxGeometry args={ORIGIN_AXIS_X_ARGS} />
-        <meshBasicMaterial
-          color={
-            groundEnabled ? theme.originAxisColor : theme.originAxisMutedColor
-          }
-          transparent
-          opacity={groundEnabled ? 0.55 : 0.25}
-        />
-      </mesh>
-      <mesh position={ORIGIN_AXIS_POS}>
-        <boxGeometry args={ORIGIN_AXIS_Z_ARGS} />
-        <meshBasicMaterial
-          color={
-            groundEnabled ? theme.originAxisColor : theme.originAxisMutedColor
-          }
-          transparent
-          opacity={groundEnabled ? 0.55 : 0.25}
-        />
-      </mesh>
+      {!atelierPaperActive && (
+        <>
+          {/* Subtle CAD origin axis marker */}
+          <mesh position={ORIGIN_AXIS_POS}>
+            <boxGeometry args={ORIGIN_AXIS_X_ARGS} />
+            <meshBasicMaterial
+              color={
+                groundEnabled ? theme.originAxisColor : theme.originAxisMutedColor
+              }
+              transparent
+              opacity={groundEnabled ? 0.55 : 0.25}
+            />
+          </mesh>
+          <mesh position={ORIGIN_AXIS_POS}>
+            <boxGeometry args={ORIGIN_AXIS_Z_ARGS} />
+            <meshBasicMaterial
+              color={
+                groundEnabled ? theme.originAxisColor : theme.originAxisMutedColor
+              }
+              transparent
+              opacity={groundEnabled ? 0.55 : 0.25}
+            />
+          </mesh>
+        </>
+      )}
     </group>
   );
+});
+
+const AtelierBackdropSync = memo(function AtelierBackdropSync({
+  active,
+  paperTheme,
+}: {
+  active: boolean;
+  paperTheme: AtelierPaperThemeId;
+}) {
+  const { gl, scene, invalidate } = useThree();
+
+  useEffect(() => {
+    if (active) {
+      scene.background = null;
+      scene.fog = null;
+      gl.setClearColor(0x000000, 0);
+      gl.setClearAlpha(0);
+    } else {
+      gl.setClearAlpha(1);
+    }
+    invalidate();
+  }, [active, paperTheme, gl, scene, invalidate]);
+
+  return null;
 });
 
 interface StageReferenceProps {
@@ -947,6 +1007,7 @@ interface StageReferenceProps {
   sceneLoadId: number;
   studioTheme: StudioThemeId;
   theme: StudioThemeSpec;
+  atelierPaperActive?: boolean;
   floorGroupRef: RefObject<THREE.Group>;
   jointsDisplay: JointsDisplayMode;
   controlMode: PoseControlMode;
@@ -977,6 +1038,7 @@ interface StageReferenceProps {
   notanSplit: number;
   drawing: StudioDrawingConfig;
   codexVisual?: CodexVisualConfig;
+  atelierBackdrop?: { active: boolean; paperTheme: AtelierPaperThemeId } | null;
   kineticCouplingEnabled?: boolean;
   showHeadRuler: boolean;
   showLandmarkPins?: boolean;
@@ -1016,6 +1078,7 @@ const StageReference = memo(function StageReference({
   sceneLoadId,
   studioTheme,
   theme,
+  atelierPaperActive = false,
   floorGroupRef,
   jointsDisplay,
   controlMode,
@@ -1159,6 +1222,7 @@ const StageReference = memo(function StageReference({
         groupRef={floorGroupRef}
         theme={theme}
         groundEnabled={groundEnabled}
+        atelierPaperActive={atelierPaperActive}
       />
     </group>
   );
@@ -1222,6 +1286,7 @@ export function StudioCanvas({
   ikSwivelByHandle,
   drawing,
   codexVisual,
+  atelierBackdrop = null,
   kineticCouplingEnabled = false,
   showHeadRuler,
   showLandmarkPins = false,
@@ -1264,6 +1329,12 @@ export function StudioCanvas({
     multiTouch: false,
   });
   const theme = STUDIO_THEMES[studioTheme];
+  const atelierPaperActive = Boolean(atelierBackdrop?.active);
+  const atelierPaperTheme: AtelierPaperThemeId =
+    atelierBackdrop?.paperTheme ?? 'warm-vellum';
+  const atelierPalette = atelierPaperActive
+    ? ATELIER_PAPER_PALETTES[atelierPaperTheme]
+    : null;
   const canvasBgArgs = useMemo<[string]>(() => [theme.bg], [theme.bg]);
   const canvasFogArgs = useMemo<[string, number, number]>(
     () => [theme.bg, theme.fogNear, theme.fogFar],
@@ -1309,7 +1380,15 @@ export function StudioCanvas({
   return (
     <div
       className="studio-canvas-shell relative h-full w-full transition-colors duration-200"
-      style={{ backgroundColor: theme.bg }}
+      style={
+        atelierPalette
+          ? {
+              backgroundColor: atelierPalette.bgHex,
+              backgroundImage: atelierPalette.bgGradient,
+            }
+          : { backgroundColor: theme.bg }
+      }
+      data-atelier-paper={atelierPalette ? atelierPalette.id : undefined}
       onPointerDownCapture={(e) => {
         const tap = bgTapRef.current;
         tap.activePointers.add(e.pointerId);
@@ -1352,6 +1431,34 @@ export function StudioCanvas({
         bgTapRef.current.activePointers.delete(e.pointerId);
       }}
     >
+      {atelierPalette && (
+        <>
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            style={{
+              opacity: 0.045,
+              mixBlendMode: atelierPalette.isLightPaper ? 'multiply' : 'screen',
+            }}
+          >
+            <filter id="atelier-cotton-tooth">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.82"
+                numOctaves="3"
+                stitchTiles="stitch"
+              />
+              <feColorMatrix type="saturate" values="0" />
+            </filter>
+            <rect width="100%" height="100%" filter="url(#atelier-cotton-tooth)" />
+          </svg>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{ boxShadow: atelierPalette.vignetteShadow }}
+          />
+        </>
+      )}
       <div
         className="relative h-full w-full transition-opacity duration-150"
         style={{
@@ -1386,12 +1493,21 @@ export function StudioCanvas({
             }
           }}
         >
-          <color attach="background" args={canvasBgArgs} />
-          <fog attach="fog" args={canvasFogArgs} />
+          <AtelierBackdropSync
+            active={atelierPaperActive}
+            paperTheme={atelierPaperTheme}
+          />
+          {!atelierPaperActive && (
+            <>
+              <color attach="background" args={canvasBgArgs} />
+              <fog attach="fog" args={canvasFogArgs} />
+            </>
+          )}
           <StudioLighting
             theme={theme}
             keyLight={keyLight}
             planarOverride={drawing.drawingStyle === 'planar'}
+            atelierPaperActive={atelierPaperActive}
           />
           <CameraRig
             controlsRef={controlsRef}
@@ -1403,6 +1519,7 @@ export function StudioCanvas({
             isDragging={isDragging}
             flipHorizontal={flipHorizontal}
             vellumOpticalSync={vellumOpticalSync}
+            atelierPaperActive={atelierPaperActive}
             onCameraRest={onCameraRest}
             onCameraBridgeReady={onCameraBridgeReady}
           />
@@ -1412,6 +1529,7 @@ export function StudioCanvas({
             sceneLoadId={sceneLoadId}
             studioTheme={studioTheme}
             theme={theme}
+            atelierPaperActive={atelierPaperActive}
             floorGroupRef={floorGroupRef}
             jointsDisplay={jointsDisplay}
             controlMode={controlMode}
@@ -1499,7 +1617,13 @@ export function StudioCanvas({
 
       <ViewportGizmo
         cubeRef={viewCubeRef}
-        studioTheme={studioTheme}
+        studioTheme={
+          atelierPalette
+            ? atelierPalette.isLightPaper
+              ? 'light'
+              : 'dark'
+            : studioTheme
+        }
         activePreset={activePreset}
         lensCurvature={lensCurvature}
         showPerspectiveGuides={showPerspectiveGuides}

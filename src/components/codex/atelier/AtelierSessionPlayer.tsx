@@ -1,13 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { STUDIO_THEMES } from '@/data/studioThemes';
 import {
+  ATELIER_PAPER_ORDER,
+  ATELIER_PAPER_PALETTES,
+} from '@/lib/atelier/atelierPaperShaders';
+import {
+  ATELIER_STAGE_DISCIPLINE_LABELS,
   ATELIER_STAGE_META,
   ATELIER_STAGE_NUMBERS,
   type AtelierActiveSessionState,
   type AtelierExaggerationStyle,
   type AtelierMode,
+  type AtelierPaperThemeId,
   type AtelierSessionSpec,
   type AtelierStageNumber,
 } from '@/types/atelier';
@@ -17,17 +22,19 @@ export interface AtelierSessionPlayerProps {
   session: AtelierSessionSpec;
   state: AtelierActiveSessionState;
   completedStages: readonly AtelierStageNumber[];
-  studioTheme: StudioThemeId;
+  studioTheme?: StudioThemeId;
   isCompact: boolean;
   showGuideInDraw: boolean;
   onSelectStage: (stage: AtelierStageNumber) => void;
   onSelectMode: (mode: AtelierMode) => void;
+  onSelectPaperTheme: (theme: AtelierPaperThemeId) => void;
   onChangeScrubber: (progress: number) => void;
   onTogglePlayPen: () => void;
   onCyclePenSpeed: () => void;
   onToggleGhostPrev: () => void;
   onToggleFemaleComparison: () => void;
   onChangeStage6Blend: (pct: number) => void;
+  onToggleStage6SideBySide: () => void;
   onSelectExaggerationStyle: (style: AtelierExaggerationStyle) => void;
   onToggleGuideInDraw: () => void;
   onTriggerPadXRay: () => void;
@@ -63,17 +70,18 @@ export function AtelierSessionPlayer({
   session,
   state,
   completedStages,
-  studioTheme,
   isCompact,
   showGuideInDraw,
   onSelectStage,
   onSelectMode,
+  onSelectPaperTheme,
   onChangeScrubber,
   onTogglePlayPen,
   onCyclePenSpeed,
   onToggleGhostPrev,
   onToggleFemaleComparison,
   onChangeStage6Blend,
+  onToggleStage6SideBySide,
   onSelectExaggerationStyle,
   onToggleGuideInDraw,
   onTriggerPadXRay,
@@ -85,8 +93,10 @@ export function AtelierSessionPlayer({
   onReturnToHub,
   onExit,
 }: AtelierSessionPlayerProps) {
-  const { ui } = STUDIO_THEMES[studioTheme];
-  const isLightTheme = studioTheme === 'light';
+  const paperSpec = ATELIER_PAPER_PALETTES[state.paperTheme];
+  const isLightTheme = paperSpec.isLightPaper;
+  const textPrimaryClass = isLightTheme ? 'text-zinc-900' : 'text-zinc-100';
+  const textSecondaryClass = isLightTheme ? 'text-zinc-600' : 'text-zinc-400';
 
   const latestProgressRef = useRef(state.scrubberProgress);
   latestProgressRef.current = state.scrubberProgress;
@@ -121,11 +131,15 @@ export function AtelierSessionPlayer({
   const stageMeta =
     ATELIER_STAGE_META.find((m) => m.stage === state.stage) ??
     ATELIER_STAGE_META[0];
+  const disciplineLabel = ATELIER_STAGE_DISCIPLINE_LABELS[state.stage];
   const stagePrompt = session.stagePrompts[state.stage];
 
-  const barBg = isLightTheme
-    ? 'border-black/15 bg-[#FAF9F5]/95 text-zinc-900'
-    : 'border-white/15 bg-[#111318]/95 text-zinc-100';
+  const barBg =
+    paperSpec.id === 'warm-vellum'
+      ? 'border-black/15 bg-[#F8F1E3]/95 text-zinc-900'
+      : paperSpec.id === 'toned-tan'
+        ? 'border-black/20 bg-[#E6D6BA]/95 text-zinc-900'
+        : 'border-white/15 bg-[#15181E]/95 text-zinc-100';
 
   const pillSurface = isLightTheme
     ? 'border-black/15 bg-black/[0.04] text-zinc-800 hover:border-black/30'
@@ -329,6 +343,29 @@ export function AtelierSessionPlayer({
                 Flip
               </button>
             )}
+            <div className="flex items-center gap-1 pl-0.5">
+              {ATELIER_PAPER_ORDER.map((pid) => {
+                const spec = ATELIER_PAPER_PALETTES[pid];
+                const active = state.paperTheme === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    data-testid={`atelier-paper-${pid}`}
+                    aria-label={`Paper: ${spec.label}`}
+                    aria-pressed={active}
+                    title={spec.label}
+                    onClick={() => onSelectPaperTheme(pid)}
+                    className={`h-4 w-4 rounded-full border transition-transform ${
+                      active
+                        ? 'scale-110 ring-1 ring-[#B45309] border-zinc-900'
+                        : 'border-black/25 opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: spec.swatchHex }}
+                  />
+                );
+              })}
+            </div>
           </div>
 
           <button
@@ -347,7 +384,7 @@ export function AtelierSessionPlayer({
         >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`font-mono text-[10px] font-bold uppercase tracking-wider ${
                   isLightTheme ? 'text-[#B45309]' : 'text-[#E5A93C]'
@@ -355,11 +392,17 @@ export function AtelierSessionPlayer({
               >
                 STAGE {stageMeta.code}/07
               </span>
-              <span className={`truncate text-xs font-semibold ${ui.textPrimary}`}>
+              <span
+                data-testid="atelier-dock-discipline"
+                className={`font-mono text-[9.5px] font-semibold uppercase tracking-wider ${textSecondaryClass}`}
+              >
+                {disciplineLabel}
+              </span>
+              <span className={`truncate text-xs font-semibold ${textPrimaryClass}`}>
                 {stageMeta.fullTitle}
               </span>
             </div>
-            <p className={`mt-0.5 text-[11px] leading-snug ${ui.textSecondary}`}>
+            <p className={`mt-0.5 text-[11px] leading-snug ${textSecondaryClass}`}>
               {isDrawMode ? stagePrompt.spreadNote : stagePrompt.watchNote}
             </p>
           </div>
@@ -512,21 +555,34 @@ export function AtelierSessionPlayer({
           )}
 
           {state.stage === 6 && (
-            <label className="flex min-w-[140px] items-center gap-1.5 rounded-md border border-current/15 px-2 py-1">
-              <span className="font-mono text-[9.5px] font-semibold uppercase">
-                X-Ray {state.stage6XRayBlend}%
-              </span>
-              <input
-                type="range"
-                data-testid="atelier-stage6-xray-slider"
-                aria-label="Classic Male to Écorché X-Ray blend"
-                min={0}
-                max={100}
-                value={state.stage6XRayBlend}
-                onChange={(e) => onChangeStage6Blend(Number(e.target.value))}
-                className="h-1.5 w-20 cursor-pointer accent-[#E5A93C]"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <label className="flex min-w-[155px] items-center gap-1.5 rounded-md border border-current/15 px-2 py-1">
+                <span className="font-mono text-[9.5px] font-semibold uppercase whitespace-nowrap">
+                  Clay ↔ Muscle {state.stage6XRayBlend}%
+                </span>
+                <input
+                  type="range"
+                  data-testid="atelier-stage6-xray-slider"
+                  aria-label="Warm Clay to Functional Musculature blend"
+                  min={0}
+                  max={100}
+                  value={state.stage6XRayBlend}
+                  onChange={(e) => onChangeStage6Blend(Number(e.target.value))}
+                  className="h-1.5 w-20 cursor-pointer accent-[#B45309]"
+                />
+              </label>
+              <button
+                type="button"
+                data-testid="atelier-stage6-sidebyside-btn"
+                aria-pressed={state.stage6SideBySide}
+                onClick={onToggleStage6SideBySide}
+                className={`rounded-md border px-2 py-1 font-mono text-[9.5px] font-semibold uppercase whitespace-nowrap ${
+                  state.stage6SideBySide ? accentBorder : pillSurface
+                }`}
+              >
+                Side-by-Side
+              </button>
+            </div>
           )}
 
           {state.stage === 7 && (
@@ -549,6 +605,37 @@ export function AtelierSessionPlayer({
               ))}
             </div>
           )}
+
+          <div
+            role="group"
+            aria-label="Atelier Paper Swatch"
+            className="ml-auto flex items-center gap-1.5 rounded-md border border-current/15 px-2 py-1"
+          >
+            <span className="font-mono text-[9px] font-semibold uppercase opacity-70">
+              Paper
+            </span>
+            {ATELIER_PAPER_ORDER.map((pid) => {
+              const spec = ATELIER_PAPER_PALETTES[pid];
+              const active = state.paperTheme === pid;
+              return (
+                <button
+                  key={pid}
+                  type="button"
+                  data-testid={`atelier-paper-${pid}`}
+                  aria-label={`Paper: ${spec.label}`}
+                  aria-pressed={active}
+                  title={spec.label}
+                  onClick={() => onSelectPaperTheme(pid)}
+                  className={`h-4 w-4 rounded-full border transition-transform ${
+                    active
+                      ? 'scale-110 ring-1 ring-[#B45309] border-zinc-900'
+                      : 'border-black/25 opacity-75 hover:opacity-100'
+                  }`}
+                  style={{ backgroundColor: spec.swatchHex }}
+                />
+              );
+            })}
+          </div>
         </div>
       </aside>
       )}

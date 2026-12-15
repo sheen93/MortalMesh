@@ -12,6 +12,32 @@ export type QuaternionTuple = [number, number, number, number];
 
 export type Vec3Tuple = [number, number, number];
 
+export interface MeshCrossSectionSample {
+  id: string;
+  centerX: number;
+  centerY: number;
+  centerDepth: number;
+  leftX: number;
+  leftY: number;
+  rightX: number;
+  rightY: number;
+  worldHalfWidth: number;
+  worldHalfDepth: number;
+  sampleCount: number;
+}
+
+export interface PoseMeshEnvelope {
+  crownWorldPos: Vec3Tuple;
+  soleWorldPos: Vec3Tuple;
+  crownScreenY: number;
+  soleScreenY: number;
+  bboxMinX: number;
+  bboxMaxX: number;
+  bboxMinY: number;
+  bboxMaxY: number;
+  sections: Record<string, MeshCrossSectionSample>;
+}
+
 export interface PoseSnapshot {
   bones: Record<string, QuaternionTuple>;
   rootPosition: Vec3Tuple;
@@ -91,4 +117,15 @@ export interface PoseBridge {
     visible: boolean;
     depth?: number;
   }>;
+  sampleMeshEnvelope?: (
+    segments: ReadonlyArray<{
+      id: string;
+      startBone: string;
+      endBone: string;
+      uMin?: number;
+      uMax?: number;
+      maxWorldRadius?: number;
+    }>,
+    flipHorizontal?: boolean
+  ) => PoseMeshEnvelope | null;
 }

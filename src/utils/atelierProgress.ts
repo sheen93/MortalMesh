@@ -1,3 +1,4 @@
+import { ATELIER_PIGMENTS } from '@/lib/atelier/atelierPaperShaders';
 import {
   ATELIER_STAGE_NUMBERS,
   type AtelierMode,
@@ -304,7 +305,7 @@ export function renderOnionSkinUnderlayDataUrl(
     .filter((s) => s.tool !== 'eraser' && s.points.length > 0)
     .map((s) => ({
       ...s,
-      color: '#2E73B8',
+      color: ATELIER_PIGMENTS.colEraseBlue,
       opacity: Math.max(0.75, Math.min(1, s.opacity)),
     }));
   if (colEraseStrokes.length === 0) return null;

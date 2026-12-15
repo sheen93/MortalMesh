@@ -1,19 +1,22 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ATELIER_PAPER_PALETTES } from '@/lib/atelier/atelierPaperShaders';
 import {
   interpolateProgress,
   projectAtelierSkeleton,
   synthesizeHumanDraftsmanStrokes,
   type AtelierExtendedProjection,
 } from '@/lib/atelier/humanHairlineEngine';
-import type {
-  AtelierDraftsmanFrame,
-  AtelierExaggerationStyle,
-  AtelierFocusLandmark,
-  AtelierStageNumber,
-  HairlineOccludedSolid,
-  HumanDraftsmanStroke,
+import {
+  ATELIER_STAGE_DISCIPLINE_LABELS,
+  type AtelierDraftsmanFrame,
+  type AtelierExaggerationStyle,
+  type AtelierFocusLandmark,
+  type AtelierPaperThemeId,
+  type AtelierStageNumber,
+  type HairlineOccludedSolid,
+  type HumanDraftsmanStroke,
 } from '@/types/atelier';
 import type { StudioThemeId } from '@/types/anatomy';
 import type { PoseBridge } from '@/types/poseIO';
@@ -28,7 +31,8 @@ interface HumanDraftsmanOverlayProps {
   revisionKey: string;
   stage: AtelierStageNumber;
   focusLandmark: AtelierFocusLandmark;
-  studioTheme: StudioThemeId;
+  paperTheme?: AtelierPaperThemeId;
+  studioTheme?: StudioThemeId;
   scrubberProgress: number;
   ghostPrevStage: boolean;
   femaleComparison: boolean;
@@ -37,7 +41,7 @@ interface HumanDraftsmanOverlayProps {
   coachCallout?: {
     text: string;
     stageLabel: string;
-    focusAnchor: string;
+    focusAnchor?: string;
   } | null;
 }
 
@@ -65,16 +69,39 @@ function renderSolidGroup(
               : face.tone === 'plate-side'
                 ? palette.plateSideFill
                 : palette.plateFill;
+          const isCylinder = face.tone === 'cylinder' && face.points.length >= 4;
           return (
             <g key={face.id}>
               <polygon
                 points={ptsAttr}
                 fill={fillColor}
                 fillOpacity={fillOpacity}
-                stroke={face.strokeColor}
-                strokeWidth={face.strokeWidth}
+                stroke={isCylinder ? 'none' : face.strokeColor}
+                strokeWidth={isCylinder ? 0 : face.strokeWidth}
                 strokeLinejoin="round"
               />
+              {isCylinder && (
+                <>
+                  <line
+                    x1={face.points[0].x.toFixed(1)}
+                    y1={face.points[0].y.toFixed(1)}
+                    x2={face.points[3].x.toFixed(1)}
+                    y2={face.points[3].y.toFixed(1)}
+                    stroke={face.strokeColor}
+                    strokeWidth={face.strokeWidth}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={face.points[1].x.toFixed(1)}
+                    y1={face.points[1].y.toFixed(1)}
+                    x2={face.points[2].x.toFixed(1)}
+                    y2={face.points[2].y.toFixed(1)}
+                    stroke={face.strokeColor}
+                    strokeWidth={face.strokeWidth}
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
               {face.ticks?.map((tk, idx) => (
                 <line
                   key={`${face.id}-tk-${idx}`}
@@ -208,7 +235,7 @@ export function HumanDraftsmanOverlay({
   revisionKey,
   stage,
   focusLandmark,
-  studioTheme,
+  paperTheme = 'warm-vellum',
   scrubberProgress,
   ghostPrevStage,
   femaleComparison,
@@ -219,6 +246,11 @@ export function HumanDraftsmanOverlay({
   const [projection, setProjection] =
     useState<AtelierExtendedProjection | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [cardSize, setCardSize] = useState<{ width: number; height: number }>({
+    width: viewportWidth < 520 ? 204 : 244,
+    height: 66,
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -228,6 +260,27 @@ export function HumanDraftsmanOverlay({
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  // Measure actual coach card dimensions so clamping preserves 16px safe viewport margins
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 40 && rect.height > 20) {
+        setCardSize((prev) =>
+          Math.abs(prev.width - rect.width) < 1 &&
+          Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
+        );
+      }
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [coachCallout?.text, stage, paperTheme, viewportWidth]);
 
   // Re-project purely on CPU whenever pose/camera/stage settles (0 idle WebGL draws)
   useEffect(() => {
@@ -280,7 +333,7 @@ export function HumanDraftsmanOverlay({
     return synthesizeHumanDraftsmanStrokes({
       ext: projection,
       stage,
-      studioTheme,
+      paperTheme,
       focusLandmark,
       femaleComparison,
       exaggerationStyle,
@@ -288,7 +341,7 @@ export function HumanDraftsmanOverlay({
   }, [
     projection,
     stage,
-    studioTheme,
+    paperTheme,
     focusLandmark,
     femaleComparison,
     exaggerationStyle,
@@ -299,7 +352,7 @@ export function HumanDraftsmanOverlay({
     return synthesizeHumanDraftsmanStrokes({
       ext: projection,
       stage: (stage - 1) as AtelierStageNumber,
-      studioTheme,
+      paperTheme,
       focusLandmark,
       femaleComparison,
       exaggerationStyle,
@@ -308,7 +361,7 @@ export function HumanDraftsmanOverlay({
     projection,
     ghostPrevStage,
     stage,
-    studioTheme,
+    paperTheme,
     focusLandmark,
     femaleComparison,
     exaggerationStyle,
@@ -318,31 +371,99 @@ export function HumanDraftsmanOverlay({
     return null;
   }
 
-  // Compute safe non-occluding CAD callout box corner
+  const inkStrokes = frame.strokes.filter(
+    (st) => st.pigment !== 'white-chalk'
+  );
+  const chalkStrokes = frame.strokes.filter(
+    (st) => st.pigment === 'white-chalk'
+  );
+  const prevInkStrokes = prevFrame
+    ? prevFrame.strokes.filter((st) => st.pigment !== 'white-chalk')
+    : [];
+
+  // Compute non-occluding CAD callout box corner avoiding figure silhouette, Stage 2 ruler & ViewCube
   const anchor = frame.anchorScreenPt;
   const isCompact = viewportWidth < 520;
-  const boxW = isCompact ? 198 : 236;
-  const boxH = isCompact ? 62 : 66;
-  let cardX = 14;
-  let cardY = 58;
-  let elbowX = cardX + boxW + 24;
-  let elbowY = cardY + boxH * 0.5;
-  if (anchor) {
-    const placeLeft = anchor.x > viewportWidth * 0.48;
-    cardX = placeLeft
-      ? Math.max(12, anchor.x - boxW - (isCompact ? 34 : 74))
-      : Math.min(viewportWidth - boxW - 12, anchor.x + (isCompact ? 34 : 74));
-    cardY = Math.max(
-      54,
-      Math.min(viewportHeight - boxH - 96, anchor.y - boxH * 0.5)
-    );
-    const edgeX = placeLeft ? cardX + boxW : cardX;
-    const edgeY = cardY + boxH * 0.5;
-    elbowX = edgeX + (placeLeft ? 18 : -18);
-    elbowY = edgeY;
+  const targetBoxW = Math.min(
+    isCompact ? 264 : 268,
+    Math.max(160, viewportWidth - 32)
+  );
+  const measuredW = Math.min(cardSize.width, viewportWidth - 32);
+  const measuredH = Math.max(52, cardSize.height);
+  const bottomSafePx = isCompact ? 168 : 148;
+
+  let cardX = 16;
+  let cardY = 56;
+  let leaderStartX = cardX + measuredW;
+  let leaderStartY = cardY + measuredH * 0.5;
+  let elbowX = leaderStartX + 18;
+  let elbowY = leaderStartY;
+
+  if (anchor && projection) {
+    const skel = projection.skeleton;
+    const crownScreenY = skel.crownScreenY;
+    if (isCompact && crownScreenY - 48 >= measuredH + 22) {
+      // Mobile above-crown sky zone keeps 100% of mannequin & 0-8 ruler unobstructed
+      cardX = 16;
+      cardY = Math.max(48, crownScreenY - measuredH - 22);
+      leaderStartX = Math.min(
+        cardX + measuredW - 18,
+        Math.max(cardX + 18, anchor.x)
+      );
+      leaderStartY = cardY + measuredH;
+      elbowX = leaderStartX;
+      elbowY = Math.min(anchor.y, leaderStartY + 18);
+    } else {
+      const envMinX = skel.envelope?.bboxMinX ?? anchor.x - 80;
+      const envMaxX = skel.envelope?.bboxMaxX ?? anchor.x + 80;
+      const reservedLeftX = stage === 2 ? envMinX - 118 : envMinX;
+      const leftAvail = reservedLeftX - 16;
+      const rightAvail = viewportWidth - envMaxX - 16;
+
+      let rawX: number;
+      if (isCompact) {
+        rawX = 16;
+      } else if (
+        leftAvail >= measuredW + 24 ||
+        (leftAvail >= rightAvail && leftAvail >= 180)
+      ) {
+        rawX = reservedLeftX - measuredW - 24;
+      } else if (rightAvail >= measuredW + 24) {
+        rawX = envMaxX + 24;
+      } else {
+        const placeLeft = anchor.x > viewportWidth * 0.48;
+        rawX = placeLeft ? anchor.x - measuredW - 56 : anchor.x + 56;
+      }
+
+      cardX = Math.max(16, Math.min(viewportWidth - measuredW - 16, rawX));
+      const overlapsTopRightGizmo = cardX + measuredW > viewportWidth - 156;
+      const minTopY = overlapsTopRightGizmo ? 162 : 54;
+      cardY = Math.max(
+        minTopY,
+        Math.min(
+          Math.max(minTopY, viewportHeight - bottomSafePx - measuredH - 16),
+          anchor.y - measuredH * 0.5
+        )
+      );
+      const cardMidX = cardX + measuredW * 0.5;
+      const attachOnRight = cardMidX <= anchor.x;
+      leaderStartX = attachOnRight ? cardX + measuredW : cardX;
+      leaderStartY = cardY + measuredH * 0.5;
+      elbowY = leaderStartY;
+      elbowX = attachOnRight
+        ? Math.min(anchor.x, leaderStartX + 18)
+        : Math.max(anchor.x, leaderStartX - 18);
+    }
   }
 
-  const isLightTheme = studioTheme === 'light';
+  const disciplineLabel = ATELIER_STAGE_DISCIPLINE_LABELS[stage];
+  const paperSpec = ATELIER_PAPER_PALETTES[paperTheme];
+  const cardSurfaceClass =
+    paperSpec.id === 'warm-vellum'
+      ? 'border-black/15 bg-[#FAF4E6]/95 text-zinc-900 shadow-sm'
+      : paperSpec.id === 'toned-tan'
+        ? 'border-black/20 bg-[#E9DBC1]/95 text-zinc-900 shadow-sm'
+        : 'border-white/15 bg-[#16181D]/90 text-zinc-100 shadow-lg';
 
   return (
     <div
@@ -362,10 +483,17 @@ export function HumanDraftsmanOverlay({
         viewBox={`0 0 ${viewportWidth} ${viewportHeight}`}
         className="block h-full w-full"
       >
-        {prevFrame && (
-          <g style={{ opacity: 0.16 }}>
+        {prevInkStrokes.length > 0 && prevFrame && (
+          <g
+            style={{
+              opacity: 0.16,
+              mixBlendMode: frame.palette.useMultiplyBlend
+                ? 'multiply'
+                : 'normal',
+            }}
+          >
             {renderStrokeList(
-              prevFrame.strokes,
+              prevInkStrokes,
               prevFrame.palette,
               1,
               0.9,
@@ -379,16 +507,36 @@ export function HumanDraftsmanOverlay({
           frame.palette,
           effectiveProgress,
           1,
-          stage === 2 ? 0.24 : 0.62,
+          stage === 2 ? 0.36 : 0.88,
           'cur-solid'
         )}
 
-        {renderStrokeList(
-          frame.strokes,
-          frame.palette,
-          effectiveProgress,
-          1,
-          'cur-stroke'
+        <g
+          style={{
+            mixBlendMode: frame.palette.useMultiplyBlend
+              ? 'multiply'
+              : 'normal',
+          }}
+        >
+          {renderStrokeList(
+            inkStrokes,
+            frame.palette,
+            effectiveProgress,
+            1,
+            'cur-stroke-ink'
+          )}
+        </g>
+
+        {chalkStrokes.length > 0 && (
+          <g style={{ mixBlendMode: 'normal' }}>
+            {renderStrokeList(
+              chalkStrokes,
+              frame.palette,
+              effectiveProgress,
+              1,
+              'cur-stroke-chalk'
+            )}
+          </g>
         )}
 
         {coachCallout && anchor && viewportHeight >= 300 && (
@@ -396,9 +544,7 @@ export function HumanDraftsmanOverlay({
             <polyline
               points={`${anchor.x.toFixed(1)},${anchor.y.toFixed(1)} ${elbowX.toFixed(
                 1
-              )},${elbowY.toFixed(1)} ${(cardX > anchor.x ? cardX : cardX + boxW).toFixed(
-                1
-              )},${elbowY.toFixed(1)}`}
+              )},${elbowY.toFixed(1)} ${leaderStartX.toFixed(1)},${leaderStartY.toFixed(1)}`}
               fill="none"
               stroke={frame.palette.amberAccentHex}
               strokeWidth="1.25"
@@ -425,26 +571,29 @@ export function HumanDraftsmanOverlay({
 
       {coachCallout && anchor && viewportHeight >= 300 && (
         <div
-          className={`pointer-events-none absolute rounded-lg border px-2.5 py-2 backdrop-blur-md transition-all duration-150 ${
-            isLightTheme
-              ? 'border-black/15 bg-[#FAF9F5]/95 text-zinc-900 shadow-sm'
-              : 'border-white/15 bg-[#121418]/90 text-zinc-100 shadow-lg'
-          }`}
+          ref={cardRef}
+          data-testid="atelier-coach-card"
+          className={`pointer-events-none absolute rounded-lg border px-2.5 py-2 backdrop-blur-md transition-all duration-150 ${cardSurfaceClass}`}
           style={{
             left: `${cardX}px`,
             top: `${cardY}px`,
-            width: `${boxW}px`,
+            width: `${targetBoxW}px`,
           }}
         >
-          <div className="flex items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-wider">
+          <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-wider">
             <span
               style={{ color: frame.palette.amberAccentHex }}
-              className="font-semibold"
+              className="shrink-0 font-semibold"
             >
               {coachCallout.stageLabel}
             </span>
-            <span className={isLightTheme ? 'text-zinc-500' : 'text-zinc-400'}>
-              {coachCallout.focusAnchor}
+            <span
+              data-testid="atelier-coach-discipline"
+              className={`truncate ${
+                paperSpec.isLightPaper ? 'text-zinc-600' : 'text-zinc-400'
+              }`}
+            >
+              {disciplineLabel}
             </span>
           </div>
           <p className="mt-1 text-[11px] font-medium leading-snug">

@@ -3,6 +3,11 @@ import {
   DEFAULT_FIGURE_PROPORTIONS,
   PROPORTION_PRESETS,
 } from '@/data/proportions';
+import {
+  CAMERA_PRESETS,
+  type CameraPreset,
+  type HandGestureId,
+} from '@/types/anatomy';
 import type {
   AtelierExaggerationStyle,
   AtelierFocusLandmark,
@@ -12,7 +17,8 @@ import type {
   AtelierStagePrompt,
   AtelierUnitSpec,
 } from '@/types/atelier';
-import type { CameraPreset, HandGestureId } from '@/types/anatomy';
+import type { PoseBridge, Vec3Tuple } from '@/types/poseIO';
+import type { CameraViewState } from '@/types/sceneIO';
 
 function makeStagePrompts(spec: {
   focusAnchor: string;
@@ -120,21 +126,21 @@ export const ATELIER_SESSIONS: readonly AtelierSessionSpec[] = [
     number: 1,
     unitId: 'unit-1-foundations',
     title: 'Loomis 8-Head & Gravity Plumb',
-    subtitle: 'Standing canon, thirds, and vertical alignment',
-    poseId: 'neutral-standing',
+    subtitle: 'Contrapposto plumb, 8-head thirds, and balance',
+    poseId: 'contrapposto',
     cameraView: '1-point',
     defaultExaggerationStyle: 'heroic-v',
     focusLandmark: 'full',
-    tags: ['8-head', 'loomis', 'plumb', 'standing'],
+    tags: ['8-head', 'loomis', 'plumb', 'contrapposto'],
     prompts: {
       focusAnchor: 'PLUMB & 8-HEAD',
-      s1: 'Sweep the vertical Line of Action from skull pit down to heel.',
-      s2: 'Divide total height into eight equal heads placing chin and pelvis.',
-      s3: 'Align sternal notch, pubic crest, and malleoli along true vertical plumb.',
-      s4: 'Set ribcage and pelvis boxes square facing the 1-point picture plane.',
-      s5: 'Wrap symmetrical deltoid, pec, and thigh cushions onto balanced skeleton pins.',
-      s6: 'Blend Classic Male over Écorché to spot collar and shin flats.',
-      s7: 'Broaden heroic shoulder caps two heads wide while keeping ankles crisp.',
+      s1: 'Sweep the S-curve Line of Action from suprasternal notch to weight heel.',
+      s2: 'Divide crown-to-sole height into eight equal heads placing chin and pubis.',
+      s3: 'Check sternal notch, pubic symphysis, and malleoli along vertical plumb.',
+      s4: 'Align tilted thoracic and pelvic boxes cleanly inside the 1-point view.',
+      s5: 'Wrap active and relaxed muscle cushions onto balanced skeletal pins.',
+      s6: 'Dial Clay ↔ Musculature blend on Écorché to spot collar and shin flats.',
+      s7: 'Broaden heroic shoulder caps cleanly while keeping ankle pins crisp.',
     },
   }),
   makeSession({
@@ -142,8 +148,8 @@ export const ATELIER_SESSIONS: readonly AtelierSessionSpec[] = [
     number: 2,
     unitId: 'unit-1-foundations',
     title: 'S-Curve Flow vs. Stiff Axis',
-    subtitle: 'Contrapposto counterbalance and weight shift',
-    poseId: 'contrapposto',
+    subtitle: 'Asymmetric hip lean and opposing counterbalance',
+    poseId: 'casual-hip-lean',
     cameraView: '1-point',
     defaultExaggerationStyle: 'heroic-v',
     focusLandmark: 'full',
@@ -739,20 +745,27 @@ export function buildAtelierStage3DConfig(
   options?: {
     femaleComparison?: boolean;
     stage6XRayBlend?: number;
+    stage6SideBySide?: boolean;
     exaggerationStyle?: AtelierExaggerationStyle;
   }
 ): AtelierStage3DConfig {
   const female = Boolean(options?.femaleComparison);
   const xrayPct = Math.max(
     0,
-    Math.min(100, options?.stage6XRayBlend ?? 35)
+    Math.min(100, options?.stage6XRayBlend ?? 45)
   );
   const exStyle =
     options?.exaggerationStyle ?? session.defaultExaggerationStyle;
+  const resolvedPoseId =
+    stage === 7 &&
+    (session.poseId === 'neutral-standing' || session.poseId === 'a-pose')
+      ? 'heroic-power-stance'
+      : session.poseId;
 
   const base = {
-    poseId: session.poseId,
+    poseId: resolvedPoseId,
     cameraView: session.cameraView,
+    cameraFocusTarget: session.focusLandmark,
     ...(session.handGestureLeft ? { handGestureLeft: session.handGestureLeft } : {}),
     ...(session.handGestureRight ? { handGestureRight: session.handGestureRight } : {}),
     drawingStyle: 'off' as const,
@@ -766,7 +779,8 @@ export function buildAtelierStage3DConfig(
         ...base,
         primaryModelId: female ? 'female' : 'classic',
         primaryFinish: 'ivory',
-        primarySurfaceOpacity: 0.72,
+        primarySurfaceOpacity: 0.78,
+        primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
         showHeadRuler: false,
       };
@@ -775,7 +789,8 @@ export function buildAtelierStage3DConfig(
         ...base,
         primaryModelId: female ? 'female' : 'classic',
         primaryFinish: 'ivory',
-        primarySurfaceOpacity: 0.34,
+        primarySurfaceOpacity: 0.62,
+        primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
         showHeadRuler: false,
       };
@@ -785,6 +800,7 @@ export function buildAtelierStage3DConfig(
         primaryModelId: 'skeleton',
         primaryFinish: 'ivory',
         primarySurfaceOpacity: 1,
+        primaryShaderMode: 'ivory-bone',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
         showHeadRuler: false,
       };
@@ -792,8 +808,9 @@ export function buildAtelierStage3DConfig(
       return {
         ...base,
         primaryModelId: 'mannequin-2',
-        primaryFinish: 'slate',
-        primarySurfaceOpacity: 0.42,
+        primaryFinish: 'ivory',
+        primarySurfaceOpacity: 0.65,
+        primaryShaderMode: 'gesso-wash',
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
         showHeadRuler: false,
       };
@@ -803,22 +820,26 @@ export function buildAtelierStage3DConfig(
         primaryModelId: 'z-anatomy',
         primaryFinish: 'classic',
         primarySurfaceOpacity: 1,
+        primaryShaderMode: 'off',
+        zAnatomyClayBlend: 0,
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
         zAnatomyPreset: 'prime-movers',
         showHeadRuler: false,
       };
     case 6:
+      // Single-rig z-anatomy smoothly interpolates Warm Clay (#DFCBB0) <-> 6-Color Functional
+      // eliminating overlapping cross-rig double hands cleanly.
       return {
         ...base,
-        primaryModelId: female ? 'female' : 'mannequin-3',
+        primaryModelId: 'z-anatomy',
         primaryFinish: 'classic',
-        primarySurfaceOpacity: Number(
-          Math.max(0.05, 1 - xrayPct / 100).toFixed(2)
-        ),
+        primarySurfaceOpacity: 1,
+        primaryShaderMode: 'off',
+        zAnatomyClayBlend: Number(Math.max(0, Math.min(1, 1 - xrayPct / 100)).toFixed(2)),
         primaryProportions: { ...DEFAULT_FIGURE_PROPORTIONS },
-        secondaryModelId: 'z-anatomy',
-        secondaryFinish: 'classic',
-        secondarySurfaceOpacity: 1,
+        ...(options?.stage6SideBySide
+          ? { sideBySideModelId: female ? 'female' : 'mannequin-3' }
+          : {}),
         zAnatomyPreset: 'full',
         showHeadRuler: false,
       };
@@ -851,9 +872,134 @@ export function buildAtelierStage3DConfig(
         primaryModelId: 'mannequin-3',
         primaryFinish: 'classic',
         primarySurfaceOpacity: 1,
+        primaryShaderMode: 'clay-heroic',
         primaryProportions: proportions,
         showHeadRuler: false,
       };
     }
   }
+}
+
+export function computeAtelierRegionalCameraView(
+  session: AtelierSessionSpec,
+  stage: AtelierStageNumber,
+  poseBridge: PoseBridge | null
+): CameraViewState {
+  const preset = CAMERA_PRESETS[session.cameraView];
+  const fallback: CameraViewState = {
+    position: [preset.position[0], preset.position[1], preset.position[2]],
+    target: [preset.target[0], preset.target[1], preset.target[2]],
+  };
+  if (stage <= 2 || session.focusLandmark === 'full' || !poseBridge) {
+    return fallback;
+  }
+
+  const dx = preset.position[0] - preset.target[0];
+  const dy = (preset.position[1] - preset.target[1]) * 0.45;
+  const dz = preset.position[2] - preset.target[2];
+  const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+  const dir: Vec3Tuple = [dx / len, dy / len, dz / len];
+
+  const frameAt = (target: Vec3Tuple, dist: number): CameraViewState => ({
+    position: [
+      target[0] + dir[0] * dist,
+      target[1] + dir[1] * dist + 0.08,
+      target[2] + dir[2] * dist,
+    ],
+    target,
+  });
+
+  const mid = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [
+    (a[0] + b[0]) * 0.5,
+    (a[1] + b[1]) * 0.5,
+    (a[2] + b[2]) * 0.5,
+  ];
+
+  const getB = (name: string): Vec3Tuple | null =>
+    poseBridge.getBoneWorldPosition(name);
+
+  if (session.focusLandmark === 'arm-hand') {
+    const torsoCenter = getB('spine_02') ?? getB('pelvis') ?? [0, 1, 0];
+    if (session.number >= 14) {
+      const wrist = getB('hand_r');
+      const tip = getB('middle_03_r');
+      const target = wrist && tip ? mid(wrist, tip) : wrist;
+      if (target) {
+        const ax = target[0] - torsoCenter[0];
+        const az = target[2] - torsoCenter[2];
+        const aLen = Math.max(0.01, Math.hypot(ax, az));
+        const viewDir: Vec3Tuple = [
+          (ax / aLen) * 0.55 + 0.15,
+          0.32,
+          (az / aLen) * 0.55 + 0.72,
+        ];
+        const vLen = Math.max(0.01, Math.hypot(viewDir[0], viewDir[1], viewDir[2]));
+        const uDir: Vec3Tuple = [viewDir[0] / vLen, viewDir[1] / vLen, viewDir[2] / vLen];
+        return {
+          position: [
+            target[0] + uDir[0] * 0.68,
+            target[1] + uDir[1] * 0.68,
+            target[2] + uDir[2] * 0.68,
+          ],
+          target,
+        };
+      }
+    } else {
+      const elbow = getB('lowerarm_l');
+      const wrist = getB('hand_l');
+      const target = elbow && wrist ? mid(elbow, wrist) : elbow;
+      if (target) {
+        const ax = target[0] - torsoCenter[0];
+        const az = target[2] - torsoCenter[2];
+        const aLen = Math.max(0.01, Math.hypot(ax, az));
+        const viewDir: Vec3Tuple = [
+          (ax / aLen) * 0.5 + 0.12,
+          0.26,
+          (az / aLen) * 0.5 + 0.82,
+        ];
+        const vLen = Math.max(0.01, Math.hypot(viewDir[0], viewDir[1], viewDir[2]));
+        const uDir: Vec3Tuple = [viewDir[0] / vLen, viewDir[1] / vLen, viewDir[2] / vLen];
+        return {
+          position: [
+            target[0] + uDir[0] * 0.96,
+            target[1] + uDir[1] * 0.96,
+            target[2] + uDir[2] * 0.96,
+          ],
+          target,
+        };
+      }
+    }
+  } else if (session.focusLandmark === 'leg-foot') {
+    if (session.number >= 19) {
+      const ankle = getB('foot_l');
+      const ball = getB('ball_l');
+      const target = ankle && ball ? mid(ankle, ball) : ankle;
+      if (target) {
+        return {
+          position: [target[0] + 0.48, target[1] + 0.24, target[2] + 0.68],
+          target,
+        };
+      }
+    } else {
+      const thigh = getB('thigh_l');
+      const ankle = getB('foot_l');
+      if (thigh && ankle) return frameAt(mid(thigh, ankle), 1.95);
+    }
+  } else if (session.focusLandmark === 'head-neck') {
+    const head = getB('Head');
+    if (head) {
+      return {
+        position: [head[0] + 0.42, head[1] + 0.16, head[2] + 1.02],
+        target: [head[0], head[1] + 0.04, head[2]],
+      };
+    }
+  } else if (session.focusLandmark === 'shoulder') {
+    const spine3 = getB('spine_03');
+    if (spine3) return frameAt(spine3, 2.45);
+  } else if (session.focusLandmark === 'torso') {
+    const spine2 = getB('spine_02');
+    if (spine2) return frameAt(spine2, 2.45);
+  }
+
+  return fallback;
 }

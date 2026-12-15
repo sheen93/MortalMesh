@@ -32,6 +32,7 @@ export interface PadLabTemplateConfig {
   opacity?: number;
   imageDataUrl?: string | null;
   fillFullCanvas?: boolean;
+  paperBgHexOverride?: string | null;
   labMode?: CodexLabTemplateId | null;
   turnaroundPanels?: CodexTurnaroundPanelSpec[];
   activeTurnaroundPanelId?: string | null;
